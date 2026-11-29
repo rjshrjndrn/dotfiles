@@ -12,13 +12,11 @@ hl.monitor({ output = "DP-1", mode = "3840x2160@60", position = "0x0", scale = 2
 -- Laptop - right of LG, vertically centered.
 hl.monitor({ output = "eDP-1", mode = "2880x1800@120", position = "1920x90", scale = 2, vrr = 1 })
 
--- Workspace assignments - LG (DP-1) as primary.
-hl.workspace_rule({ workspace = "1", monitor = "DP-1", default = true })
-hl.workspace_rule({ workspace = "2", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "3", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "4", monitor = "DP-1" })
-hl.workspace_rule({ workspace = "5", monitor = "DP-1", default = true })
-hl.workspace_rule({ workspace = "6", monitor = "eDP-1" })
+-- Workspaces 1-10 on the LG, matched by description since its port changes.
+-- Without the LG, Hyprland falls back to the laptop.
+for i = 1, 10 do
+  hl.workspace_rule({ workspace = tostring(i), monitor = "desc:LG Electronics LG ULTRAFINE 411NTAB0S720", default = i == 1 })
+end
 
 -- Fallback for any other monitor.
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
