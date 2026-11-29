@@ -107,10 +107,8 @@
       "exposure": "deferred"
     },
     "excalidraw": {
-      "command": "node",
-      "args": [
-        "/home/skyent/Documents/Projects/personal/mcp_excalidraw/dist/index.js"
-      ],
+      "command": "npx",
+      "args": ["-y", "github:rjshrjndrn/mcp_excalidraw"],
       "exposure": "deferred",
       "env": {
         "PORT": "3030",
