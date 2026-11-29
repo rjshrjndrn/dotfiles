@@ -1,5 +1,21 @@
 {
   "mcpServers": {
+    "wanderlog": {
+      "command": "npx",
+      "args": [
+        "wanderlog-mcp"
+      ],
+      "env": {
+        "WANDERLOG_COOKIE": "${WANDERLOG_COOKIE}"
+      }
+    },
+    "clockify-mcp": {
+      "type": "http",
+      "url": "https://api.clockify.me/mcp-server/mcp",
+      "headers": {
+        "x-api-key": "${CLOCKIFY_API_KEY}"
+      }
+    },
     "exa": {
       "url": "https://mcp.exa.ai/mcp",
       "headers": {
@@ -70,15 +86,6 @@
       ],
       "exposure": "deferred"
     },
-    "drawio": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "drawio-mcp-server",
-        "--editor"
-      ],
-      "exposure": "deferred"
-    },
     "dolly": {
       "command": "dolly",
       "args": [
@@ -98,6 +105,17 @@
         "SLACK_MCP_XOXP_TOKEN": "${SLACK_MCP_XOXP_TOKEN}"
       },
       "exposure": "deferred"
+    },
+    "excalidraw": {
+      "command": "node",
+      "args": [
+        "/home/skyent/Documents/Projects/personal/mcp_excalidraw/dist/index.js"
+      ],
+      "exposure": "deferred",
+      "env": {
+        "PORT": "3030",
+        "EXPRESS_SERVER_URL": "http://127.0.0.1:3030"
+      }
     }
   }
 }
