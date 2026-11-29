@@ -35,19 +35,26 @@ rebind("SUPER + P", "Promote window to new column", hl.dsp.layout("promote"))
 rebind("SUPER + M", "Grow column width", hl.dsp.layout("colresize +conf"))
 rebind("SUPER + SHIFT + M", "Shrink column width", hl.dsp.layout("colresize -conf"))
 
--- Quick workspace switching.
-rebind("SUPER + A", "Workspace 1", hl.dsp.focus({ workspace = 1 }))
-rebind("SUPER + S", "Workspace 2", hl.dsp.focus({ workspace = 2 }))
-rebind("SUPER + D", "Workspace 3", hl.dsp.focus({ workspace = 3 }))
-rebind("SUPER + F", "Workspace 4", hl.dsp.focus({ workspace = 4 }))
-rebind("SUPER + G", "Workspace 6", hl.dsp.focus({ workspace = 6 }))
+-- Quick workspace switching. o.workspaces.focus picks the slot on the focused
+-- monitor, like Super+1-0; raw ids would land in another monitor's block.
+rebind("SUPER + A", "Workspace 1", o.workspaces.focus(1))
+rebind("SUPER + S", "Workspace 2", o.workspaces.focus(2))
+rebind("SUPER + D", "Workspace 3", o.workspaces.focus(3))
+rebind("SUPER + F", "Workspace 4", o.workspaces.focus(4))
+rebind("SUPER + G", "Workspace 6", o.workspaces.focus(6))
 
--- Auto-assign apps to workspaces.
-o.window("kitty", { workspace = "1" })
-o.window("slack", { workspace = "2" })
--- Workspace 2 stacks like GNOME/KDE: Slack popups (huddle) float instead of reflowing tiles.
-o.window({ workspace = "2" }, { float = true })
-o.window("zen", { workspace = "4" })
+-- Auto-assign apps to a slot on the focused monitor. A static workspace rule
+-- takes a global id, which Omarchy gives to one monitor's block only.
+local app_slots = { kitty = 1, slack = 2, zen = 4 }
+hl.on("window.open", function(window)
+  local slot = window and app_slots[(window.class or ""):lower()]
+  local monitor = hl.get_active_monitor()
+  if not slot or not monitor then return end
+  local id = o.workspaces.workspace_id(monitor, slot)
+  hl.dispatch(hl.dsp.window.move({ workspace = tostring(id), window = "address:" .. window.address }))
+end)
+-- Slack stacks like GNOME/KDE: its popups (huddle) float instead of reflowing tiles.
+o.window("(?i)slack", { float = true })
 o.window("org.telegram.desktop", { float = true, size = { 380, 519 } })
 o.window("signal", { float = true, size = { 562, 654 } })
 -- MEGA reuses its dialog window, so without a size it keeps the old tiled size.
