@@ -8,6 +8,37 @@ local function rebind(keys, description, dispatcher)
   o.bind(keys, description, dispatcher)
 end
 
+-- Global workspace numbers instead of Omarchy's per-monitor blocks
+-- (default/hypr/monitor-workspaces.lua). The blocks renumber workspaces on
+-- hotplug, so Super+A..G hit other windows after the LG goes away. Hyprland
+-- alone moves a removed monitor's workspaces to the remaining one and back on
+-- replug, keeping their ids. Overriding o.workspaces also covers the bar,
+-- which calls o.workspaces.focus. Tested by omarchy/hypr/tests (make hypr-test).
+local ws = o.workspaces
+ws.reconcile = function() end
+ws.workspace_id = function(_, slot) return slot end
+ws.focus = function(slot) return hl.dsp.focus({ workspace = tostring(slot) }) end
+ws.move_window = function(slot, follow)
+  return hl.dsp.window.move({ workspace = tostring(slot), follow = follow ~= false })
+end
+ws.move_to_monitor = function(direction)
+  return function()
+    -- Hyprland reports a move toward no monitor as an error on screen.
+    local target = hl.get_monitor(direction)
+    if target then hl.dispatch(hl.dsp.workspace.move({ monitor = target.name })) end
+  end
+end
+-- Omarchy's binds captured the block-aware closures at load; bind them again.
+for n = 1, 10 do
+  local key = "code:" .. (n + 9)
+  rebind("SUPER + " .. key, "Switch to workspace " .. n, ws.focus(n))
+  rebind("SUPER + SHIFT + " .. key, "Move window to workspace " .. n, ws.move_window(n))
+  rebind("SUPER + SHIFT + ALT + " .. key, "Move window silently to workspace " .. n, ws.move_window(n, false))
+end
+for key, dir in pairs({ LEFT = "l", RIGHT = "r", UP = "u", DOWN = "d" }) do
+  rebind("SUPER + SHIFT + ALT + " .. key, "Move workspace to " .. key:lower() .. " monitor", ws.move_to_monitor(dir))
+end
+
 -- Alt+Tab toggles between the two most recent workspaces.
 hl.config({
   binds = {
@@ -35,16 +66,14 @@ rebind("SUPER + P", "Promote window to new column", hl.dsp.layout("promote"))
 rebind("SUPER + M", "Grow column width", hl.dsp.layout("colresize +conf"))
 rebind("SUPER + SHIFT + M", "Shrink column width", hl.dsp.layout("colresize -conf"))
 
--- Quick workspace switching. o.workspaces.focus picks the slot on the focused
--- monitor, like Super+1-0; raw ids would land in another monitor's block.
+-- Quick workspace switching.
 rebind("SUPER + A", "Workspace 1", o.workspaces.focus(1))
 rebind("SUPER + S", "Workspace 2", o.workspaces.focus(2))
 rebind("SUPER + D", "Workspace 3", o.workspaces.focus(3))
 rebind("SUPER + F", "Workspace 4", o.workspaces.focus(4))
 rebind("SUPER + G", "Workspace 6", o.workspaces.focus(6))
 
--- Auto-assign apps to a slot on the focused monitor. A static workspace rule
--- takes a global id, which Omarchy gives to one monitor's block only.
+-- Auto-assign apps to a workspace.
 local app_slots = { kitty = 1, slack = 2, zen = 4 }
 hl.on("window.open", function(window)
   local slot = window and app_slots[(window.class or ""):lower()]
