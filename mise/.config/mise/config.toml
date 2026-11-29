@@ -67,7 +67,7 @@ uv = "latest"
 # Package Managers
 ###############
 "npm:npm" = "11"  # aqua:npm/cli backend broken (queries wrong package name)
-yarn = "latest"
+"aqua:yarnpkg/berry" = "latest"  # asdf yarn plugin list-all times out
 bun = "latest"
 
 ###############
