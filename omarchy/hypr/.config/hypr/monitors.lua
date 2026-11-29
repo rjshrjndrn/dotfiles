@@ -12,11 +12,8 @@ hl.monitor({ output = "DP-1", mode = "3840x2160@60", position = "0x0", scale = 2
 -- Laptop - right of LG, vertically centered.
 hl.monitor({ output = "eDP-1", mode = "2880x1800@120", position = "1920x90", scale = 2, vrr = 1 })
 
--- Workspaces 1-10 on the LG, matched by description since its port changes.
--- Without the LG, Hyprland falls back to the laptop.
-for i = 1, 10 do
-  hl.workspace_rule({ workspace = tostring(i), monitor = "desc:LG Electronics LG ULTRAFINE 411NTAB0S720", default = i == 1 })
-end
+-- No workspace rules: Omarchy's monitor-workspaces.lua gives each monitor its
+-- own 1-10 and moves them with the monitor on unplug/replug.
 
 -- Fallback for any other monitor.
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
