@@ -95,10 +95,11 @@ tab-tab() {
     fi
 }
 
-# Sets _tt_dname/_tt_fname (-d/-F array names), _tt_label (-X group label) and
-# _tt_query (-O/-A/-D given) from compadd args.
+# Sets from compadd args: _tt_dname (-d array name), _tt_label (-X group label),
+# _tt_query (-O/-A/-D given) and _tt_opts (the options, minus the ones that
+# supply words or displays, so the call can be replayed with a single word).
 _tt_parse() {
-    _tt_dname= _tt_fname= _tt_label= _tt_query=0
+    _tt_dname= _tt_label= _tt_query=0 _tt_opts=()
     local _tt_a _tt_c _tt_v; local -i _tt_i=1 _tt_j
     while (( _tt_i <= $# )); do
         _tt_a=${@[_tt_i]}
@@ -107,12 +108,15 @@ _tt_parse() {
             _tt_c=$_tt_a[_tt_j] _tt_v=${_tt_a[_tt_j+1,-1]}
             if [[ $_tt_c == [PSpsiIWJVXxrRMFOADEd] ]]; then
                 [[ -z $_tt_v ]] && _tt_v=${@[++_tt_i]}
-                case $_tt_c in d) _tt_dname=$_tt_v ;; F) _tt_fname=$_tt_v ;; X) _tt_label=$_tt_v ;; [OAD]) _tt_query=1 ;; esac
+                case $_tt_c in d) _tt_dname=$_tt_v ;; X) _tt_label=$_tt_v ;; [OAD]) _tt_query=1 ;; esac
+                [[ $_tt_c == [dE] ]] || _tt_opts+=(-$_tt_c "$_tt_v")
                 break
             elif [[ $_tt_c == o ]]; then  # optional arg: attached, or next if not an option
-                [[ -z $_tt_v && ${@[_tt_i+1]} != -* ]] && (( _tt_i++ ))
+                [[ -z $_tt_v && ${@[_tt_i+1]} != -* ]] && _tt_v=${@[++_tt_i]}
+                _tt_opts+=(-o$_tt_v)
                 break
             fi
+            [[ $_tt_c == [akl] ]] || _tt_opts+=(-$_tt_c)  # a/k: words are array names
         done
         (( _tt_i++ ))
     done
@@ -121,9 +125,9 @@ _tt_parse() {
 # Shadows the compadd builtin while _main_complete runs. Locals are _tt_
 # prefixed because args name the caller's arrays (-a, -d, -F).
 _tt_compadd() {
+    local -a _tt_h _tt_d _tt_opts
     _tt_parse "$@"
     (( _tt_query )) && { builtin compadd "$@"; return }
-    local -a _tt_h _tt_d _tt_ign _tt_saved
     if [[ $_tt_mode == collect ]]; then
         # shortcut: literal "(...)" -d lists show the bare word, fine until a completer uses them
         [[ -n $_tt_dname && $_tt_dname != \(* ]] && _tt_d=("${(@P)_tt_dname}")
@@ -138,17 +142,8 @@ _tt_compadd() {
         builtin compadd "$@"  # really add, so _main_complete stops at the right matcher
     else
         (( ++_tt_ncall == _tt_pick_call )) || return 1
-        builtin compadd -O _tt_h "$@"
-        _tt_ign=("${(@b)${(@)_tt_h:#$_tt_pick_word}}")  # every hit except the pick, as patterns
-        if [[ -n $_tt_fname && $_tt_fname != \(* ]]; then  # compadd keeps only the last -F
-            _tt_saved=("${(@P)_tt_fname}")
-            set -A $_tt_fname "${_tt_saved[@]}" "${_tt_ign[@]}"
-            builtin compadd "$@"; local -i _tt_r=$?
-            set -A $_tt_fname "${_tt_saved[@]}"
-            return _tt_r
-        fi
-        # shortcut: a literal "(...)" -F overrides this one and adds every hit, fine until seen
-        builtin compadd -F _tt_ign "$@"
+        # same options, only the picked word: zsh still applies quoting and suffixes
+        builtin compadd "${_tt_opts[@]}" -- "$_tt_pick_word"
     fi
 }
 

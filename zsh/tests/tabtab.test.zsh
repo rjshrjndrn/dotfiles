@@ -121,6 +121,8 @@ if command -v tmux >/dev/null; then
   keys Escape
   keys C-u 'ls ' Tab; keys Tab; keys Enter
   check "file with a space is inserted quoted" grep -qF 'ls a\ b' <<<"$(line)"
+  keys C-u 'ls ./' Tab; keys Tab; keys 'ac'; keys Enter
+  check "filtered pick after a quoted file inserts the pick" grep -qF 'ls ./ac' <<<"$(line)"
 
   # prompt at the bottom: the picker may push it up by its own rows only (5 items + query)
   keys C-u ' seq 40' Enter; before=$(row)
