@@ -85,7 +85,7 @@ bun = "latest"
 aws-cli = { version = "latest", symlink_bins = "true" }
 azure-cli = "latest"
 scaleway = "latest"
-# gcloud = "latest"
+gcloud = "latest"
 
 ###############
 # Kubernetes
@@ -182,3 +182,4 @@ opencode = "2"
 "npm:cf" = { version = "latest", minimum_release_age = "0s", lazy = true, lazy_bins = ["cf"] }
 "npm:@dlrm/dolly" = "latest"
 github-cli = "latest"
+"github:nikicat/secrets-dispatcher" = "0.7.0"
