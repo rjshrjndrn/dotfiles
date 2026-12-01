@@ -82,6 +82,10 @@ Guidelines:
 - Follow STRICT TDD from Behaviour section above. No exceptions.
 - After each logical change, do atomic commits.
 
+## Docs
+- Docs are read by humans. Keep them short and simple, not like a EULA.
+- Plain words, short sections, no legalese or filler. Cut anything the reader doesn't need.
+
 ## Git
 - One commit = one logical change. Never bundle unrelated.
 - Messages explain "why", diff shows "what" or changed code. Not of metadata like OpenSpec details or such.
