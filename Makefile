@@ -14,10 +14,22 @@ secrets-set: ## Upsert secrets from stdin to doppler: cat file | make secrets-se
 hypr-test: ## Run hyprland live tests (blanks screens briefly)
 	@for t in omarchy/hypr/tests/test_*.sh; do $$t || exit 1; done
 
-secrets-dispatcher-install: ## Stow the latest/ drop-in (real .d dir: systemd ignores symlinked ones) and restart
-	@stow secrets-dispatcher -t ~/ --no-folding \
+secrets-dispatcher-install: ## Opt-in: gate keyring access with secrets-dispatcher (units + latest/ drop-in)
+	@secrets-dispatcher service install \
+		&& stow secrets-dispatcher -t ~/ --no-folding \
 		&& systemctl --user daemon-reload \
 		&& systemctl --user restart secrets-dispatcher.service
+
+secrets-dispatcher-uninstall: ## Remove secrets-dispatcher, restore stock gnome-keyring (safe to re-run)
+	@stow -D secrets-dispatcher -t ~/ --no-folding
+	@if ls $$HOME/.config/systemd/user/secrets-dispatcher*.service >/dev/null 2>&1; then \
+		secrets-dispatcher service uninstall; fi
+	@rmdir $$HOME/.config/systemd/user/secrets-dispatcher.service.d 2>/dev/null || true
+	@systemctl --user daemon-reload \
+		&& systemctl --user restart gnome-keyring-daemon.service
+
+secrets-dispatcher-test-disabled: ## Check stock gnome-keyring serves secrets and no dispatcher is left (live)
+	@secrets-dispatcher/tests/test_disabled.sh
 
 secrets-dispatcher-test: ## Check secrets-dispatcher runs mise latest/ and gates keyring access (live)
 	@secrets-dispatcher/tests/test_latest.sh
