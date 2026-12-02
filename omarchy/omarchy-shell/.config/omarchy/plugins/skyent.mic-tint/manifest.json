@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "skyent.mic-tint",
+  "name": "Mic Tint",
+  "version": "0.1.0",
+  "author": "skyent",
+  "license": "MIT",
+  "description": "Tints the bar red while any app is using the microphone.",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Service.qml"
+  }
+}

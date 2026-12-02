@@ -1,0 +1,28 @@
+// Pure logic for the mic-in-use bar tint. No Qt deps: runs under node for
+// tests and in QML as `import "Model.js" as Model`.
+
+// Same rule as the stock omarchy.microphone widget: a live (unmuted) capture
+// stream that isn't hidden (shell level meter, platform audio processing),
+// and the default source itself isn't muted.
+function micInUse(nodes, sourceMuted, isHidden) {
+  if (sourceMuted) return false;
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    if (!n || !n.isStream || n.isSink !== false) continue;
+    if (n.audio && n.audio.muted) continue;
+    if (isHidden(n.name)) continue;
+    return true;
+  }
+  return false;
+}
+
+// Blend bg rgb toward red by strength; keep bg alpha so glassy/clear bars stay so.
+function tint(bg, red, strength) {
+  var mix = function (a, b) { return a * (1 - strength) + b * strength; };
+  return { r: mix(bg.r, red.r), g: mix(bg.g, red.g), b: mix(bg.b, red.b), a: bg.a };
+}
+
+// Node/test interop only; harmless under QML where `module` is undefined.
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { micInUse: micInUse, tint: tint };
+}
