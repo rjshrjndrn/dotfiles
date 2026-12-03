@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Keep Omarchy's Claude limit bars live when pi is the Claude client.
+
+omarchy-agent-usage-claude reads access tokens only from Claude Code's
+.credentials.json, which goes stale when Claude Code isn't run. pi holds a
+fresh token for one Anthropic account. Copy its access token (never the
+refresh token, so neither client logs the other out) into the Claude home
+signed in to the same account, matched by account uuid.
+"""
+import json
+import os
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+PROFILE_URL = "https://api.anthropic.com/api/oauth/profile"
+
+
+def read_json(path: Path) -> dict:
+  try:
+    data = json.loads(path.read_text())
+    return data if isinstance(data, dict) else {}
+  except (OSError, ValueError):
+    return {}
+
+
+def fetch_uuid(token: str) -> str:
+  request = urllib.request.Request(PROFILE_URL, headers={
+    "Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20"})
+  with urllib.request.urlopen(request, timeout=10) as response:
+    return str(json.load(response)["account"]["uuid"])
+
+
+def claude_homes(home: Path) -> list[tuple[Path, Path]]:
+  """(config dir, profile file) for ~/.claude and each registered account."""
+  homes = [(home / ".claude", home / ".claude.json")]
+  state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
+  registry = read_json(state / "omarchy/agents/accounts/claude.json")
+  for account in registry.get("accounts") or []:
+    if isinstance(account, dict) and account.get("home"):
+      path = Path(os.path.expanduser(account["home"]))
+      homes.append((path, path / ".claude.json"))
+  return homes
+
+
+def main(home: Path, fetch=fetch_uuid) -> int:
+  login = read_json(home / ".pi/agent/auth.json").get("anthropic") or {}
+  token, expires = login.get("access"), int(login.get("expires") or 0)
+  if login.get("type") != "oauth" or not token or expires <= time.time() * 1000:
+    return 0
+  try:
+    uuid = fetch(token)
+  except Exception as error:
+    print(f"pi-claude-token-sync: profile lookup failed: {error}", file=sys.stderr)
+    return 0
+  for config, profile in claude_homes(home):
+    account = read_json(profile).get("oauthAccount") or {}
+    if account.get("accountUuid") != uuid:
+      continue
+    path = config / ".credentials.json"
+    data = read_json(path)
+    oauth = data.get("claudeAiOauth")
+    if not isinstance(oauth, dict) or int(oauth.get("expiresAt") or 0) >= expires:
+      return 0
+    oauth.update(accessToken=token, expiresAt=expires)
+    # shortcut: Claude Code may rewrite this file at the same moment; last writer wins, next run heals it.
+    tmp = path.with_name(path.name + ".pi-sync")
+    tmp.touch(mode=0o600)
+    tmp.write_text(json.dumps(data))
+    os.replace(tmp, path)
+    return 0
+  return 0
+
+
+if __name__ == "__main__":
+  raise SystemExit(main(Path.home()))

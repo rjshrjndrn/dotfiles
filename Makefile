@@ -36,3 +36,11 @@ secrets-dispatcher-test: ## Check secrets-dispatcher runs mise latest/ and gates
 
 wezterm-test: ## Run wezterm config tests (isolated HOME, real mux untouched)
 	@for t in wezterm/tests/test_*.sh; do $$t 2>/dev/null || exit 1; done
+
+agent-usage-test: ## Run pi -> Claude token sync tests (temp HOME, no network)
+	@python3 omarchy/agent-usage/tests/test_sync.py
+
+agent-usage-install: ## Feed Omarchy Claude limit bars from pi's login (user timer)
+	@stow -d omarchy agent-usage -t ~/ --no-folding --ignore='^tests$$' \
+		&& systemctl --user daemon-reload \
+		&& systemctl --user enable --now pi-claude-token-sync.timer

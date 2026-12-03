@@ -1,0 +1,6 @@
+[Unit]
+Description=Copy pi's Anthropic access token to the matching Claude Code home
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/pi-claude-token-sync

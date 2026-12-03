@@ -1,0 +1,9 @@
+[Unit]
+Description=Keep Omarchy Claude limit bars fed from pi's login
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
