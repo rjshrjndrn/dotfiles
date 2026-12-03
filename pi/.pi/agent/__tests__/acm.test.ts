@@ -54,6 +54,7 @@ import {
   persistPin,
   buildRecallEntry,
   cachedToFile,
+  rehydrateState,
 } from "../acm-lib/state.ts";
 
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
@@ -400,6 +401,39 @@ describe("findHybridCutoff", () => {
     const cutoff = findHybridCutoff(branch, { keepMessages: 2 });
     expect(cutoff).toBeGreaterThan(0);
     expect(branch[cutoff].message.role).toBe("user");
+  });
+});
+
+// ── rehydrateState: pinned content ──────────────────────────────────
+
+// Pins saved before the drop-thinking fix hold thinking as prose, which a
+// string filter cannot spot. Rebuild them from the source message on load.
+describe("rehydrateState pinned content", () => {
+  beforeEach(() => _resetState());
+
+  it("rebuilds a stale pin from its source message without thinking", () => {
+    rehydrateState([
+      { type: "message", id: "abc12345", message: { role: "assistant", content: [
+        { type: "thinking", thinking: "check port 6443 first" },
+        { type: "text", text: "ports free" },
+      ] } },
+      { type: "custom", customType: "acm-pin", data: { entryId: "abc12345", action: "pin" } },
+      { type: "custom", customType: "acm-pinned-content", data: { entries: [
+        { entryId: "abc12345", role: "assistant", content: "check port 6443 first\nports free", pinnedAt: 1 },
+      ] } },
+    ] as any);
+
+    expect(pinnedContentStore.get("abc12345")?.content).toBe("ports free");
+  });
+
+  it("keeps stored content when the source message is gone", () => {
+    rehydrateState([
+      { type: "custom", customType: "acm-pinned-content", data: { entries: [
+        { entryId: "gone1234", role: "user", content: "kept as is", pinnedAt: 1 },
+      ] } },
+    ] as any);
+
+    expect(pinnedContentStore.get("gone1234")?.content).toBe("kept as is");
   });
 });
 
