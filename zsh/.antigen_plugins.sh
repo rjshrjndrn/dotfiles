@@ -13,7 +13,6 @@ antigen bundle zsh-users/zsh-history-substring-search
 antigen bundle zsh-users/zsh-autosuggestions
 
 antigen bundle zsh-users/zsh-completions
-antigen bundle rupa/z
 
 # Load the theme.
 # antigen theme robbyrussell
