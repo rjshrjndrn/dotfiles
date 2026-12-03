@@ -3,7 +3,7 @@
 import type { RecallMetadata, RehydrateInput, RehydrateResult, PinnedContentEntry } from "./types.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
-import { extractKeywords, getTextPreview } from "./helpers.ts";
+import { extractKeywords, getTextPreview, extractEntryContent } from "./helpers.ts";
 import { extractToolCallPaths, acmConfig } from "./config.ts";
 import { buildCachedStub } from "./cache.ts";
 
@@ -98,7 +98,7 @@ export function persistPin(
 
 // ── Rehydrate (mutating) ─────────────────────────────────────────────
 
-export function rehydrateState(entries: Array<{ type: string; customType?: string; data?: any }>) {
+export function rehydrateState(entries: Array<{ type: string; customType?: string; data?: any; id?: string; message?: any }>) {
   let lastClearState: any;
   let lastRecallIndex: any;
   let lastPinnedContent: any;
@@ -157,7 +157,12 @@ export function rehydrateState(entries: Array<{ type: string; customType?: strin
   // Rehydrate pinned content store
   pinnedContentStore.clear();
   if (lastPinnedContent?.entries) {
-    for (const e of lastPinnedContent.entries) pinnedContentStore.set(e.entryId, e);
+    // Rebuild from source message: older pins hold thinking as prose (reasoning_extraction refusals)
+    const sources = new Map(entries.filter((e) => e.type === "message" && e.message).map((e) => [e.id, e]));
+    for (const e of lastPinnedContent.entries) {
+      const src = sources.get(e.entryId);
+      pinnedContentStore.set(e.entryId, src ? { ...e, content: extractEntryContent(src) } : e);
+    }
   }
 
   return { cleared: clearSet.size, recalled: recallIndex.size, pinned: pinnedSet.size };
