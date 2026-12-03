@@ -130,7 +130,7 @@ describe("prependPinned", () => {
   });
 
   // Pins stored before the extractEntryContent fix hold JSON thinking lines.
-  it("unwraps legacy JSON thinking lines in stored pins to prose", () => {
+  it("drops legacy JSON thinking lines in stored pins", () => {
     const messages: any[] = [{ role: "user", content: "current" }];
     const legacy = [
       JSON.stringify({ type: "thinking", thinking: "check port 6443\nthen 10250", thinkingSignature: "sig" }),
@@ -144,6 +144,7 @@ describe("prependPinned", () => {
     const text = messages[0].content[0].text;
     expect(text).not.toContain('"type":"thinking"');
     expect(text).not.toContain("sig");
-    expect(text).toBe(`[pinned:abcdef12] check port 6443\nthen 10250\nports free\n${JSON.stringify({ type: "toolCall", id: "t1", name: "bash", arguments: { command: "ss -ltn" } })}`);
+    expect(text).not.toContain("check port 6443");
+    expect(text).toBe(`[pinned:abcdef12] ports free\n${JSON.stringify({ type: "toolCall", id: "t1", name: "bash", arguments: { command: "ss -ltn" } })}`);
   });
 });
