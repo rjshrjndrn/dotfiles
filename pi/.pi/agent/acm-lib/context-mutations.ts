@@ -27,12 +27,9 @@ export function injectAcmContext(messages: any[], acmText: string): void {
   }
 }
 
-/** Pins stored before thinking-as-prose hold JSON thinking lines; unwrap them to prose. */
-function unwrapThinking(content: string): string {
-  return content.split("\n").map((line) => {
-    if (!line.startsWith('{"type":"thinking"')) return line;
-    try { return JSON.parse(line).thinking ?? line; } catch { return line; }
-  }).join("\n");
+/** Pins stored before the thinking fix hold JSON thinking lines; drop them. */
+function dropThinking(content: string): string {
+  return content.split("\n").filter((line) => !line.startsWith('{"type":"thinking"')).join("\n");
 }
 
 /**
@@ -59,7 +56,7 @@ export function prependPinned(
     // so a toolResult without toolCallId would fail API validation.
     pinnedMessages.push({
       role: "user",
-      content: [{ type: "text", text: `[pinned:${entryId.slice(0, 8)}] ${unwrapThinking(entry.content)}` }],
+      content: [{ type: "text", text: `[pinned:${entryId.slice(0, 8)}] ${dropThinking(entry.content)}` }],
     });
     entryIds.push(entryId);
   }
