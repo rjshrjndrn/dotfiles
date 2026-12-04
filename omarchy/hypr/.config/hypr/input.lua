@@ -27,6 +27,9 @@ hl.config({
   },
 })
 
+-- 3w6 mouse keys: plain scrolling, so WH_D scrolls the page down.
+hl.device({ name = "keebart-3w6-rgb-mouse", natural_scroll = false })
+
 -- Scroll nicely in the terminal.
 o.window("(Alacritty|kitty)", { scroll_touchpad = 1.5 })
 o.window("com.mitchellh.ghostty", { scroll_touchpad = 0.2 })
