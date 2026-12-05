@@ -58,3 +58,4 @@ alias brave-nightly="$HOME/.local/bin/brave-nightly"
 eval "$(zoxide init zsh)"
 # z with no args opens the fzf picker (old zsh-z wrapper behaviour)
 z() { (( $# )) && __zoxide_z "$@" || __zoxide_zi; }
+export PATH="$HOME/.local/tiiny/bin:$PATH"

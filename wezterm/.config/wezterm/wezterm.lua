@@ -29,7 +29,7 @@ local config = {
 	-- text_background_opacity = .3,
 	-- Don't use keyboard interruption
 	use_ime = false,
-	font_size = 16,
+	font_size = 14,
 	-- tmux-like persistence: panes live in wezterm-mux-server and survive GUI crashes.
 	unix_domains = { { name = "unix" } },
 	default_gui_startup_args = { "connect", "unix" },
@@ -61,6 +61,10 @@ wezterm.on("update-status", function(window)
 		wezterm.GLOBAL.prev_ws = wezterm.GLOBAL.cur_ws
 		wezterm.GLOBAL.cur_ws = ws
 	end
+	window:set_right_status(window:active_key_table() == "sync" and wezterm.format({
+		{ Background = { Color = "red" } },
+		{ Text = " SYNC " },
+	}) or "")
 end)
 
 local function prompt(description, fn)
@@ -107,46 +111,69 @@ local leader_keys = {
 	{ "l", act.ActivateLastTab },
 	{ "f", tabs },
 	{ "w", tabs },
-	{ ";", wezterm.action_callback(function(window, pane)
-		for _, tab in ipairs(window:mux_window():tabs()) do
-			if tab:get_title() == "notes" then
-				return tab:activate()
+	{
+		";",
+		wezterm.action_callback(function(window, pane)
+			for _, tab in ipairs(window:mux_window():tabs()) do
+				if tab:get_title() == "notes" then
+					return tab:activate()
+				end
 			end
-		end
-		local tab = window:mux_window():spawn_tab({})
-		tab:set_title("notes")
-	end) },
+			local tab = window:mux_window():spawn_tab({})
+			tab:set_title("notes")
+		end),
+	},
 	{ "s", workspaces },
-	{ "'", wezterm.action_callback(function(window, pane)
-		local prev = wezterm.GLOBAL.prev_ws
-		if prev then
-			window:perform_action(act.SwitchToWorkspace({ name = prev }), pane)
-		end
-	end) },
+	{
+		"'",
+		wezterm.action_callback(function(window, pane)
+			local prev = wezterm.GLOBAL.prev_ws
+			if prev then
+				window:perform_action(act.SwitchToWorkspace({ name = prev }), pane)
+			end
+		end),
+	},
 	{ "d", act.DetachDomain("CurrentPaneDomain") },
 	{ "v", act.ActivateCopyMode },
 	{ "[", act.ActivateCopyMode },
 	{ "]", act.PasteFrom("Clipboard") },
 	-- tmux-open replacement: pick a URL on screen and open it
-	{ "u", act.QuickSelectArgs({
-		label = "open url",
-		patterns = { "https?://\\S+" },
-		action = wezterm.action_callback(function(window, pane)
-			wezterm.open_with(window:get_selection_text_for_pane(pane))
-		end),
-	}) },
+	{
+		"u",
+		act.QuickSelectArgs({
+			label = "open url",
+			patterns = { "https?://\\S+" },
+			action = wezterm.action_callback(function(window, pane)
+				wezterm.open_with(window:get_selection_text_for_pane(pane))
+			end),
+		}),
+	},
 	{ "r", act.ReloadConfiguration },
+	-- tmux synchronize-panes: toggle the "sync" key table, see below
+	{ "a", wezterm.action_callback(function(window, pane)
+		if window:active_key_table() == "sync" then
+			window:perform_action(act.PopKeyTable, pane)
+		else
+			window:perform_action(act.ActivateKeyTable({ name = "sync", one_shot = false }), pane)
+		end
+	end) },
 	{ "H", resize("Left") },
 	{ "J", resize("Down") },
 	{ "K", resize("Up") },
 	{ "L", resize("Right") },
-	{ "C", prompt("New window name", function(window, _, line)
-		local tab = window:mux_window():spawn_tab({})
-		tab:set_title(line)
-	end) },
-	{ "S", prompt("New session name", function(window, pane, line)
-		window:perform_action(act.SwitchToWorkspace({ name = line }), pane)
-	end) },
+	{
+		"C",
+		prompt("New window name", function(window, _, line)
+			local tab = window:mux_window():spawn_tab({})
+			tab:set_title(line)
+		end),
+	},
+	{
+		"S",
+		prompt("New session name", function(window, pane, line)
+			window:perform_action(act.SwitchToWorkspace({ name = line }), pane)
+		end),
+	},
 	{ "F", workspaces },
 }
 
@@ -159,9 +186,12 @@ local leader_shifted = {
 		pane:move_to_new_tab()
 	end) },
 	{ "&", act.CloseCurrentTab({ confirm = true }) },
-	{ "$", prompt("Rename session", function(_, _, line)
-		mux.rename_workspace(mux.get_active_workspace(), line)
-	end) },
+	{
+		"$",
+		prompt("Rename session", function(_, _, line)
+			mux.rename_workspace(mux.get_active_workspace(), line)
+		end),
+	},
 	{ ":", act.ActivateCommandPalette },
 }
 
@@ -202,6 +232,47 @@ end
 config.key_tables = { resize = { { key = "Escape", action = "PopKeyTable" } } }
 for key, dir in pairs({ H = "Left", J = "Down", K = "Up", L = "Right" }) do
 	table.insert(config.key_tables.resize, { key = key, action = act.AdjustPaneSize({ dir, 5 }) })
+end
+
+-- Sync: wezterm has no input broadcast (wezterm#2658), so the "sync" key table
+-- re-sends each key's bytes to every pane in the tab. Keys not listed (C-f, ALT,
+-- CMD) fall through to normal bindings, so C-f a still switches it off.
+-- shortcut: arrows use normal cursor mode and F-keys are not mirrored; extend if a TUI needs them.
+local function broadcast(text)
+	return wezterm.action_callback(function(window)
+		for _, p in ipairs(window:active_tab():panes()) do
+			p:send_text(text)
+		end
+	end)
+end
+config.key_tables.sync = {}
+local function sync_key(key, mods, text)
+	table.insert(config.key_tables.sync, { key = key, mods = mods, action = broadcast(text) })
+end
+for b = 32, 126 do
+	local ch = string.char(b)
+	sync_key(ch == " " and "Space" or ch, "NONE", ch)
+	if not ch:match("%l") then -- shifted symbols may arrive with SHIFT; letters are folded
+		sync_key(ch == " " and "Space" or ch, "SHIFT", ch)
+	end
+end
+for name, text in pairs({
+	Enter = "\r",
+	Backspace = "\x7f",
+	Tab = "\t",
+	Escape = "\x1b",
+	UpArrow = "\x1b[A",
+	DownArrow = "\x1b[B",
+	RightArrow = "\x1b[C",
+	LeftArrow = "\x1b[D",
+}) do
+	sync_key(name, "NONE", text)
+end
+for b = string.byte("a"), string.byte("z") do
+	local ch = string.char(b)
+	if ch ~= "f" then -- C-f is the leader
+		sync_key(ch, "CTRL", string.char(b - 96))
+	end
 end
 
 for i = 1, 8 do

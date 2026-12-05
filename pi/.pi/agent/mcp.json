@@ -16,6 +16,12 @@
         "x-api-key": "${CLOCKIFY_API_KEY}"
       }
     },
+    "connector": {
+      "url": "http://localhost:3000/mcp",
+      "headers": {
+        "Authorization": "Bearer oct_WDd6m1zFEiSaU5GBbBQzzeRVAEdliGivyK-MaO8SY8Q"
+      }
+    },
     "exa": {
       "url": "https://mcp.exa.ai/mcp",
       "headers": {
@@ -113,6 +119,12 @@
       "env": {
         "PORT": "3030",
         "EXPRESS_SERVER_URL": "http://127.0.0.1:3030"
+      }
+    },
+    "atas": {
+      "url": "http://127.0.0.1:4823/mcp",
+      "headers": {
+        "Authorization": "Bearer 2d54660a08b64b55f475d1be5c7abad0747248b5a31df8564f7f0f4e9e5425a1"
       }
     }
   }

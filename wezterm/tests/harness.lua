@@ -27,7 +27,7 @@ wezterm.on("user-var-changed", function(window, pane, name, value)
 	-- the GUI's own focus view; `cli list` is_active lags and flaps under the mux client
 	local active = window:active_pane():pane_id()
 	local f = io.open(os.getenv("HOME") .. "/out", "a")
-	f:write(value .. " -> " .. (action and "ok" or "missing") .. " from=" .. pane:pane_id() .. " active=" .. active .. " title=" .. pane:get_title() .. "\n")
+	f:write(value .. " -> " .. (action and "ok" or "missing") .. " from=" .. pane:pane_id() .. " active=" .. active .. " table=" .. (window:active_key_table() or "none") .. " title=" .. pane:get_title() .. "\n")
 	f:close()
 end)
 

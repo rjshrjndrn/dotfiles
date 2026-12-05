@@ -78,6 +78,16 @@ expect u LEADER "QuickSelectArgs{"
 expect r LEADER "ReloadConfiguration"
 expect_shifted : "ActivateCommandPalette"
 
+# sync panes (tmux synchronize-panes): C-f a toggles key table "sync"
+expect a LEADER "EmitEvent 'user-defined-"
+SYNC="$(sed -n "/^    sync = {/,/^    },/p" <<<"$KEYS")"
+for k in a z 0 9 . / Enter Backspace Tab Escape UpArrow; do
+	grep -qF "{ key = '$k', mods = 'NONE', action = act.EmitEvent" <<<"$SYNC" || { echo "FAIL: sync table misses $k"; fails=$((fails + 1)); }
+done
+grep -qF "{ key = 'c', mods = 'CTRL', action = act.EmitEvent" <<<"$SYNC" || { echo "FAIL: sync table misses C-c"; fails=$((fails + 1)); }
+# C-f must fall through to the leader, or sync could never be switched off
+grep -qF "{ key = 'f', mods = 'CTRL'" <<<"$SYNC" && { echo "FAIL: sync table swallows the leader C-f"; fails=$((fails + 1)); }
+
 # pre-existing ALT+n tab switching must survive
 for i in 1 2 3 4 5 6 7 8; do expect "$i" ALT "ActivateTab($((i - 1)))"; done
 

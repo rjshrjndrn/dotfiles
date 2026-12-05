@@ -65,5 +65,16 @@ B=$(wezterm cli split-pane --pane-id "$A" --right -- bash -c \
 wait_for '[ -s $HOME/got ]' || fail "vim pane never received a key"
 [ "$(cat "$HOME/got" 2>/dev/null)" = "\$'\\b'" ] || fail "vim pane got '$(cat "$HOME/got" 2>/dev/null)', want C-h (\$'\\b')"
 
+# --- sync: C-f a on, typed keys reach every pane in the tab, C-f a off
+next_tag
+A=$(wezterm cli spawn --new-window -- bash -c "stty -echo; read -r l; printf %s \"\$l\" > $HOME/sync_a; sleep 60")
+B=$(wezterm cli split-pane --pane-id "$A" --right -- bash -c \
+	"stty -echo; $(fire 'keys LEADER a' 'sync NONE h' 'sync NONE i' 'sync NONE Enter' 'keys LEADER a') read -r l; printf %s \"\$l\" > $HOME/sync_b; sleep 60")
+wait_for '[ -s $HOME/sync_a ] && [ -s $HOME/sync_b ]' || fail "sync: text did not reach both panes"
+[ "$(cat "$HOME/sync_a" 2>/dev/null)" = hi ] || fail "sync: pane A got '$(cat "$HOME/sync_a" 2>/dev/null)', want 'hi'"
+[ "$(cat "$HOME/sync_b" 2>/dev/null)" = hi ] || fail "sync: pane B got '$(cat "$HOME/sync_b" 2>/dev/null)', want 'hi'"
+grep -q "^keys LEADER a #$FIRE_TAG-1 .* table=sync " "$HOME/out" || fail "sync: C-f a did not enable the sync table"
+grep -q "^keys LEADER a #$FIRE_TAG-5 .* table=none " "$HOME/out" || fail "sync: second C-f a did not disable it"
+
 [ "$fails" -eq 0 ] || { echo "FAIL: test_actions ($fails)"; ls "$HOME"; cat "$HOME/out"; wezterm cli list; exit 1; }
 echo "PASS: test_actions"

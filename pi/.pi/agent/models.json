@@ -19,6 +19,33 @@
         }
       }
     },
+    "tiiny": {
+      "baseUrl": "http://192.168.8.153/v1",
+      "api": "openai-completions",
+      "apiKey": "d4406ab0-031d-3787-f740-e3764493f619",
+      "models": [
+        {
+          "id": "default",
+          "name": "default",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 200000,
+          "maxTokens": 32000,
+          "compat": {
+            "reasoningEffortMap": {
+              "minimal": "low",
+              "low": "low",
+              "medium": "medium",
+              "high": "medium",
+              "xhigh": "medium"
+            }
+          }
+        }
+      ]
+    },
     "omniroute": {
       "baseUrl": "http://localhost:20128/v1",
       "api": "openai-completions",
