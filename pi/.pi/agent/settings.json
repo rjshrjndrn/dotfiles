@@ -6,7 +6,8 @@
     "npm:@rjshrjndrn/pi-fetch",
     "npm:pi-caveman",
     "git:github.com/DietrichGebert/ponytail",
-    "git:github.com/blader/humanizer"
+    "git:github.com/blader/humanizer",
+    "https://github.com/cathrynlavery/diagram-design"
   ],
   "skills": [
     "~/private-skills",
