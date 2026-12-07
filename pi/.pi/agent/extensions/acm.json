@@ -10,5 +10,5 @@
   ],
   "cacheMinChars": 2000,
   "previewChars": 1000,
-  "autoPrunePercent": 60
+  "autoPrunePercent": 40
 }

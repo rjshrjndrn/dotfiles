@@ -1,5 +1,5 @@
 {
-  "$schema": "https://unpkg.com/@aliou/pi-guardrails@0.12.1/schema.json",
+  "$schema": "https://unpkg.com/@aliou/pi-guardrails@0.19.0/schema.json",
   "enabled": true,
   "features": {
     "policies": true,
@@ -206,7 +206,7 @@
       }
     ]
   },
-  "version": "0.9.0-20260327",
+  "version": "0.19.0",
   "applyBuiltinDefaults": true,
   "onboarding": {
     "completed": true,

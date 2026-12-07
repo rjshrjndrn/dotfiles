@@ -114,7 +114,10 @@
     },
     "excalidraw": {
       "command": "npx",
-      "args": ["-y", "github:rjshrjndrn/mcp_excalidraw"],
+      "args": [
+        "-y",
+        "github:rjshrjndrn/mcp_excalidraw"
+      ],
       "exposure": "deferred",
       "env": {
         "PORT": "3030",
@@ -124,8 +127,9 @@
     "atas": {
       "url": "http://127.0.0.1:4823/mcp",
       "headers": {
-        "Authorization": "Bearer 2d54660a08b64b55f475d1be5c7abad0747248b5a31df8564f7f0f4e9e5425a1"
-      }
+        "Authorization": "Bearer 6ff771a652f3a1ac8a77bdd152aa4c56e613c6328402c8c9b43d17800afe31c0"
+      },
+      "exposure": "deferred"
     }
   }
 }

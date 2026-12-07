@@ -3,7 +3,7 @@
 --
 -- Optimized for retina-class 2x displays, like 13" 2.8K, 27" 5K, 32" 6K.
 
-hl.env("GDK_SCALE", "2")
+-- hl.env("GDK_SCALE", "2")
 
 -- LG Ultrafine 4K - left side (enumerates as HDMI-A-1 or DP-1 depending on port).
 hl.monitor({ output = "HDMI-A-1", mode = "3840x2160@60", position = "0x0", scale = 2 })
