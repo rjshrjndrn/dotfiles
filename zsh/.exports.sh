@@ -7,6 +7,7 @@ export PATH=/opt/homebrew/bin:$PATH:~/apps/bin:${HOME}/.krew/bin:${HOME}/.local/
 }
 export HOMEBREW_NO_AUTO_UPDATE=1
 export FZF_COMPLETION_TRIGGER="cc"
+export PI_TRUE_COLOR=1
 # export XDG_DATA_DIRS=${HOME}/.nix-profile/share:$XDG_DATA_DIRS
 # This is for nix gui packages. Especially zoom
 # Ref: https://github.com/NixOS/nixpkgs/issues/82959#issuecomment-657306112
