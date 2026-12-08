@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 
 /**
@@ -230,11 +232,21 @@ describe("Runner", () => {
 
 });
 
+// The child writes this file once its SIGTERM handler is set, so a slow node start cannot race the test.
+let readyN = 0;
+const readyFile = () => `${os.tmpdir()}/subagent-ready-${process.pid}-${++readyN}`;
+const ready = (f: string) => `require('fs').writeFileSync(${JSON.stringify(f)}, '')`;
+const waitFor = async (f: string) => {
+  for (let i = 0; i < 200 && !fs.existsSync(f); i++) await new Promise((r) => setTimeout(r, 25));
+  fs.rmSync(f, { force: true });
+};
+
 describe("Runner shutdown", () => {
   it("waits for children to close after SIGTERM", async () => {
     const runner = new Runner();
-    runner.start({ command: node, args: ["-e", "process.on('SIGTERM',()=>setTimeout(()=>process.exit(0),200)); setTimeout(()=>{},60000)"], cwd: "/tmp" });
-    await new Promise((r) => setTimeout(r, 100));
+    const f = readyFile();
+    runner.start({ command: node, args: ["-e", `process.on('SIGTERM',()=>setTimeout(()=>process.exit(0),200)); ${ready(f)}; setTimeout(()=>{},60000)`], cwd: "/tmp" });
+    await waitFor(f);
     const t = Date.now();
     await runner.shutdown(2000);
     expect(runner.running()).toBe(0);
@@ -243,8 +255,9 @@ describe("Runner shutdown", () => {
 
   it("SIGKILLs a child that ignores SIGTERM after the grace time", async () => {
     const runner = new Runner();
-    const { done } = runner.start({ command: node, args: ["-e", "process.on('SIGTERM',()=>{}); setTimeout(()=>{},60000)"], cwd: "/tmp" });
-    await new Promise((r) => setTimeout(r, 100));
+    const f = readyFile();
+    const { done } = runner.start({ command: node, args: ["-e", `process.on('SIGTERM',()=>{}); ${ready(f)}; setTimeout(()=>{},60000)`], cwd: "/tmp" });
+    await waitFor(f);
     const t = Date.now();
     await runner.shutdown(300);
     expect((await done).signal).toBe("SIGKILL");
