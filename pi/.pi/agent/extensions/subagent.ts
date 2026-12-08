@@ -18,7 +18,7 @@ import * as path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
-import { buildArgs, parseOutput, formatResult, formatEntry, Runner, waitOrDetach, type Exit } from "../subagent-lib/run.ts";
+import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, Runner, waitOrDetach, type Exit } from "../subagent-lib/run.ts";
 
 const MAX_CHARS = 50_000;
 
@@ -48,6 +48,12 @@ function toText(id: string, e: Exit): { text: string; isError: boolean } {
 
 export default function (pi: ExtensionAPI) {
   const runner = new Runner();
+  // Footer status. Dropped on shutdown: a captured ctx throws after session replacement.
+  let ui: { setStatus(key: string, text: string | undefined): void } | undefined;
+  runner.onChange = () => ui?.setStatus("subagent", formatStatus(runner.list()));
+  pi.on("session_start", (_e, ctx) => {
+    if (ctx.hasUI) ui = ctx.ui;
+  });
 
   pi.registerTool({
     name: "subagent",
@@ -124,5 +130,8 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  pi.on("session_shutdown", () => runner.killAll());
+  pi.on("session_shutdown", () => {
+    ui = undefined;
+    runner.killAll();
+  });
 }

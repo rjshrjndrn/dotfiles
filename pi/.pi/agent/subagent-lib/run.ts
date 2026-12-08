@@ -70,13 +70,15 @@ export type Entry = {
   cost?: number;
 };
 
+const short = (model?: string) => model?.split("/").pop() ?? "default";
+
 const age = (ms: number) => {
   const s = Math.floor(ms / 1000);
   return s >= 60 ? `${Math.floor(s / 60)}m${s % 60}s` : `${s}s`;
 };
 
 export function formatEntry(e: Entry, now: number): string {
-  const model = e.model?.split("/").pop() ?? "default";
+  const model = short(e.model);
   const flat = e.task.replace(/\s+/g, " ");
   const task = flat.length > 80 ? `${flat.slice(0, 80)}…` : flat;
   let s = `${e.id} ${e.state} ${age((e.endedAt ?? now) - e.startedAt)} ${model} "${task}"`;
@@ -85,10 +87,21 @@ export function formatEntry(e: Entry, now: number): string {
   return s;
 }
 
+/** Footer text for running children, undefined when none run. */
+export function formatStatus(entries: Entry[]): string | undefined {
+  const run = entries.filter((e) => e.state === "running");
+  if (!run.length) return undefined;
+  const shown = run.slice(0, 3).map((e) => `${e.id} ${short(e.model)}`);
+  if (run.length > 3) shown.push(`+${run.length - 3} more`);
+  return `⧗ ${run.length} subagent${run.length > 1 ? "s" : ""}: ${shown.join(", ")}`;
+}
+
 export class Runner {
   private seq = 0;
   private children = new Map<string, () => void>();
   private entries = new Map<string, Entry>();
+  /** Called after a child starts or ends. */
+  onChange?: () => void;
   constructor(private opts: { killGraceMs?: number } = {}) {}
 
   running(): number {
@@ -129,6 +142,7 @@ export class Runner {
       setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL"), this.opts.killGraceMs ?? 5000).unref();
     };
     this.children.set(id, kill);
+    this.onChange?.();
     const done = new Promise<Exit>((resolve) => {
       const finish = (exitCode: number | null) => {
         if (!this.children.delete(id)) return; // "error" and "close" can both fire
@@ -140,6 +154,7 @@ export class Runner {
           cost: cost || undefined,
         });
         resolve({ exitCode, stdout, stderr, killed });
+        this.onChange?.();
       };
       child.on("close", finish);
       child.on("error", (e) => {

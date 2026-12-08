@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildArgs, parseOutput, formatResult, formatEntry, Runner, waitOrDetach } from "../subagent-lib/run.ts";
+import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 
 /**
  * Subagent Behavior
@@ -198,6 +198,35 @@ describe("formatEntry", () => {
   });
   it("shows default when model is unknown", () => {
     expect(formatEntry({ ...base, model: undefined, task: "t", state: "running" }, 0)).toBe('sub-2 running 0s default "t"');
+  });
+});
+
+describe("formatStatus", () => {
+  const e = (id: string, model?: string, state = "running") =>
+    ({ id, model, task: "t", cwd: "/", startedAt: 0, state }) as any;
+  it("is undefined when nothing runs", () => {
+    expect(formatStatus([])).toBeUndefined();
+    expect(formatStatus([e("sub-1", "m", "done")])).toBeUndefined();
+  });
+  it("shows one running child", () => {
+    expect(formatStatus([e("sub-2", "anthropic/claude-fable-5-2"), e("sub-1", "m", "done")])).toBe(
+      "⧗ 1 subagent: sub-2 claude-fable-5-2",
+    );
+  });
+  it("shows at most three, then a count", () => {
+    const all = [e("sub-1", "a/x"), e("sub-2"), e("sub-3", "y"), e("sub-4", "z")];
+    expect(formatStatus(all)).toBe("⧗ 4 subagents: sub-1 x, sub-2 default, sub-3 y, +1 more");
+  });
+});
+
+describe("Runner onChange", () => {
+  it("fires on start and on exit", async () => {
+    const runner = new Runner();
+    const seen: number[] = [];
+    runner.onChange = () => seen.push(runner.running());
+    const { done } = runner.start({ command: node, args: ["-e", ""], cwd: "/tmp" });
+    await done;
+    expect(seen).toEqual([1, 0]);
   });
 });
 
