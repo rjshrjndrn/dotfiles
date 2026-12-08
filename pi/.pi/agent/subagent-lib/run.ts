@@ -167,7 +167,11 @@ export class Runner {
     const id = `sub-${++this.seq}`;
     const entry: Entry = { id, model: o.meta?.model, task: o.meta?.task ?? "", cwd: o.cwd, startedAt: Date.now(), state: "running" };
     this.entries.set(id, entry);
-    const child = spawn(o.command, o.args, { cwd: o.cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(o.command, o.args, {
+      cwd: o.cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, PI_SUBAGENT: "1" },
+    });
     // Parse lines as they arrive so the full JSON stream is never held in memory.
     const parsed = newParsed();
     let partial = "";

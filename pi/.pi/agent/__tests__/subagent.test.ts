@@ -201,6 +201,11 @@ describe("Runner", () => {
     expect(r.parsed.text).toBe(big);
   });
 
+  it("marks the child with PI_SUBAGENT=1 so it does not load subagent tools", async () => {
+    const r = await new Runner().start({ command: node, args: ["-e", "process.stderr.write(String(process.env.PI_SUBAGENT))"], cwd: "/tmp" }).done;
+    expect(r.stderr).toBe("1");
+  });
+
   it("keeps only the tail of stderr", async () => {
     const r = await new Runner().start({ command: node, args: ["-e", "process.stderr.write('a'.repeat(100000) + 'END')"], cwd: "/tmp" }).done;
     expect(r.stderr.length).toBeLessThanOrEqual(4000);

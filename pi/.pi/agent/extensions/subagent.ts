@@ -34,6 +34,8 @@ function getPiInvocation(args: string[]): { command: string; args: string[] } {
 }
 
 export default function (pi: ExtensionAPI) {
+  // A child's background grandchild would die when the child exits; only the main agent spawns.
+  if (process.env.PI_SUBAGENT) return;
   const runner = new Runner();
   // Footer status. Dropped on shutdown: a captured ctx throws after session replacement.
   let ui: { setStatus(key: string, text: string | undefined): void } | undefined;
