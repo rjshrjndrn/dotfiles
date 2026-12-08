@@ -110,8 +110,7 @@ Guidelines:
 - You can get the documentation at https://pi.dev/docs/latest/sdk
 
 ## Diagrams
-- For any diagram, use ~/.pi/agent/misc/rules/diagrams-design.md as the diagram-design style guide. It overrides the skill's shipped style. If the skill's references/style-guide.md differs, copy the rules file over it before drawing.
-- For code structure, default to the Architecture type.
+- For any diagram, use ~/.pi/agent/misc/rules/diagrams-design.md as the diagram-design style guide. Its user preferences and overrides the skill's shipped style.
 
 ## Ops tasks
 - when ask you to add ops log, you can add it under ~/ops-log/<project>/<date>.md and commit it
