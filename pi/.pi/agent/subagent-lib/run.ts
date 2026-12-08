@@ -3,8 +3,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 export type Task = { task: string; model?: string; tools?: string };
 export type Parent = { model?: string; thinking?: string };
 export type Usage = { input: number; output: number; cost: number; turns: number };
-export type Parsed = { text: string; model?: string; usage: Usage; error?: string };
-export type Exit = { exitCode: number | null; stdout: string; stderr: string; killed: boolean };
+export type Parsed = { text: string; model?: string; usage: Usage; error?: string; stopReason?: string };
+export type Exit = { exitCode: number | null; signal: string | null; stdout: string; stderr: string; killed: boolean };
 
 export function buildArgs(t: Task, parent: Parent): string[] {
   const args = ["--mode", "json", "-p", "--no-session"];
@@ -34,14 +34,35 @@ export function parseOutput(stdout: string): Parsed {
     r.model ??= m.model;
     const text = (m.content ?? []).find((p: any) => p.type === "text")?.text;
     if (text) r.text = text;
+    r.stopReason = m.stopReason;
     r.error = m.stopReason === "error" ? (m.errorMessage ?? "error") : undefined;
   }
   return r;
 }
 
+const costLine = (id: string, r: Parsed) =>
+  `[${id}: ${r.model ?? "?"}, ${r.usage.input} in / ${r.usage.output} out, $${r.usage.cost.toFixed(2)}]`;
+
 export function formatResult(id: string, r: Parsed): string {
-  const u = r.usage;
-  return `${r.text}\n\n[${id}: ${r.model ?? "?"}, ${u.input} in / ${u.output} out, $${u.cost.toFixed(2)}]`;
+  return `${r.text}\n\n${costLine(id, r)}`;
+}
+
+/** Turn a finished child into the text the main agent sees. */
+export function toText(id: string, e: Exit): { text: string; isError: boolean } {
+  const r = parseOutput(e.stdout);
+  const cost = r.usage.turns ? `\n\n${costLine(id, r)}` : "";
+  if (e.killed) return { text: `[${id}] killed${cost}`, isError: true };
+  // JSON mode exits 0 on every stop reason, so check the stop reason and text too.
+  if (e.exitCode !== 0 || r.error || r.stopReason === "aborted" || !r.text) {
+    const why =
+      r.error ||
+      (r.stopReason === "aborted" ? "aborted" : "") ||
+      e.stderr.trim().slice(-2000) ||
+      (e.signal ? `terminated by ${e.signal}` : "no output");
+    return { text: `[${id}] failed (exit ${e.exitCode}): ${why}${cost}`, isError: true };
+  }
+  if (r.stopReason === "length") return { text: `${r.text}\n\n[answer cut at the output token limit]\n${costLine(id, r)}`, isError: false };
+  return { text: formatResult(id, r), isError: false };
 }
 
 /** Wait for the child, but stop waiting on abort (Esc) and leave it running. */
@@ -144,7 +165,7 @@ export class Runner {
     this.children.set(id, kill);
     this.onChange?.();
     const done = new Promise<Exit>((resolve) => {
-      const finish = (exitCode: number | null) => {
+      const finish = (exitCode: number | null, signal: string | null = null) => {
         if (!this.children.delete(id)) return; // "error" and "close" can both fire
         const cost = parseOutput(stdout).usage.cost;
         Object.assign(entry, {
@@ -153,7 +174,7 @@ export class Runner {
           exitCode,
           cost: cost || undefined,
         });
-        resolve({ exitCode, stdout, stderr, killed });
+        resolve({ exitCode, signal, stdout, stderr, killed });
         this.onChange?.();
       };
       child.on("close", finish);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, Runner, waitOrDetach } from "../subagent-lib/run.ts";
+import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 
 /**
  * Subagent Behavior
@@ -18,15 +18,16 @@ import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, Runner
  */
 
 const node = process.execPath;
-const ev = (text: string, cost = 0.1) =>
+const ev = (text: string, cost = 0.1, stopReason = "stop", errorMessage?: string) =>
   JSON.stringify({
     type: "message_end",
     message: {
       role: "assistant",
       model: "claude-fable-5-2",
-      content: [{ type: "text", text }],
+      content: text ? [{ type: "text", text }] : [],
       usage: { input: 1000, output: 200, cost: { total: cost } },
-      stopReason: "stop",
+      stopReason,
+      errorMessage,
     },
   });
 
@@ -90,6 +91,55 @@ describe("formatResult", () => {
   });
 });
 
+describe("toText", () => {
+  const exit = (o: Partial<{ exitCode: number | null; signal: string | null; stdout: string; stderr: string; killed: boolean }>) => ({
+    exitCode: 0, signal: null, stdout: "", stderr: "", killed: false, ...o,
+  });
+  const COST = "[sub-1: claude-fable-5-2, 1000 in / 200 out, $0.41]";
+
+  it("returns text and cost line on success", () => {
+    expect(toText("sub-1", exit({ stdout: ev("ok", 0.41) }))).toEqual({ text: `ok\n\n${COST}`, isError: false });
+  });
+
+  it("names the signal when a child is killed from outside with no stderr", () => {
+    const r = toText("sub-1", exit({ exitCode: null, signal: "SIGKILL" }));
+    expect(r).toEqual({ text: "[sub-1] failed (exit null): terminated by SIGKILL", isError: true });
+  });
+
+  it("says 'no output' when there is nothing else to report", () => {
+    expect(toText("sub-1", exit({ exitCode: 1 })).text).toBe("[sub-1] failed (exit 1): no output");
+  });
+
+  it("uses the tail of stderr", () => {
+    expect(toText("sub-1", exit({ exitCode: 1, stderr: "  Unknown option  \n" })).text).toBe("[sub-1] failed (exit 1): Unknown option");
+  });
+
+  it("prefers the model error message and keeps the cost line", () => {
+    const r = toText("sub-1", exit({ stdout: ev("", 0.41, "error", "rate limited"), stderr: "noise" }));
+    expect(r).toEqual({ text: `[sub-1] failed (exit 0): rate limited\n\n${COST}`, isError: true });
+  });
+
+  it("treats an aborted stop as an error even with exit 0", () => {
+    const r = toText("sub-1", exit({ stdout: ev("half", 0.41, "aborted") }));
+    expect(r).toEqual({ text: `[sub-1] failed (exit 0): aborted\n\n${COST}`, isError: true });
+  });
+
+  it("treats exit 0 with no assistant text as an error", () => {
+    expect(toText("sub-1", exit({})).isError).toBe(true);
+  });
+
+  it("adds a note when the answer hit the output limit", () => {
+    const r = toText("sub-1", exit({ stdout: ev("cut", 0.41, "length") }));
+    expect(r).toEqual({ text: `cut\n\n[answer cut at the output token limit]\n${COST}`, isError: false });
+  });
+
+  it("keeps the cost line when killed", () => {
+    expect(toText("sub-1", exit({ killed: true, exitCode: null, signal: "SIGTERM", stdout: ev("x", 0.41) })).text).toBe(
+      `[sub-1] killed\n\n${COST}`,
+    );
+  });
+});
+
 describe("Runner", () => {
   it("resolves with the child's output", async () => {
     const runner = new Runner();
@@ -120,6 +170,12 @@ describe("Runner", () => {
     }).done;
     expect(r.exitCode).toBe(3);
     expect(r.stderr).toContain("boom");
+  });
+
+  it("reports the signal when the child dies from one", async () => {
+    const r = await new Runner().start({ command: node, args: ["-e", "process.kill(process.pid, 'SIGKILL')"], cwd: "/tmp" }).done;
+    expect(r.exitCode).toBeNull();
+    expect(r.signal).toBe("SIGKILL");
   });
 
   it("runs in the given cwd", async () => {

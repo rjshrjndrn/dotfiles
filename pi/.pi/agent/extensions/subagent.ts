@@ -18,7 +18,7 @@ import * as path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
-import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, Runner, waitOrDetach, type Exit } from "../subagent-lib/run.ts";
+import { buildArgs, formatEntry, formatStatus, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 
 const MAX_CHARS = 50_000;
 
@@ -35,16 +35,9 @@ function getPiInvocation(args: string[]): { command: string; args: string[] } {
   return { command: "pi", args };
 }
 
-function toText(id: string, e: Exit): { text: string; isError: boolean } {
-  if (e.killed) return { text: `[${id}] killed`, isError: true };
-  const r = parseOutput(e.stdout);
-  if (e.exitCode !== 0 || r.error) {
-    const why = r.error ?? e.stderr.trim().slice(-2000) ?? "";
-    return { text: `[${id}] failed (exit ${e.exitCode}): ${why}`, isError: true };
-  }
-  const text = formatResult(id, r);
-  return { text: text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS)}\n…[truncated]` : text, isError: false };
-}
+// shortcut: cuts by chars and can cut the cost line; fixed in the next commit.
+const cut = (r: { text: string; isError: boolean }) =>
+  r.text.length > MAX_CHARS ? { ...r, text: `${r.text.slice(0, MAX_CHARS)}\n…[truncated]` } : r;
 
 export default function (pi: ExtensionAPI) {
   const runner = new Runner();
@@ -86,14 +79,14 @@ export default function (pi: ExtensionAPI) {
       if (params.wait) {
         const e = await waitOrDetach(done, signal);
         if (e !== "detached") {
-          const r = toText(id, e);
+          const r = cut(toText(id, e));
           return { content: [{ type: "text", text: r.text }], details: { id }, isError: r.isError };
         }
       }
 
       done.then((e) => {
         if (e.killed) return;
-        const r = toText(id, e);
+        const r = cut(toText(id, e));
         pi.sendMessage(
           { customType: "subagent-result", content: `Subagent ${id} finished:\n\n${r.text}`, display: true, details: { id } },
           { deliverAs: "followUp", triggerTurn: true },
