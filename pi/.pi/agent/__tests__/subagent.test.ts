@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildArgs, parseOutput, formatResult, Runner } from "../subagent-lib/run.ts";
+import { buildArgs, parseOutput, formatResult, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 
 /**
  * Subagent Behavior
@@ -13,8 +13,8 @@ import { buildArgs, parseOutput, formatResult, Runner } from "../subagent-lib/ru
  * - tools left out = pi's default tools (no --tools flag)
  * - result = last assistant text + one cost line
  * - non-zero exit or error stop = error, with stderr
- * - killAll() stops every running child (session shutdown)
- * - abort signal stops the child (SIGTERM, then SIGKILL)
+ * - killAll() stops every running child (session shutdown): SIGTERM, then SIGKILL
+ * - abort (Esc) during wait does NOT kill: the child moves to background
  */
 
 const node = process.execPath;
@@ -132,18 +132,45 @@ describe("Runner", () => {
     expect(runner.running()).toBe(0);
   });
 
-  it("abort signal stops the child, SIGKILL if SIGTERM is ignored", async () => {
-    const ac = new AbortController();
+  it("killAll uses SIGKILL if SIGTERM is ignored", async () => {
     const runner = new Runner({ killGraceMs: 100 });
     const { done } = runner.start({
       command: node,
       args: ["-e", "process.on('SIGTERM',()=>{}); setTimeout(()=>{},60000)"],
       cwd: process.cwd(),
-      signal: ac.signal,
     });
     await new Promise((r) => setTimeout(r, 100));
-    ac.abort();
+    runner.killAll();
     const r = await done;
     expect(r.killed).toBe(true);
+  });
+});
+
+describe("waitOrDetach", () => {
+  it("returns the exit when the child ends first", async () => {
+    const { done } = new Runner().start({ command: node, args: ["-e", ""], cwd: process.cwd() });
+    const r = await waitOrDetach(done, new AbortController().signal);
+    expect(r).not.toBe("detached");
+  });
+
+  it("returns 'detached' on abort and leaves the child running", async () => {
+    const runner = new Runner();
+    const ac = new AbortController();
+    const { done } = runner.start({ command: node, args: ["-e", "setTimeout(()=>{},300)"], cwd: process.cwd() });
+    setTimeout(() => ac.abort(), 50);
+    expect(await waitOrDetach(done, ac.signal)).toBe("detached");
+    expect(runner.running()).toBe(1);
+    const r = await done;
+    expect(r.killed).toBe(false);
+    expect(r.exitCode).toBe(0);
+  });
+
+  it("returns 'detached' at once if already aborted", async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const runner = new Runner();
+    const { done } = runner.start({ command: node, args: ["-e", "setTimeout(()=>{},200)"], cwd: process.cwd() });
+    expect(await waitOrDetach(done, ac.signal)).toBe("detached");
+    await done;
   });
 });

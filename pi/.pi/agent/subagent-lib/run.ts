@@ -44,6 +44,19 @@ export function formatResult(id: string, r: Parsed): string {
   return `${r.text}\n\n[${id}: ${r.model ?? "?"}, ${u.input} in / ${u.output} out, $${u.cost.toFixed(2)}]`;
 }
 
+/** Wait for the child, but stop waiting on abort (Esc) and leave it running. */
+export function waitOrDetach(done: Promise<Exit>, signal?: AbortSignal): Promise<Exit | "detached"> {
+  if (signal?.aborted) return Promise.resolve("detached");
+  return new Promise((resolve) => {
+    const onAbort = () => resolve("detached");
+    signal?.addEventListener("abort", onAbort, { once: true });
+    done.then((e) => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve(e);
+    });
+  });
+}
+
 export class Runner {
   private seq = 0;
   private children = new Map<ChildProcess, () => void>();
@@ -53,7 +66,7 @@ export class Runner {
     return this.children.size;
   }
 
-  start(o: { command: string; args: string[]; cwd: string; signal?: AbortSignal }): { id: string; done: Promise<Exit> } {
+  start(o: { command: string; args: string[]; cwd: string }): { id: string; done: Promise<Exit> } {
     const id = `sub-${++this.seq}`;
     const child = spawn(o.command, o.args, { cwd: o.cwd, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
@@ -67,11 +80,9 @@ export class Runner {
       setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL"), this.opts.killGraceMs ?? 5000).unref();
     };
     this.children.set(child, kill);
-    o.signal?.addEventListener("abort", kill, { once: true });
     const done = new Promise<Exit>((resolve) => {
       const finish = (exitCode: number | null) => {
         this.children.delete(child);
-        o.signal?.removeEventListener("abort", kill);
         resolve({ exitCode, stdout, stderr, killed });
       };
       child.on("close", finish);

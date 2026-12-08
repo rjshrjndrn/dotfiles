@@ -7,7 +7,7 @@
  *
  *   subagent {task, model?, tools?, cwd?, wait?}
  *        │ spawn pi --mode json -p --no-session
- *        ├─ wait: true  ──▶ await child ──▶ tool result
+ *        ├─ wait: true  ──▶ await child ──▶ tool result (Esc: move to background)
  *        └─ wait: false ──▶ return id now ──▶ on close: sendMessage(followUp, triggerTurn)
  *   session_shutdown ──▶ kill running children
  */
@@ -16,7 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { buildArgs, parseOutput, formatResult, Runner, type Exit } from "../subagent-lib/run.ts";
+import { buildArgs, parseOutput, formatResult, Runner, waitOrDetach, type Exit } from "../subagent-lib/run.ts";
 
 const MAX_CHARS = 50_000;
 
@@ -73,11 +73,14 @@ export default function (pi: ExtensionAPI) {
       };
       const inv = getPiInvocation(buildArgs(params, parent));
       const cwd = path.resolve(ctx.cwd, params.cwd ?? ".");
-      const { id, done } = runner.start({ ...inv, cwd, signal: params.wait ? signal : undefined });
+      const { id, done } = runner.start({ ...inv, cwd });
 
       if (params.wait) {
-        const r = toText(id, await done);
-        return { content: [{ type: "text", text: r.text }], details: { id }, isError: r.isError };
+        const e = await waitOrDetach(done, signal);
+        if (e !== "detached") {
+          const r = toText(id, e);
+          return { content: [{ type: "text", text: r.text }], details: { id }, isError: r.isError };
+        }
       }
 
       done.then((e) => {
@@ -88,7 +91,8 @@ export default function (pi: ExtensionAPI) {
           { deliverAs: "followUp", triggerTurn: true },
         );
       });
-      return { content: [{ type: "text", text: `Started ${id} in background. Its result arrives as a message.` }], details: { id } };
+      const how = params.wait ? "Wait cancelled, moved" : "Started";
+      return { content: [{ type: "text", text: `${how} ${id} in background. Its result arrives as a message.` }], details: { id } };
     },
   });
 
