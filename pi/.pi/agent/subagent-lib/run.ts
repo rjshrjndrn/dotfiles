@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 
 export type Task = { task: string; model?: string; tools?: string };
 export type Parent = { model?: string; thinking?: string };
@@ -135,7 +136,7 @@ export function formatStatus(entries: Entry[]): string | undefined {
 
 export class Runner {
   private seq = 0;
-  private children = new Map<string, () => void>();
+  private children = new Map<string, { kill: (graceMs?: number) => void; done: Promise<Exit> }>();
   private entries = new Map<string, Entry>();
   /** Called after a child starts or ends. */
   onChange?: () => void;
@@ -155,9 +156,9 @@ export class Runner {
 
   /** Kill one running child. False if unknown or already finished. */
   kill(id: string): boolean {
-    const kill = this.children.get(id);
-    kill?.();
-    return !!kill;
+    const c = this.children.get(id);
+    c?.kill();
+    return !!c;
   }
 
   start(o: { command: string; args: string[]; cwd: string; meta?: { model?: string; task: string } }): {
@@ -167,6 +168,12 @@ export class Runner {
     const id = `sub-${++this.seq}`;
     const entry: Entry = { id, model: o.meta?.model, task: o.meta?.task ?? "", cwd: o.cwd, startedAt: Date.now(), state: "running" };
     this.entries.set(id, entry);
+    if (!existsSync(o.cwd)) {
+      // spawn would report ENOENT for the binary, which hides the real cause
+      Object.assign(entry, { state: "failed", endedAt: Date.now(), exitCode: null });
+      const stderr = `cwd does not exist: ${o.cwd}`;
+      return { id, done: Promise.resolve({ exitCode: null, signal: null, parsed: newParsed(), stderr, killed: false }) };
+    }
     const child = spawn(o.command, o.args, {
       cwd: o.cwd,
       stdio: ["ignore", "pipe", "pipe"],
@@ -185,13 +192,11 @@ export class Runner {
       for (const line of lines) parseLine(parsed, line);
     });
     child.stderr!.on("data", (d: string) => (stderr = (stderr + d).slice(-STDERR_TAIL)));
-    const kill = () => {
+    const kill = (graceMs = this.opts.killGraceMs ?? 5000) => {
       killed = true;
       child.kill("SIGTERM");
-      setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL"), this.opts.killGraceMs ?? 5000).unref();
+      setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL"), graceMs).unref();
     };
-    this.children.set(id, kill);
-    this.onChange?.();
     const done = new Promise<Exit>((resolve) => {
       const finish = (exitCode: number | null, signal: string | null = null) => {
         if (!this.children.delete(id)) return; // "error" and "close" can both fire
@@ -212,10 +217,15 @@ export class Runner {
         finish(null);
       });
     });
+    this.children.set(id, { kill, done });
+    this.onChange?.();
     return { id, done };
   }
 
-  killAll(): void {
-    for (const kill of this.children.values()) kill();
+  /** SIGTERM all children, SIGKILL after graceMs, resolve when all have closed. */
+  async shutdown(graceMs = 2000): Promise<void> {
+    const all = [...this.children.values()];
+    for (const c of all) c.kill(graceMs);
+    await Promise.all(all.map((c) => c.done));
   }
 }

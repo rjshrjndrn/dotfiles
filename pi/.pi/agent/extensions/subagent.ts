@@ -38,7 +38,7 @@ export default function (pi: ExtensionAPI) {
   if (process.env.PI_SUBAGENT) return;
   const runner = new Runner();
   // Footer status. Dropped on shutdown: a captured ctx throws after session replacement.
-  let ui: { setStatus(key: string, text: string | undefined): void } | undefined;
+  let ui: { setStatus(key: string, text: string | undefined): void; notify(msg: string, type?: "error"): void } | undefined;
   runner.onChange = () => ui?.setStatus("subagent", formatStatus(runner.list()));
   pi.on("session_start", (_e, ctx) => {
     if (ctx.hasUI) ui = ctx.ui;
@@ -87,7 +87,7 @@ export default function (pi: ExtensionAPI) {
           { customType: "subagent-result", content: `Subagent ${id} finished:\n\n${r.text}`, display: true, details: { id } },
           { deliverAs: "followUp", triggerTurn: true },
         );
-      });
+      }).catch((err) => ui?.notify(`subagent ${id}: result lost: ${err}`, "error")); // an unhandled rejection would stop pi
       const how = params.wait ? "Wait cancelled, moved" : "Started";
       return { content: [{ type: "text", text: `${how} ${id} in background. Its result arrives as a message.` }], details: { id } };
     },
@@ -119,8 +119,8 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", async () => {
     ui = undefined;
-    runner.killAll();
+    await runner.shutdown(2000);
   });
 }

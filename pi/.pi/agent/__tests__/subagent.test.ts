@@ -13,7 +13,7 @@ import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, toText
  * - tools left out = pi's default tools (no --tools flag)
  * - result = last assistant text + one cost line
  * - non-zero exit or error stop = error, with stderr
- * - killAll() stops every running child (session shutdown): SIGTERM, then SIGKILL
+ * - shutdown() stops every running child: SIGTERM, then SIGKILL after a grace time
  * - abort (Esc) during wait does NOT kill: the child moves to background
  */
 
@@ -201,6 +201,12 @@ describe("Runner", () => {
     expect(r.parsed.text).toBe(big);
   });
 
+  it("reports a missing cwd clearly", async () => {
+    const r = await new Runner().start({ command: node, args: ["-e", ""], cwd: "/no/such/dir" }).done;
+    expect(r.exitCode).toBeNull();
+    expect(r.stderr).toBe("cwd does not exist: /no/such/dir");
+  });
+
   it("marks the child with PI_SUBAGENT=1 so it does not load subagent tools", async () => {
     const r = await new Runner().start({ command: node, args: ["-e", "process.stderr.write(String(process.env.PI_SUBAGENT))"], cwd: "/tmp" }).done;
     expect(r.stderr).toBe("1");
@@ -212,27 +218,43 @@ describe("Runner", () => {
     expect(r.stderr.endsWith("END")).toBe(true);
   });
 
-  it("killAll stops running children", async () => {
+  it("shutdown stops running children", async () => {
     const runner = new Runner();
     const { done } = runner.start({ command: node, args: ["-e", "setTimeout(()=>{},60000)"], cwd: process.cwd() });
     expect(runner.running()).toBe(1);
-    runner.killAll();
+    await runner.shutdown();
     const r = await done;
     expect(r.killed).toBe(true);
     expect(runner.running()).toBe(0);
   });
 
-  it("killAll uses SIGKILL if SIGTERM is ignored", async () => {
-    const runner = new Runner({ killGraceMs: 100 });
-    const { done } = runner.start({
-      command: node,
-      args: ["-e", "process.on('SIGTERM',()=>{}); setTimeout(()=>{},60000)"],
-      cwd: process.cwd(),
-    });
+});
+
+describe("Runner shutdown", () => {
+  it("waits for children to close after SIGTERM", async () => {
+    const runner = new Runner();
+    runner.start({ command: node, args: ["-e", "process.on('SIGTERM',()=>setTimeout(()=>process.exit(0),200)); setTimeout(()=>{},60000)"], cwd: "/tmp" });
     await new Promise((r) => setTimeout(r, 100));
-    runner.killAll();
-    const r = await done;
-    expect(r.killed).toBe(true);
+    const t = Date.now();
+    await runner.shutdown(2000);
+    expect(runner.running()).toBe(0);
+    expect(Date.now() - t).toBeGreaterThanOrEqual(150);
+  });
+
+  it("SIGKILLs a child that ignores SIGTERM after the grace time", async () => {
+    const runner = new Runner();
+    const { done } = runner.start({ command: node, args: ["-e", "process.on('SIGTERM',()=>{}); setTimeout(()=>{},60000)"], cwd: "/tmp" });
+    await new Promise((r) => setTimeout(r, 100));
+    const t = Date.now();
+    await runner.shutdown(300);
+    expect((await done).signal).toBe("SIGKILL");
+    expect(Date.now() - t).toBeLessThan(1500);
+  });
+
+  it("returns at once when nothing runs", async () => {
+    const t = Date.now();
+    await new Runner().shutdown(2000);
+    expect(Date.now() - t).toBeLessThan(50);
   });
 });
 
