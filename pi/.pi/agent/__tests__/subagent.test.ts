@@ -38,7 +38,7 @@ describe("buildArgs", () => {
       "--mode", "json", "-p", "--no-session",
       "--model", "anthropic/claude-fable-5-2",
       "--tools", "read,grep",
-      "review X",
+      "Task: review X",
     ]);
   });
 
@@ -47,12 +47,17 @@ describe("buildArgs", () => {
       "--mode", "json", "-p", "--no-session",
       "--model", "anthropic/opus",
       "--thinking", "high",
-      "t",
+      "Task: t",
     ]);
   });
 
   it("does not add parent thinking when model is given", () => {
     expect(buildArgs({ task: "t", model: "m" }, { model: "p", thinking: "high" })).not.toContain("--thinking");
+  });
+
+  it("prefixes the task so '-' or '@' is not parsed as a flag or file", () => {
+    expect(buildArgs({ task: "- [ ] fix" }, {}).at(-1)).toBe("Task: - [ ] fix");
+    expect(buildArgs({ task: "@src/a.ts review" }, {}).at(-1)).toBe("Task: @src/a.ts review");
   });
 
   it("omits --tools when tools are left out", () => {

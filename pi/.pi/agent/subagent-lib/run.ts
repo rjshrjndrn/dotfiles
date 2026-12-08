@@ -12,7 +12,7 @@ export function buildArgs(t: Task, parent: Parent): string[] {
   if (model) args.push("--model", model);
   if (!t.model && parent.thinking) args.push("--thinking", parent.thinking);
   if (t.tools) args.push("--tools", t.tools);
-  args.push(t.task);
+  args.push(`Task: ${t.task}`); // a leading "-" or "@" would be parsed as a flag or file
   return args;
 }
 
