@@ -20,8 +20,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { buildArgs, formatEntry, formatStatus, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 
-const MAX_CHARS = 50_000;
-
 // Same runtime + script as the parent, so the child runs the same pi version.
 // Copied from pi's examples/extensions/subagent.
 function getPiInvocation(args: string[]): { command: string; args: string[] } {
@@ -34,10 +32,6 @@ function getPiInvocation(args: string[]): { command: string; args: string[] } {
   }
   return { command: "pi", args };
 }
-
-// shortcut: cuts by chars and can cut the cost line; fixed in the next commit.
-const cut = (r: { text: string; isError: boolean }) =>
-  r.text.length > MAX_CHARS ? { ...r, text: `${r.text.slice(0, MAX_CHARS)}\n…[truncated]` } : r;
 
 export default function (pi: ExtensionAPI) {
   const runner = new Runner();
@@ -79,14 +73,14 @@ export default function (pi: ExtensionAPI) {
       if (params.wait) {
         const e = await waitOrDetach(done, signal);
         if (e !== "detached") {
-          const r = cut(toText(id, e));
+          const r = toText(id, e);
           return { content: [{ type: "text", text: r.text }], details: { id }, isError: r.isError };
         }
       }
 
       done.then((e) => {
         if (e.killed) return;
-        const r = cut(toText(id, e));
+        const r = toText(id, e);
         pi.sendMessage(
           { customType: "subagent-result", content: `Subagent ${id} finished:\n\n${r.text}`, display: true, details: { id } },
           { deliverAs: "followUp", triggerTurn: true },

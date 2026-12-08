@@ -92,8 +92,8 @@ describe("formatResult", () => {
 });
 
 describe("toText", () => {
-  const exit = (o: Partial<{ exitCode: number | null; signal: string | null; stdout: string; stderr: string; killed: boolean }>) => ({
-    exitCode: 0, signal: null, stdout: "", stderr: "", killed: false, ...o,
+  const exit = ({ stdout = "", ...o }: Partial<{ exitCode: number | null; signal: string | null; stdout: string; stderr: string; killed: boolean }>) => ({
+    exitCode: 0, signal: null, stderr: "", killed: false, parsed: parseOutput(stdout), ...o,
   });
   const COST = "[sub-1: claude-fable-5-2, 1000 in / 200 out, $0.41]";
 
@@ -133,6 +133,15 @@ describe("toText", () => {
     expect(r).toEqual({ text: `cut\n\n[answer cut at the output token limit]\n${COST}`, isError: false });
   });
 
+  it("cuts long text by bytes and keeps the cost line", () => {
+    const r = toText("sub-1", exit({ stdout: ev("─".repeat(60_000), 0.41) }));
+    const [body] = r.text.split("\n\n[truncated");
+    expect(Buffer.byteLength(body)).toBeLessThanOrEqual(50_000);
+    expect(body).not.toContain("\uFFFD");
+    expect(r.text).toContain("[truncated: 180000 bytes, showing first 50000]");
+    expect(r.text.endsWith(COST)).toBe(true);
+  });
+
   it("keeps the cost line when killed", () => {
     expect(toText("sub-1", exit({ killed: true, exitCode: null, signal: "SIGTERM", stdout: ev("x", 0.41) })).text).toBe(
       `[sub-1] killed\n\n${COST}`,
@@ -148,7 +157,7 @@ describe("Runner", () => {
     expect(id).toMatch(/^sub-\d+$/);
     const r = await done;
     expect(r.exitCode).toBe(0);
-    expect(parseOutput(r.stdout).text).toBe("done");
+    expect(r.parsed.text).toBe("done");
   });
 
   it("returns before the child exits", async () => {
@@ -179,8 +188,23 @@ describe("Runner", () => {
   });
 
   it("runs in the given cwd", async () => {
-    const r = await new Runner().start({ command: node, args: ["-e", "console.log(process.cwd())"], cwd: "/tmp" }).done;
-    expect(r.stdout.trim()).toBe("/tmp");
+    const r = await new Runner().start({ command: node, args: ["-e", `console.log(JSON.stringify({type:"message_end",message:{role:"assistant",content:[{type:"text",text:process.cwd()}],usage:{}}}))`], cwd: "/tmp" }).done;
+    expect(r.parsed.text).toBe("/tmp");
+  });
+
+  it("parses multibyte text split across chunks and a last line with no newline", async () => {
+    const big = "─".repeat(200_000);
+    const evSrc = `(t) => JSON.stringify({type:"message_end",message:{role:"assistant",content:[{type:"text",text:t}],usage:{}}})`;
+    const script = `const ev = ${evSrc}; process.stdout.write(ev("first") + "\\n" + ev("\\u2500".repeat(200000)))`;
+    const r = await new Runner().start({ command: node, args: ["-e", script], cwd: "/tmp" }).done;
+    expect(r.parsed.usage.turns).toBe(2);
+    expect(r.parsed.text).toBe(big);
+  });
+
+  it("keeps only the tail of stderr", async () => {
+    const r = await new Runner().start({ command: node, args: ["-e", "process.stderr.write('a'.repeat(100000) + 'END')"], cwd: "/tmp" }).done;
+    expect(r.stderr.length).toBeLessThanOrEqual(4000);
+    expect(r.stderr.endsWith("END")).toBe(true);
   });
 
   it("killAll stops running children", async () => {

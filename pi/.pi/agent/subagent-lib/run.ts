@@ -4,7 +4,10 @@ export type Task = { task: string; model?: string; tools?: string };
 export type Parent = { model?: string; thinking?: string };
 export type Usage = { input: number; output: number; cost: number; turns: number };
 export type Parsed = { text: string; model?: string; usage: Usage; error?: string; stopReason?: string };
-export type Exit = { exitCode: number | null; signal: string | null; stdout: string; stderr: string; killed: boolean };
+export type Exit = { exitCode: number | null; signal: string | null; parsed: Parsed; stderr: string; killed: boolean };
+
+const MAX_BYTES = 50_000;
+const STDERR_TAIL = 4000;
 
 export function buildArgs(t: Task, parent: Parent): string[] {
   const args = ["--mode", "json", "-p", "--no-session"];
@@ -16,28 +19,41 @@ export function buildArgs(t: Task, parent: Parent): string[] {
   return args;
 }
 
-export function parseOutput(stdout: string): Parsed {
-  const r: Parsed = { text: "", usage: { input: 0, output: 0, cost: 0, turns: 0 } };
-  for (const line of stdout.split("\n")) {
-    let ev: any;
-    try {
-      ev = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    const m = ev?.type === "message_end" ? ev.message : undefined;
-    if (m?.role !== "assistant") continue;
-    r.usage.turns++;
-    r.usage.input += m.usage?.input ?? 0;
-    r.usage.output += m.usage?.output ?? 0;
-    r.usage.cost += m.usage?.cost?.total ?? 0;
-    r.model ??= m.model;
-    const text = (m.content ?? []).find((p: any) => p.type === "text")?.text;
-    if (text) r.text = text;
-    r.stopReason = m.stopReason;
-    r.error = m.stopReason === "error" ? (m.errorMessage ?? "error") : undefined;
+const newParsed = (): Parsed => ({ text: "", usage: { input: 0, output: 0, cost: 0, turns: 0 } });
+
+/** Fold one JSON-mode line into r. Only assistant message_end events count. */
+function parseLine(r: Parsed, line: string): void {
+  let ev: any;
+  try {
+    ev = JSON.parse(line);
+  } catch {
+    return;
   }
+  const m = ev?.type === "message_end" ? ev.message : undefined;
+  if (m?.role !== "assistant") return;
+  r.usage.turns++;
+  r.usage.input += m.usage?.input ?? 0;
+  r.usage.output += m.usage?.output ?? 0;
+  r.usage.cost += m.usage?.cost?.total ?? 0;
+  r.model ??= m.model;
+  const text = (m.content ?? []).find((p: any) => p.type === "text")?.text;
+  if (text) r.text = text;
+  r.stopReason = m.stopReason;
+  r.error = m.stopReason === "error" ? (m.errorMessage ?? "error") : undefined;
+}
+
+export function parseOutput(stdout: string): Parsed {
+  const r = newParsed();
+  for (const line of stdout.split("\n")) parseLine(r, line);
   return r;
+}
+
+/** Cut to maxBytes of UTF-8 without splitting a character. */
+function cutBytes(text: string, maxBytes: number): string {
+  const total = Buffer.byteLength(text);
+  if (total <= maxBytes) return text;
+  const head = Buffer.from(text).subarray(0, maxBytes).toString().replace(/\uFFFD+$/, "");
+  return `${head}\n\n[truncated: ${total} bytes, showing first ${maxBytes}]`;
 }
 
 const costLine = (id: string, r: Parsed) =>
@@ -49,7 +65,7 @@ export function formatResult(id: string, r: Parsed): string {
 
 /** Turn a finished child into the text the main agent sees. */
 export function toText(id: string, e: Exit): { text: string; isError: boolean } {
-  const r = parseOutput(e.stdout);
+  const r = { ...e.parsed, text: cutBytes(e.parsed.text, MAX_BYTES) };
   const cost = r.usage.turns ? `\n\n${costLine(id, r)}` : "";
   if (e.killed) return { text: `[${id}] killed${cost}`, isError: true };
   // JSON mode exits 0 on every stop reason, so check the stop reason and text too.
@@ -152,11 +168,19 @@ export class Runner {
     const entry: Entry = { id, model: o.meta?.model, task: o.meta?.task ?? "", cwd: o.cwd, startedAt: Date.now(), state: "running" };
     this.entries.set(id, entry);
     const child = spawn(o.command, o.args, { cwd: o.cwd, stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "";
+    // Parse lines as they arrive so the full JSON stream is never held in memory.
+    const parsed = newParsed();
+    let partial = "";
     let stderr = "";
     let killed = false;
-    child.stdout!.on("data", (d) => (stdout += d));
-    child.stderr!.on("data", (d) => (stderr += d));
+    child.stdout!.setEncoding("utf8"); // decode across chunk boundaries
+    child.stderr!.setEncoding("utf8");
+    child.stdout!.on("data", (d: string) => {
+      const lines = (partial + d).split("\n");
+      partial = lines.pop()!;
+      for (const line of lines) parseLine(parsed, line);
+    });
+    child.stderr!.on("data", (d: string) => (stderr = (stderr + d).slice(-STDERR_TAIL)));
     const kill = () => {
       killed = true;
       child.kill("SIGTERM");
@@ -167,19 +191,20 @@ export class Runner {
     const done = new Promise<Exit>((resolve) => {
       const finish = (exitCode: number | null, signal: string | null = null) => {
         if (!this.children.delete(id)) return; // "error" and "close" can both fire
-        const cost = parseOutput(stdout).usage.cost;
+        parseLine(parsed, partial);
+        const cost = parsed.usage.cost;
         Object.assign(entry, {
           state: killed ? "killed" : exitCode === 0 ? "done" : "failed",
           endedAt: Date.now(),
           exitCode,
           cost: cost || undefined,
         });
-        resolve({ exitCode, signal, stdout, stderr, killed });
+        resolve({ exitCode, signal, parsed, stderr, killed });
         this.onChange?.();
       };
       child.on("close", finish);
       child.on("error", (e) => {
-        stderr += String(e);
+        stderr = (stderr + String(e)).slice(-STDERR_TAIL);
         finish(null);
       });
     });
