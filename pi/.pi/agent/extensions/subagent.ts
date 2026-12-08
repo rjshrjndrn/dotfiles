@@ -9,6 +9,7 @@
  *        │ spawn pi --mode json -p --no-session
  *        ├─ wait: true  ──▶ await child ──▶ tool result (Esc: move to background)
  *        └─ wait: false ──▶ return id now ──▶ on close: sendMessage(followUp, triggerTurn)
+ *   subagent_ctl {action: list|status|kill, id?}
  *   session_shutdown ──▶ kill running children
  */
 
@@ -16,7 +17,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { buildArgs, parseOutput, formatResult, Runner, waitOrDetach, type Exit } from "../subagent-lib/run.ts";
+import { StringEnum } from "@earendil-works/pi-ai";
+import { buildArgs, parseOutput, formatResult, formatEntry, Runner, waitOrDetach, type Exit } from "../subagent-lib/run.ts";
 
 const MAX_CHARS = 50_000;
 
@@ -73,7 +75,7 @@ export default function (pi: ExtensionAPI) {
       };
       const inv = getPiInvocation(buildArgs(params, parent));
       const cwd = path.resolve(ctx.cwd, params.cwd ?? ".");
-      const { id, done } = runner.start({ ...inv, cwd });
+      const { id, done } = runner.start({ ...inv, cwd, meta: { model: params.model ?? parent.model, task: params.task } });
 
       if (params.wait) {
         const e = await waitOrDetach(done, signal);
@@ -93,6 +95,32 @@ export default function (pi: ExtensionAPI) {
       });
       const how = params.wait ? "Wait cancelled, moved" : "Started";
       return { content: [{ type: "text", text: `${how} ${id} in background. Its result arrives as a message.` }], details: { id } };
+    },
+  });
+
+  pi.registerTool({
+    name: "subagent_ctl",
+    label: "Subagent control",
+    description:
+      "Manage subagents of this session. list: all subagents with state, age, model and task. " +
+      "status: one subagent (needs id). kill: stop a running subagent (needs id); its result is dropped.",
+    parameters: Type.Object({
+      action: StringEnum(["list", "status", "kill"] as const),
+      id: Type.Optional(Type.String({ description: "Subagent id, e.g. sub-2" })),
+    }),
+    async execute(_toolCallId, params) {
+      const reply = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], details: {}, isError });
+      const now = Date.now();
+      if (params.action === "list") {
+        const all = runner.list();
+        return reply(all.length ? all.map((e) => formatEntry(e, now)).join("\n") : "No subagents in this session.");
+      }
+      if (!params.id) return reply(`${params.action} needs an id`, true);
+      const e = runner.get(params.id);
+      if (!e) return reply(`Unknown subagent ${params.id}`, true);
+      if (params.action === "status") return reply(formatEntry(e, now));
+      if (!runner.kill(params.id)) return reply(`${params.id} is not running (${e.state})`, true);
+      return reply(`Killed ${params.id}`);
     },
   });
 

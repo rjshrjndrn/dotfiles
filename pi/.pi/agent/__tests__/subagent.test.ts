@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildArgs, parseOutput, formatResult, Runner, waitOrDetach } from "../subagent-lib/run.ts";
+import { buildArgs, parseOutput, formatResult, formatEntry, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 
 /**
  * Subagent Behavior
@@ -143,6 +143,61 @@ describe("Runner", () => {
     runner.killAll();
     const r = await done;
     expect(r.killed).toBe(true);
+  });
+});
+
+describe("Runner list / get / kill", () => {
+  it("lists children with meta and state", async () => {
+    const runner = new Runner();
+    const a = runner.start({ command: node, args: ["-e", "setTimeout(()=>{},300)"], cwd: "/tmp", meta: { model: "anthropic/claude-fable-5-2", task: "review" } });
+    const list = runner.list();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: a.id, model: "anthropic/claude-fable-5-2", task: "review", cwd: "/tmp", state: "running" });
+    await a.done;
+  });
+
+  it("marks done with exit code and cost, failed on non-zero exit", async () => {
+    const runner = new Runner();
+    const ok = runner.start({ command: node, args: ["-e", `console.log(${JSON.stringify(ev("x", 0.41))})`], cwd: "/tmp" });
+    const bad = runner.start({ command: node, args: ["-e", "process.exit(2)"], cwd: "/tmp" });
+    await Promise.all([ok.done, bad.done]);
+    expect(runner.get(ok.id)).toMatchObject({ state: "done", exitCode: 0, cost: 0.41 });
+    expect(runner.get(bad.id)).toMatchObject({ state: "failed", exitCode: 2 });
+  });
+
+  it("kill(id) stops one running child and marks it killed", async () => {
+    const runner = new Runner();
+    const a = runner.start({ command: node, args: ["-e", "setTimeout(()=>{},60000)"], cwd: "/tmp" });
+    const b = runner.start({ command: node, args: ["-e", "setTimeout(()=>{},300)"], cwd: "/tmp" });
+    expect(runner.kill(a.id)).toBe(true);
+    expect((await a.done).killed).toBe(true);
+    expect(runner.get(a.id)?.state).toBe("killed");
+    expect((await b.done).killed).toBe(false);
+  });
+
+  it("kill(id) returns false for unknown or finished children", async () => {
+    const runner = new Runner();
+    const a = runner.start({ command: node, args: ["-e", ""], cwd: "/tmp" });
+    await a.done;
+    expect(runner.kill(a.id)).toBe(false);
+    expect(runner.kill("sub-99")).toBe(false);
+    expect(runner.get("sub-99")).toBeUndefined();
+  });
+});
+
+describe("formatEntry", () => {
+  const base = { id: "sub-2", model: "anthropic/claude-fable-5-2", cwd: "/tmp", startedAt: 0 };
+  it("shows running child with age and short task", () => {
+    const task = "You are a senior reviewer.\nReview " + "x".repeat(100);
+    const s = formatEntry({ ...base, task, state: "running" }, 192_000);
+    expect(s).toBe(`sub-2 running 3m12s claude-fable-5-2 "You are a senior reviewer. Review ${"x".repeat(46)}…"`);
+  });
+  it("shows exit code and cost for finished child", () => {
+    const s = formatEntry({ ...base, task: "t", state: "done", exitCode: 0, cost: 0.41, endedAt: 5_000 }, 999_000);
+    expect(s).toBe('sub-2 done 5s claude-fable-5-2 "t" exit 0 $0.41');
+  });
+  it("shows default when model is unknown", () => {
+    expect(formatEntry({ ...base, model: undefined, task: "t", state: "running" }, 0)).toBe('sub-2 running 0s default "t"');
   });
 });
 

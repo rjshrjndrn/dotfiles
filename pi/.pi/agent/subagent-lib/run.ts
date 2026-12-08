@@ -57,17 +57,66 @@ export function waitOrDetach(done: Promise<Exit>, signal?: AbortSignal): Promise
   });
 }
 
+export type State = "running" | "done" | "failed" | "killed";
+export type Entry = {
+  id: string;
+  model?: string;
+  task: string;
+  cwd: string;
+  startedAt: number;
+  state: State;
+  endedAt?: number;
+  exitCode?: number | null;
+  cost?: number;
+};
+
+const age = (ms: number) => {
+  const s = Math.floor(ms / 1000);
+  return s >= 60 ? `${Math.floor(s / 60)}m${s % 60}s` : `${s}s`;
+};
+
+export function formatEntry(e: Entry, now: number): string {
+  const model = e.model?.split("/").pop() ?? "default";
+  const flat = e.task.replace(/\s+/g, " ");
+  const task = flat.length > 80 ? `${flat.slice(0, 80)}…` : flat;
+  let s = `${e.id} ${e.state} ${age((e.endedAt ?? now) - e.startedAt)} ${model} "${task}"`;
+  if (e.state !== "running") s += ` exit ${e.exitCode}`;
+  if (e.cost !== undefined) s += ` $${e.cost.toFixed(2)}`;
+  return s;
+}
+
 export class Runner {
   private seq = 0;
-  private children = new Map<ChildProcess, () => void>();
+  private children = new Map<string, () => void>();
+  private entries = new Map<string, Entry>();
   constructor(private opts: { killGraceMs?: number } = {}) {}
 
   running(): number {
     return this.children.size;
   }
 
-  start(o: { command: string; args: string[]; cwd: string }): { id: string; done: Promise<Exit> } {
+  list(): Entry[] {
+    return [...this.entries.values()];
+  }
+
+  get(id: string): Entry | undefined {
+    return this.entries.get(id);
+  }
+
+  /** Kill one running child. False if unknown or already finished. */
+  kill(id: string): boolean {
+    const kill = this.children.get(id);
+    kill?.();
+    return !!kill;
+  }
+
+  start(o: { command: string; args: string[]; cwd: string; meta?: { model?: string; task: string } }): {
+    id: string;
+    done: Promise<Exit>;
+  } {
     const id = `sub-${++this.seq}`;
+    const entry: Entry = { id, model: o.meta?.model, task: o.meta?.task ?? "", cwd: o.cwd, startedAt: Date.now(), state: "running" };
+    this.entries.set(id, entry);
     const child = spawn(o.command, o.args, { cwd: o.cwd, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
@@ -79,10 +128,17 @@ export class Runner {
       child.kill("SIGTERM");
       setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL"), this.opts.killGraceMs ?? 5000).unref();
     };
-    this.children.set(child, kill);
+    this.children.set(id, kill);
     const done = new Promise<Exit>((resolve) => {
       const finish = (exitCode: number | null) => {
-        this.children.delete(child);
+        if (!this.children.delete(id)) return; // "error" and "close" can both fire
+        const cost = parseOutput(stdout).usage.cost;
+        Object.assign(entry, {
+          state: killed ? "killed" : exitCode === 0 ? "done" : "failed",
+          endedAt: Date.now(),
+          exitCode,
+          cost: cost || undefined,
+        });
         resolve({ exitCode, stdout, stderr, killed });
       };
       child.on("close", finish);
