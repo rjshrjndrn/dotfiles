@@ -55,11 +55,7 @@
       ]
     },
     "cc": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@upstash/context7-mcp@latest"
-      ]
+      "url": "https://mcp.context7.com/mcp"
     },
     "linear": {
       "command": "npx",
@@ -70,20 +66,10 @@
       ]
     },
     "tinyfish": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote",
-        "https://agent.tinyfish.ai/mcp"
-      ]
+      "url": "https://agent.tinyfish.ai/mcp"
     },
     "tinyfish-docs": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote",
-        "https://docs.tinyfish.ai/mcp"
-      ]
+      "url": "https://docs.tinyfish.ai/mcp"
     },
     "dolly": {
       "command": "dolly",

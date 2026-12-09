@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "exa": { "includeTools": ["web_search_exa", "web_fetch_exa"] },
+    "tinyfish": { "includeTools": ["search", "fetch_content"] },
+    "tinyfish-docs": { "includeTools": ["search_tiny_fish", "query_docs_filesystem_tiny_fish", "read_tinyfish"] }
+  }
+}
