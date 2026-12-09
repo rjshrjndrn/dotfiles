@@ -66,7 +66,10 @@
       ]
     },
     "tinyfish": {
-      "url": "https://agent.tinyfish.ai/mcp"
+      "url": "https://agent.tinyfish.ai/mcp",
+      "headers": {
+        "X-TinyFish-Access-Mode": "keyless"
+      }
     },
     "tinyfish-docs": {
       "url": "https://docs.tinyfish.ai/mcp"
