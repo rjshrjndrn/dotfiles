@@ -33,12 +33,7 @@
     "anthropic/claude-opus-4-8",
     "anthropic/claude-sonnet-4-6",
     "anthropic/claude-opus-4-6",
-    "anthropic/claude-haiku-4-5",
-    "opencode/deepseek-v4.1-flash-free",
-    "opencode/glm-5.3-flash-free",
-    "opencode/minimax-m3.1-flash-free",
-    "opencode/beam-free",
-    "opencode/nemotron-3-ultra-free"
+    "anthropic/claude-haiku-4-5"
   ],
   "extensions": [
     "-builtin:mcp"
