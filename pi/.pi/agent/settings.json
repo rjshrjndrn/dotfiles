@@ -2,12 +2,16 @@
   "lastChangelogVersion": "1.8.0",
   "defaultProvider": "anthropic",
   "defaultModel": "claude-sonnet-5-5",
+  "defaultTools": [
+    "+codemode"
+  ],
   "packages": [
     "npm:@rjshrjndrn/pi-fetch",
     "npm:pi-caveman",
     "git:github.com/DietrichGebert/ponytail",
     "git:github.com/blader/humanizer",
-    "https://github.com/cathrynlavery/diagram-design"
+    "https://github.com/cathrynlavery/diagram-design",
+    "npm:pi-mcp-adapter"
   ],
   "skills": [
     "~/private-skills",
@@ -35,5 +39,8 @@
     "opencode/minimax-m3.1-flash-free",
     "opencode/beam-free",
     "opencode/nemotron-3-ultra-free"
+  ],
+  "extensions": [
+    "-builtin:mcp"
   ]
 }

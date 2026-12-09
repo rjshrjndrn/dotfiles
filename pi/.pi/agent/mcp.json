@@ -34,8 +34,7 @@
         "--from",
         "git+https://github.com/Alex2Yang97/yahoo-finance-mcp",
         "yahoo-finance-mcp"
-      ],
-      "exposure": "deferred"
+      ]
     },
     "alpaca": {
       "command": "uvx",
@@ -45,8 +44,7 @@
       "env": {
         "ALPACA_API_KEY": "${APCA_API_KEY_ID}",
         "ALPACA_SECRET_KEY": "${APCA_API_SECRET_KEY}"
-      },
-      "exposure": "deferred"
+      }
     },
     "notion": {
       "command": "npx",
@@ -54,16 +52,14 @@
         "-y",
         "mcp-remote",
         "https://mcp.notion.com/mcp"
-      ],
-      "exposure": "deferred"
+      ]
     },
     "cc": {
       "command": "npx",
       "args": [
         "-y",
         "@upstash/context7-mcp@latest"
-      ],
-      "exposure": "deferred"
+      ]
     },
     "linear": {
       "command": "npx",
@@ -71,8 +67,7 @@
         "-y",
         "mcp-remote",
         "https://mcp.linear.app/mcp"
-      ],
-      "exposure": "deferred"
+      ]
     },
     "tinyfish": {
       "command": "npx",
@@ -80,8 +75,7 @@
         "-y",
         "mcp-remote",
         "https://agent.tinyfish.ai/mcp"
-      ],
-      "exposure": "deferred"
+      ]
     },
     "tinyfish-docs": {
       "command": "npx",
@@ -89,15 +83,13 @@
         "-y",
         "mcp-remote",
         "https://docs.tinyfish.ai/mcp"
-      ],
-      "exposure": "deferred"
+      ]
     },
     "dolly": {
       "command": "dolly",
       "args": [
         "mcp"
-      ],
-      "exposure": "deferred"
+      ]
     },
     "slack": {
       "command": "npx",
@@ -109,8 +101,7 @@
       ],
       "env": {
         "SLACK_MCP_XOXP_TOKEN": "${SLACK_MCP_XOXP_TOKEN}"
-      },
-      "exposure": "deferred"
+      }
     },
     "excalidraw": {
       "command": "npx",
@@ -118,7 +109,6 @@
         "-y",
         "github:rjshrjndrn/mcp_excalidraw"
       ],
-      "exposure": "deferred",
       "env": {
         "PORT": "3030",
         "EXPRESS_SERVER_URL": "http://127.0.0.1:3030"
@@ -128,8 +118,7 @@
       "url": "http://127.0.0.1:4823/mcp",
       "headers": {
         "Authorization": "Bearer 6ff771a652f3a1ac8a77bdd152aa4c56e613c6328402c8c9b43d17800afe31c0"
-      },
-      "exposure": "deferred"
+      }
     }
   }
 }
