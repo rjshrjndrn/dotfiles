@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
 
 export type Task = { task: string; model?: string; tools?: string };
 export type Parent = { model?: string; thinking?: string };
@@ -8,6 +10,7 @@ export type Parsed = { text: string; model?: string; usage: Usage; error?: strin
 export type Exit = { exitCode: number | null; signal: string | null; parsed: Parsed; stderr: string; killed: boolean };
 
 const MAX_BYTES = 50_000;
+const REPEATS = /^\{"type":"(message_update|message_start|tool_execution_update|turn_end|agent_end)"/;
 const STDERR_TAIL = 4000;
 
 export function buildArgs(t: Task, parent: Parent): string[] {
@@ -106,6 +109,7 @@ export type Entry = {
   endedAt?: number;
   exitCode?: number | null;
   cost?: number;
+  log?: string;
 };
 
 const short = (model?: string) => model?.split("/").pop() ?? "default";
@@ -122,6 +126,7 @@ export function formatEntry(e: Entry, now: number): string {
   let s = `${e.id} ${e.state} ${age((e.endedAt ?? now) - e.startedAt)} ${model} "${task}"`;
   if (e.state !== "running") s += ` exit ${e.exitCode}`;
   if (e.cost !== undefined) s += ` $${e.cost.toFixed(2)}`;
+  if (e.log) s += ` log ${e.log}`;
   return s;
 }
 
@@ -140,7 +145,7 @@ export class Runner {
   private entries = new Map<string, Entry>();
   /** Called after a child starts or ends. */
   onChange?: () => void;
-  constructor(private opts: { killGraceMs?: number } = {}) {}
+  constructor(private opts: { killGraceMs?: number; logDir?: string } = {}) {}
 
   running(): number {
     return this.children.size;
@@ -165,7 +170,8 @@ export class Runner {
     id: string;
     done: Promise<Exit>;
   } {
-    const id = `sub-${++this.seq}`;
+    // Unique across sessions: per-process seq + ms timestamp + random.
+    const id = `sub-${++this.seq}-${Date.now().toString(36)}-${randomBytes(2).toString("hex")}`;
     const entry: Entry = { id, model: o.meta?.model, task: o.meta?.task ?? "", cwd: o.cwd, startedAt: Date.now(), state: "running" };
     this.entries.set(id, entry);
     if (!existsSync(o.cwd)) {
@@ -174,6 +180,19 @@ export class Runner {
       const stderr = `cwd does not exist: ${o.cwd}`;
       return { id, done: Promise.resolve({ exitCode: null, signal: null, parsed: newParsed(), stderr, killed: false }) };
     }
+    const logDir = this.opts.logDir ?? `${tmpdir()}/pi-subagents`;
+    entry.log = `${logDir}/${id}.jsonl`;
+    // Best effort: a log write failure must not break the run.
+    const log = (line: string) => {
+      try {
+        appendFileSync(entry.log!, `${line}\n`);
+      } catch {}
+    };
+    // These repeat data already in message_end / tool_execution_end and made up ~80% of the file.
+    const logOut = (line: string) => line && !REPEATS.test(line) && log(line);
+    try {
+      mkdirSync(logDir, { recursive: true });
+    } catch {}
     const child = spawn(o.command, o.args, {
       cwd: o.cwd,
       stdio: ["ignore", "pipe", "pipe"],
@@ -189,9 +208,15 @@ export class Runner {
     child.stdout!.on("data", (d: string) => {
       const lines = (partial + d).split("\n");
       partial = lines.pop()!;
-      for (const line of lines) parseLine(parsed, line);
+      for (const line of lines) {
+        parseLine(parsed, line);
+        logOut(line);
+      }
     });
-    child.stderr!.on("data", (d: string) => (stderr = (stderr + d).slice(-STDERR_TAIL)));
+    child.stderr!.on("data", (d: string) => {
+      stderr = (stderr + d).slice(-STDERR_TAIL);
+      log(JSON.stringify({ type: "stderr", text: d }));
+    });
     const kill = (graceMs = this.opts.killGraceMs ?? 5000) => {
       killed = true;
       child.kill("SIGTERM");
@@ -201,6 +226,7 @@ export class Runner {
       const finish = (exitCode: number | null, signal: string | null = null) => {
         if (!this.children.delete(id)) return; // "error" and "close" can both fire
         parseLine(parsed, partial);
+        logOut(partial);
         const cost = parsed.usage.cost;
         Object.assign(entry, {
           state: killed ? "killed" : exitCode === 0 ? "done" : "failed",

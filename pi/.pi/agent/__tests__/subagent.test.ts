@@ -156,7 +156,7 @@ describe("Runner", () => {
     const runner = new Runner();
     const script = `console.log(${JSON.stringify(ev("done"))})`;
     const { id, done } = runner.start({ command: node, args: ["-e", script], cwd: process.cwd() });
-    expect(id).toMatch(/^sub-\d+$/);
+    expect(id).toMatch(/^sub-1-[0-9a-z]+-[0-9a-f]{4}$/);
     const r = await done;
     expect(r.exitCode).toBe(0);
     expect(r.parsed.text).toBe("done");
@@ -241,6 +241,38 @@ const waitFor = async (f: string) => {
   fs.rmSync(f, { force: true });
 };
 
+describe("Runner log file", () => {
+  const dir = () => fs.mkdtempSync(`${os.tmpdir()}/subagent-log-`);
+  const lines = (f: string) => fs.readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+
+  it("ids are unique across runners started in the same ms", () => {
+    const a = new Runner({ logDir: dir() }).start({ command: node, args: ["-e", ""], cwd: "/tmp" }).id;
+    const b = new Runner({ logDir: dir() }).start({ command: node, args: ["-e", ""], cwd: "/tmp" }).id;
+    expect(a).not.toBe(b);
+  });
+
+  it("writes JSON events to <logDir>/<id>.jsonl without events that repeat other lines", async () => {
+    const d = dir();
+    const runner = new Runner({ logDir: d });
+    const upd = JSON.stringify({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "x" } });
+    const tool = JSON.stringify({ type: "tool_execution_start", toolName: "bash", args: { command: "ls" } });
+    const dup = ["message_start", "tool_execution_update", "turn_end", "agent_end"].map((type) => JSON.stringify({ type }));
+    const script = `console.log(${JSON.stringify([tool, upd, ...dup, ev("done")].join("\n"))})`;
+    const { id, done } = runner.start({ command: node, args: ["-e", script], cwd: "/tmp" });
+    await done;
+    const f = `${d}/${id}.jsonl`;
+    expect(runner.get(id)?.log).toBe(f);
+    expect(lines(f).map((l) => l.type)).toEqual(["tool_execution_start", "message_end"]);
+  });
+
+  it("wraps stderr as JSON lines in the same file", async () => {
+    const d = dir();
+    const { id, done } = new Runner({ logDir: d }).start({ command: node, args: ["-e", "process.stderr.write('boom')"], cwd: "/tmp" });
+    await done;
+    expect(lines(`${d}/${id}.jsonl`)).toEqual([{ type: "stderr", text: "boom" }]);
+  });
+});
+
 describe("Runner shutdown", () => {
   it("waits for children to close after SIGTERM", async () => {
     const runner = new Runner();
@@ -320,6 +352,11 @@ describe("formatEntry", () => {
   it("shows exit code and cost for finished child", () => {
     const s = formatEntry({ ...base, task: "t", state: "done", exitCode: 0, cost: 0.41, endedAt: 5_000 }, 999_000);
     expect(s).toBe('sub-2 done 5s claude-fable-5-2 "t" exit 0 $0.41');
+  });
+  it("shows the log path when there is one", () => {
+    expect(formatEntry({ ...base, task: "t", state: "running", log: "/tmp/x.jsonl" }, 0)).toBe(
+      'sub-2 running 0s claude-fable-5-2 "t" log /tmp/x.jsonl',
+    );
   });
   it("shows default when model is unknown", () => {
     expect(formatEntry({ ...base, model: undefined, task: "t", state: "running" }, 0)).toBe('sub-2 running 0s default "t"');

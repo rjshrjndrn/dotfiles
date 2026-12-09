@@ -89,7 +89,11 @@ export default function (pi: ExtensionAPI) {
         );
       }).catch((err) => ui?.notify(`subagent ${id}: result lost: ${err}`, "error")); // an unhandled rejection would stop pi
       const how = params.wait ? "Wait cancelled, moved" : "Started";
-      return { content: [{ type: "text", text: `${how} ${id} in background. Its result arrives as a message.` }], details: { id } };
+      const log = runner.get(id)?.log;
+      return {
+        content: [{ type: "text", text: `${how} ${id} in background. Its result arrives as a message. Log: ${log}` }],
+        details: { id, log },
+      };
     },
   });
 
@@ -98,7 +102,9 @@ export default function (pi: ExtensionAPI) {
     label: "Subagent control",
     description:
       "Manage subagents of this session. list: all subagents with state, age, model and task. " +
-      "status: one subagent (needs id). kill: stop a running subagent (needs id); its result is dropped.",
+      "status: one subagent (needs id). kill: stop a running subagent (needs id); its result is dropped. " +
+        "Each line ends with the child's JSONL event log (tool_execution_start, message_end, stderr): " +
+        "query it with jq or tail to see what a running subagent is doing.",
     parameters: Type.Object({
       action: StringEnum(["list", "status", "kill"] as const),
       id: Type.Optional(Type.String({ description: "Subagent id, e.g. sub-2" })),
