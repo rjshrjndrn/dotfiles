@@ -695,6 +695,7 @@ alias ocs='opencode serve --port 4096'
 alias occ='vim ~/.config/opencode/opencode.jsonc'
 alias p='pi'
 alias pr='pi -r'
+alias pn='pi --no-session'
 alias db='dolly board'
 
 ###############################################################################
