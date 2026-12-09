@@ -49,7 +49,11 @@ export default function (pi: ExtensionAPI) {
     label: "Subagent",
     description:
       "Run a task in an ephemeral child pi with its own fresh context, e.g. a review with another model. " +
-      "The child sees nothing of this conversation: put the full instruction, file paths and context in `task`. " +
+      "The child sees nothing of this conversation. Write `task` like a reference paper: " +
+      "(1) known facts with exact file paths, line numbers, values and decisions already made, " +
+      "marked 'verify, do not trust' where unproven, so the child does not spend turns finding them again; " +
+      "(2) open questions ('what is wrong', 'what is missing', 'what would you delete'), not a yes/no checklist; " +
+      "(3) 'report anything outside this list that matters'. " +
       "model: e.g. anthropic/claude-fable-5-2 (default: current model). " +
       "tools: comma list, e.g. read,grep,find,ls for read-only (default: all tools). " +
       "cwd: run dir, e.g. another worktree (default: current). " +
@@ -57,7 +61,7 @@ export default function (pi: ExtensionAPI) {
       "false to run in background: you get an id now and the result arrives later as a message, " +
       "so end your turn if you have nothing else to do.",
     parameters: Type.Object({
-      task: Type.String({ description: "Full instruction for the child" }),
+      task: Type.String({ description: "Known facts (paths, lines, decisions) + open questions + expected output" }),
       model: Type.Optional(Type.String({ description: "Model id, e.g. anthropic/claude-fable-5-2" })),
       tools: Type.Optional(Type.String({ description: "Comma-separated tool allowlist" })),
       cwd: Type.Optional(Type.String({ description: "Working directory for the child" })),
