@@ -36,6 +36,7 @@
     "anthropic/claude-haiku-4-5"
   ],
   "extensions": [
-    "-builtin:mcp"
+    "-builtin:mcp",
+    "-extensions/omarchy/extensions/web-fetch.ts"
   ]
 }
