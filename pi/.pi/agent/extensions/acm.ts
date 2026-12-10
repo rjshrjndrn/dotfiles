@@ -638,6 +638,7 @@ export default function (pi: ExtensionAPI) {
           pinnedSet,
           clearedSet: clearSet,
           protectedToolCallIds: recentToolCallIds,
+          minChars: acmConfig.clearMinChars ?? 400,
         }),
       );
       let autoClearCount = 0;
@@ -1072,7 +1073,7 @@ export default function (pi: ExtensionAPI) {
       }
       const keptRegion = branch.slice(cutoff);
       const flushIds = new Set(
-        selectClearableToolResults(keptRegion, { pinnedSet, clearedSet: clearSet, protectedToolCallIds }),
+        selectClearableToolResults(keptRegion, { pinnedSet, clearedSet: clearSet, protectedToolCallIds, minChars: acmConfig.clearMinChars ?? 400 }),
       );
       let slideFlushCount = 0;
       for (const entry of keptRegion) {

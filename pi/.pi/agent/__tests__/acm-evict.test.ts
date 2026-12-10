@@ -35,7 +35,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   _resetState();
-  discoverLocalTools([{ name: "Read" }, { name: "web_fetch" }], { cacheTools: ["web_fetch"] });
+  discoverLocalTools([{ name: "Read" }, { name: "web_fetch" }], { cacheTools: ["web_fetch"], clearMinChars: 0 });
   rmSync(sessionDir, { recursive: true, force: true });
 });
 

@@ -182,11 +182,19 @@ export function findHybridCutoff(branch: any[], opts?: { keepMessages?: number; 
  * is not already cleared, whose entry id is not pinned, and whose toolCallId is
  * not in the protected (recent) set.
  */
+function resultText(msg: any): string {
+  if (typeof msg.content === "string") return msg.content;
+  if (!Array.isArray(msg.content)) return "";
+  // Non-text blocks (images) are large, so count them as large.
+  if (msg.content.some((b: any) => b.type !== "text")) return " ".repeat(1_000_000);
+  return msg.content.map((b: any) => b.text ?? "").join("\n");
+}
+
 export function selectClearableToolResults(
   entries: any[],
-  opts: { pinnedSet: Set<string>; clearedSet: Set<string>; protectedToolCallIds: Set<string> },
+  opts: { pinnedSet: Set<string>; clearedSet: Set<string>; protectedToolCallIds: Set<string>; minChars?: number },
 ): string[] {
-  const { pinnedSet, clearedSet, protectedToolCallIds } = opts;
+  const { pinnedSet, clearedSet, protectedToolCallIds, minChars = 0 } = opts;
   const out: string[] = [];
   for (const entry of entries) {
     if (!entry || entry.type !== "message" || !entry.message) continue;
@@ -195,6 +203,10 @@ export function selectClearableToolResults(
     if (clearedSet.has(msg.toolCallId)) continue;
     if (entry.id && pinnedSet.has(entry.id)) continue;
     if (protectedToolCallIds.has(msg.toolCallId)) continue;
+    const text = resultText(msg);
+    // A [cached:] stub is already small. Below minChars the stub would be
+    // about as large as the result.
+    if (text.startsWith("[cached: ") || text.length < minChars) continue;
     out.push(msg.toolCallId);
   }
   return out;

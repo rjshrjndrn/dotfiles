@@ -618,7 +618,7 @@ describe("context handler — eviction strategy", () => {
     discoverLocalTools([
       { name: "Read" }, { name: "Write" }, { name: "Edit" }, { name: "Bash" },
       { name: "web_fetch" }, { name: "mcp" },
-    ], { cacheTools: ["web_fetch"] });
+    ], { cacheTools: ["web_fetch"], clearMinChars: 0 });
     notifications = [];
     mockAppendEntry.mockClear();
   });
@@ -942,7 +942,7 @@ describe("context handler — eviction strategy", () => {
         { type: "toolCall", id: "tc-old", name: "Read", arguments: { path: "/old.ts" } },
       ] },
       { role: "toolResult", toolCallId: "tc-old", toolName: "Read",
-        content: [{ type: "text", text: "old file content" }] },
+        content: [{ type: "text", text: "old file content ".repeat(40) }] },
       ...paddingTurns(4), // push tc-old beyond recentThreshold
     ];
     const branch = buildBranch(messages);
@@ -1003,7 +1003,7 @@ describe("isExternalTool", () => {
       { name: "acm_status" }, { name: "acm_recall" },
       { name: "spawn_agent" }, { name: "web_fetch" },
       { name: "mcp" },
-    ], { cacheTools: ["web_fetch"] });
+    ], { cacheTools: ["web_fetch"], clearMinChars: 0 });
   });
 
   it("local tools discovered at boot are NOT external", () => {
@@ -1224,7 +1224,7 @@ describe("context handler — external tool caching", () => {
       { name: "Read" }, { name: "Write" }, { name: "Edit" }, { name: "Bash" },
       { name: "web_fetch" }, { name: "mcp" },
       { name: "gitnexus_query" }, { name: "memory_search" },
-    ], { cacheTools: ["web_fetch"] });
+    ], { cacheTools: ["web_fetch"], clearMinChars: 0 });
     notifications = [];
     mockAppendEntry.mockClear();
     try { rmSync(testSessionDir, { recursive: true, force: true }); } catch {}
@@ -1398,7 +1398,7 @@ describe("pin + prune + slide combinations", () => {
     discoverLocalTools([
       { name: "Read" }, { name: "Write" }, { name: "Edit" }, { name: "Bash" },
       { name: "web_fetch" }, { name: "mcp" },
-    ], { cacheTools: ["web_fetch"] });
+    ], { cacheTools: ["web_fetch"], clearMinChars: 0 });
     notifications = [];
     mockAppendEntry.mockClear();
     mockAppendCompaction.mockClear();

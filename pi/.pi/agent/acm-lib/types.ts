@@ -44,6 +44,8 @@ export interface AcmConfig {
   ephemeralTools?: string[];
   /** Skip caching for tool results smaller than this (chars). Default: 2000 */
   cacheMinChars?: number;
+  /** Do not clear tool results smaller than this (chars). Default: 400 */
+  clearMinChars?: number;
   /** Include first N chars as preview in cached stubs. Default: 1000 */
   previewChars?: number;
   /** Queue /acm-prune (followUp) once context usage reaches this %. 0/unset = off. */

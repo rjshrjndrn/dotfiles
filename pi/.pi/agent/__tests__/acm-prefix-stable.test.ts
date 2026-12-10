@@ -66,7 +66,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   _resetState();
-  discoverLocalTools([{ name: "Read" }, { name: "Bash" }, { name: "web_fetch" }], { cacheTools: ["web_fetch"] });
+  discoverLocalTools([{ name: "Read" }, { name: "Bash" }, { name: "web_fetch" }], { cacheTools: ["web_fetch"], clearMinChars: 0 });
   rmSync(sessionDir, { recursive: true, force: true });
 });
 
@@ -167,11 +167,10 @@ describe("context hook: intercepted stubs are frozen", () => {
   // to [cleared:] later changed old bytes and lost the path to the content.
   const stub = "[cached: /tmp/x/.acm/cache/web_fetch-tc1.md | web_fetch | a b c]\n---preview---\nbody";
 
-  it("keeps the cached stub bytes after the result is auto-cleared", () => {
+  it("keeps the cached stub bytes once it is out of the recent window", () => {
     const msgs: any[] = [user("fetch"), callMsg("tc1", "web_fetch"), result("tc1", "web_fetch", stub)];
     for (let i = 0; i < 4; i++) msgs.push(user(`pad ${i}`), { role: "assistant", content: [{ type: "text", text: "ok" }] });
     const out = send(msgs);
-    expect(clearSet.has("tc1")).toBe(true);
     const tr = out.find((m: any) => m.toolCallId === "tc1");
     expect(tr.content).toEqual([{ type: "text", text: stub }]);
   });
