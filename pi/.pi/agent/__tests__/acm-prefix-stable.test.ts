@@ -134,3 +134,30 @@ describe("context hook: first user message is stable", () => {
     expect(after).toBe(before);
   });
 });
+
+describe("context hook: short sessions keep all turns", () => {
+  // With <= recentTurns user messages every turn is "recent". Nothing may
+  // be cleared or stripped, or the early prompt is re-written each turn.
+  const think = (t: string) => ({
+    role: "assistant",
+    content: [{ type: "thinking", thinking: "deep" }, { type: "text", text: t }],
+  });
+
+  it("does not clear turn-1 results at user message 2", () => {
+    const msgs = [
+      user("read it"), callMsg("tc1", "Read"), result("tc1", "Read", "file body"),
+      think("done"), user("next"),
+    ];
+    const out = send(msgs);
+    expect(clearSet.has("tc1")).toBe(false);
+    expect(JSON.stringify(out)).toContain("file body");
+  });
+
+  it("does not strip thinking while there are 3 user messages", () => {
+    const msgs = [user("one"), think("a"), user("two"), think("b"), user("three")];
+    const out = send(msgs);
+    const thinking = out.filter((m: any) => m.role === "assistant")
+      .flatMap((m: any) => m.content).filter((b: any) => b.type === "thinking");
+    expect(thinking.length).toBe(2);
+  });
+});

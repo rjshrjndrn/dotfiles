@@ -526,10 +526,13 @@ export default function (pi: ExtensionAPI) {
       }
     }
 
-    // Find threshold: keep last N turns unmodified
+    // Find threshold: keep last N turns unmodified. With N or fewer user
+    // messages every turn is recent, so the threshold stays at 0 (protect
+    // all). It used to default to the end, which cleared and stripped
+    // everything in short sessions and re-wrote the early prompt each turn.
     const recentTurns = 3;
     let turnCount = 0;
-    let recentThreshold = event.messages.length;
+    let recentThreshold = 0;
     for (let i = event.messages.length - 1; i >= 0; i--) {
       if ((event.messages[i] as any).role === "user") turnCount++;
       if (turnCount > recentTurns) { recentThreshold = i; break; }
