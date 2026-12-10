@@ -183,6 +183,10 @@ export default function (pi: ExtensionAPI) {
   let projectBriefingCache = ""; // cached briefing text, set on session_start
   let _sessionDir = ""; // captured on session_start for Tier 3 search
   const EDIT_TOOLS = new Set(["edit", "write", "Edit", "Write"]);
+  const isFrozenCachedStub = (msg: any): boolean =>
+    Array.isArray(msg.content) && msg.content.length === 1 &&
+    msg.content[0]?.type === "text" && typeof msg.content[0].text === "string" &&
+    msg.content[0].text.startsWith("[cached: ");
 
   // ── Rehydrate on session load ──────────────────────────────────────
 
@@ -641,7 +645,11 @@ export default function (pi: ExtensionAPI) {
 
       // Clear tool results
       if (msg.role === "toolResult" && msg.toolCallId && clearSet.has(msg.toolCallId)) {
-        msg.content = [{ type: "text" as const, text: buildStub(msg) }];
+        // Intercepted results already hold a [cached: path] stub. Keep those
+        // bytes: a rewrite breaks the prompt cache and drops the path.
+        if (!isFrozenCachedStub(msg)) {
+          msg.content = [{ type: "text" as const, text: buildStub(msg) }];
+        }
         continue;
       }
 
