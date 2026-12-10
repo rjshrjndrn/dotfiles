@@ -106,8 +106,11 @@ export class RepoStore {
 
   writeEvent(event: RepoEvent): void {
     const db = this.conn();
-    const prevId = this.lastPerSession.get(event.sessionId);
-    this.lastPerSession.set(event.sessionId, event.id);
+    // A re-write of a known event (slides re-insert old results) must not
+    // touch the follows chain: it added duplicate and backward edges.
+    const isNew = !db.prepare("SELECT 1 FROM nodes WHERE id = ?").get(event.id);
+    const prevId = isNew ? this.lastPerSession.get(event.sessionId) : undefined;
+    if (isNew) this.lastPerSession.set(event.sessionId, event.id);
 
     // Upsert the tool_result node.
     db.prepare(
