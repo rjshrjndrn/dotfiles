@@ -176,3 +176,32 @@ describe("context hook: intercepted stubs are frozen", () => {
     expect(tr.content).toEqual([{ type: "text", text: stub }]);
   });
 });
+
+describe("context hook: the recent window moves in steps", () => {
+  // The window used to move one turn per user message, so each new user
+  // message cleared one more turn and stripped its thinking in the middle
+  // of the prompt (80% of the prompt re-written per turn).
+  function turn(i: number): any[] {
+    return [
+      user(`task ${i}`),
+      { role: "assistant", content: [{ type: "thinking", thinking: `t${i}` }, { type: "toolCall", id: `tc${i}`, name: "Read", arguments: { path: `/f${i}` } }] },
+      result(`tc${i}`, "Read", `body ${i} `.repeat(300)),
+      { role: "assistant", content: [{ type: "text", text: `done ${i}` }] },
+    ];
+  }
+  const session = (n: number) => Array.from({ length: n }, (_, i) => turn(i)).flat();
+
+  it("keeps the earlier prompt bytes for the next 3 user messages after a move", () => {
+    const at5 = send(session(5));
+    for (const n of [6, 7, 8]) {
+      const out = send(session(n));
+      expect(JSON.stringify(out.slice(0, at5.length))).toBe(JSON.stringify(at5));
+    }
+  });
+
+  it("still clears turn 1 at user message 5", () => {
+    send(session(5));
+    expect(clearSet.has("tc0")).toBe(true);
+    expect(clearSet.has("tc1")).toBe(false);
+  });
+});

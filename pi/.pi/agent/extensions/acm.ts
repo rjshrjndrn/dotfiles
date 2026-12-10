@@ -544,12 +544,19 @@ export default function (pi: ExtensionAPI) {
     // messages every turn is recent, so the threshold stays at 0 (protect
     // all). It used to default to the end, which cleared and stripped
     // everything in short sessions and re-wrote the early prompt each turn.
-    const recentTurns = 3;
-    let turnCount = 0;
+    // The boundary moves in steps of WINDOW_STEP user messages (at 5, 9,
+    // 13, ...), not one per message: each move clears results and strips
+    // thinking mid-prompt, which re-writes the prompt cache from there.
+    // Between moves the recent window grows from 4 to 7 turns.
+    const WINDOW_STEP = 4;
+    const userIdx: number[] = [];
+    for (let i = 0; i < event.messages.length; i++) {
+      if ((event.messages[i] as any).role === "user") userIdx.push(i);
+    }
     let recentThreshold = 0;
-    for (let i = event.messages.length - 1; i >= 0; i--) {
-      if ((event.messages[i] as any).role === "user") turnCount++;
-      if (turnCount > recentTurns) { recentThreshold = i; break; }
+    if (userIdx.length > 4) {
+      const firstRecentUser = 1 + Math.floor((userIdx.length - 5) / WINDOW_STEP) * WINDOW_STEP;
+      recentThreshold = userIdx[firstRecentUser];
     }
 
     // Count user messages (needed by fault detection and auto-clear)

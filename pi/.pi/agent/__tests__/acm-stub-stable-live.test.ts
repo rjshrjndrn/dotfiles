@@ -82,6 +82,13 @@ describe("cleared stub across requests", () => {
 
   it("does not write stubs or strip thinking in the session objects on the slide path", () => {
     const { msgs, branch } = session();
+    // Slid view needs 9+ user messages (summary + run it + 8 pads) so the
+    // stepped window has moved past "run it".
+    for (let i = 4; i < 8; i++) {
+      const u = { role: "user", content: `pad ${i}` }, a = { role: "assistant", content: [{ type: "text", text: "ok" }] };
+      msgs.push(u, a);
+      branch.push({ type: "message", id: `p${i}u`, message: u }, { type: "message", id: `p${i}a`, message: a });
+    }
     setActiveSlide({ cutoffEntryId: "e0", summary: "s" });
     const before = JSON.stringify(branch);
     const out = request(msgs, branch);
