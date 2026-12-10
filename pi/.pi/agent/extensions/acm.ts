@@ -949,8 +949,12 @@ export default function (pi: ExtensionAPI) {
         keepMinutes: params.keepMinutes,
       });
       if (cutoff === 0) {
+        // One long prompt has too few user messages to slide. Let pi's own
+        // compaction run next time, or nothing frees context.
+        acmState.slideTooShort = true;
         return { content: [{ type: "text" as const, text: "[ACM] Session too short to slide." }], details: { success: false } };
       }
+      acmState.slideTooShort = false;
 
       // Find firstKeptEntryId
       const firstKeptEntry = branch[cutoff];
@@ -1314,6 +1318,7 @@ Batch:   { entryIds: ["abc1", "def2", "ghi3"], action: "pin" }`,
   // request, model can't run prune) keep pi's stock compaction.
   pi.on("session_before_compact" as any, (event: any) => {
     if (event.reason !== "threshold") return;
+    if (acmState.slideTooShort && !acmState.pruneGate) return;
     if (acmState.pruneGate) return { cancel: true };
     // pi's token estimate reuses the last assistant usage; until a reply lands
     // after the slide it still reflects pre-slide context.

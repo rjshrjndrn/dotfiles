@@ -2337,6 +2337,35 @@ describe("pin + prune + slide combinations", () => {
       await turnEnd(65);
       expect(pruneSends()[0][0]).toMatch(/resume/i);
     });
+
+    it("slide refused as too short: lets pi's own compaction run", async () => {
+      // One long prompt has too few user messages to slide. Cancelling pi's
+      // compaction too left nothing to free context (F3).
+      cfg(60);
+      currentBranch = mkBranch([mkMsg("user", "one long task"), mkMsg("assistant", "working")]);
+      await turnEnd(65);
+      await map();
+      await tools["acm_pin"]("tc-p", { entryId: "e0", action: "pin" }, { aborted: false }, vi.fn(), createCtx());
+      const r = await slide();
+      expect(r.content[0].text).toContain("too short");
+      expect(await hook("threshold")).toBeUndefined();
+    });
+
+    it("after a refused slide, a later successful slide restores cancelling", async () => {
+      cfg(60);
+      const short = mkBranch([mkMsg("user", "one"), mkMsg("assistant", "a")]);
+      currentBranch = short;
+      await turnEnd(65);
+      await map();
+      await tools["acm_pin"]("tc-p", { entryId: "e0", action: "pin" }, { aborted: false }, vi.fn(), createCtx());
+      await slide();
+      const msgs: any[] = [];
+      for (let i = 0; i < 20; i++) msgs.push(mkMsg("user", `turn ${i}`), mkMsg("assistant", `response ${i}`));
+      currentBranch = mkBranch(msgs);
+      await commands["acm-prune"]("", createCtx());
+      await map(); await pin(); await slide();
+      expect(await hook("threshold")).toEqual({ cancel: true });
+    });
   });
 
   describe("auto-compaction → /acm-prune", () => {

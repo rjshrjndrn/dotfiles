@@ -28,6 +28,8 @@ export const acmState = {
   autoPruneArmed: true,
   // ms of last slide; pi's token estimate stays stale until an assistant reply after it
   lastSlideAt: 0,
+  // last slide was refused as too short: let pi's own compaction run
+  slideTooShort: false,
 };
 
 // Fault-driven pinning (Pichay 2025, "Missing Pages" §3.2):
@@ -67,6 +69,7 @@ export function _resetState() {
   acmState.pruneGate = null;
   acmState.autoPruneArmed = true;
   acmState.lastSlideAt = 0;
+  acmState.slideTooShort = false;
   evictedPaths.clear();
   faultPinTurns.clear();
   cachedToFile.clear();
