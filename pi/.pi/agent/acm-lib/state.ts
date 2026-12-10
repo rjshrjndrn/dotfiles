@@ -286,8 +286,9 @@ export function buildStub(msg: any, branchEntryId?: string): string {
   // Prefer the id from the branch: toolCallIdToEntryId is filled only by
   // some tools, so the stub went from "id: ?" to the real id mid-session.
   const entryId = branchEntryId || toolCallIdToEntryId.get(msg.toolCallId) || "?";
-  const recall = recallIndex.get(msg.toolCallId);
-  const source = recall?.keyTerms ?? getTextPreview(msg);
+  // Only the message itself: recall entries are deleted by acm_forget and
+  // acm_pin, and the stub must not change when they go.
+  const source = getTextPreview(msg);
   // Cleared results get lean stub — no preview, regardless of cache status
   if (clearSet.has(msg.toolCallId)) {
     const head = `[cleared: ${toolName} | id: ${entryId} | ${extractKeywords(source, 10)}]`;
