@@ -252,12 +252,24 @@ export function inventoryToolResults(messages: AgentMessage[]) {
   return results.sort((a, b) => b.tokens - a.tokens);
 }
 
+const BASH_TAIL_CHARS = 300;
+
 /** A single text block that is already a stub. */
 function existingStub(msg: any): string | null {
   const c = msg.content;
   if (!Array.isArray(c) || c.length !== 1 || c[0]?.type !== "text") return null;
   const t = c[0].text;
   return typeof t === "string" && t.startsWith("[cleared: ") ? t : null;
+}
+
+/** Bash output ends with the result or error, so keep its tail and size. */
+function bashTail(msg: any): string {
+  const text = Array.isArray(msg.content)
+    ? msg.content.filter((b: any) => b.type === "text").map((b: any) => b.text ?? "").join("\n")
+    : typeof msg.content === "string" ? msg.content : "";
+  if (!text) return "";
+  const lines = text.split("\n").length;
+  return `\n[${lines} lines, ${text.length} chars] tail:\n${text.slice(-BASH_TAIL_CHARS)}`;
 }
 
 export function buildStub(msg: any): string {
@@ -272,7 +284,8 @@ export function buildStub(msg: any): string {
   const source = recall?.keyTerms ?? getTextPreview(msg);
   // Cleared results get lean stub — no preview, regardless of cache status
   if (clearSet.has(msg.toolCallId)) {
-    return `[cleared: ${toolName} | id: ${entryId} | ${extractKeywords(source, 10)}]`;
+    const head = `[cleared: ${toolName} | id: ${entryId} | ${extractKeywords(source, 10)}]`;
+    return toolName.toLowerCase() === "bash" ? head + bashTail(msg) : head;
   }
   // Cached (intercepted) but not yet cleared — include filepath + preview
   const cachePath = cachedToFile.get(msg.toolCallId);
