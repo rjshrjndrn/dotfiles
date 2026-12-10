@@ -493,8 +493,10 @@ export default function (pi: ExtensionAPI) {
         });
         for (let i = cutoffIdx; i < branch.length; i++) {
           const e = branch[i] as any;
-          if (e.type === "message" && e.message) {
-            keptMessages.push(e.message);
+          // Clone: later steps write stubs and strip thinking in place, and
+          // these objects are the session's own entries, not pi's copy.
+          if (e.type === "message" && e.message && e.message.role !== "system") {
+            keptMessages.push(structuredClone(e.message));
           }
         }
         // Replace event.messages with kept subset (new array — don't mutate original for UI)
@@ -660,7 +662,7 @@ export default function (pi: ExtensionAPI) {
         // Intercepted results already hold a [cached: path] stub. Keep those
         // bytes: a rewrite breaks the prompt cache and drops the path.
         if (!isFrozenCachedStub(msg)) {
-          msg.content = [{ type: "text" as const, text: buildStub(msg) }];
+          msg.content = [{ type: "text" as const, text: buildStub(msg, tcEntryId.get(msg.toolCallId)) }];
         }
         continue;
       }

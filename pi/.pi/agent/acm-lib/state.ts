@@ -272,14 +272,16 @@ function bashTail(msg: any): string {
   return `\n[${lines} lines, ${text.length} chars] tail:\n${text.slice(-BASH_TAIL_CHARS)}`;
 }
 
-export function buildStub(msg: any): string {
+export function buildStub(msg: any, branchEntryId?: string): string {
   // Stubs are written into the message in place, so later requests see the
   // stub as content. Rebuilding it changed the id and keywords and broke
   // the prompt cache. Keep it as it is.
   const frozen = existingStub(msg);
   if (frozen) return frozen;
   const toolName = msg.toolName || "unknown";
-  const entryId = toolCallIdToEntryId.get(msg.toolCallId) || "?";
+  // Prefer the id from the branch: toolCallIdToEntryId is filled only by
+  // some tools, so the stub went from "id: ?" to the real id mid-session.
+  const entryId = branchEntryId || toolCallIdToEntryId.get(msg.toolCallId) || "?";
   const recall = recallIndex.get(msg.toolCallId);
   const source = recall?.keyTerms ?? getTextPreview(msg);
   // Cleared results get lean stub — no preview, regardless of cache status
