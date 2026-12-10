@@ -188,6 +188,9 @@ export default function (pi: ExtensionAPI) {
     logFile: "/tmp/acm-project-bridge.log",
   });
   let projectBriefingCache = ""; // cached briefing text, set on session_start
+  // Briefing text the session sends. Set once (first request, or from the
+  // session on reload) so the <acm-context> block never changes.
+  let frozenBriefing: string | null = null;
   let _sessionDir = ""; // captured on session_start for Tier 3 search
   const EDIT_TOOLS = new Set(["edit", "write", "Edit", "Write"]);
   const isFrozenCachedStub = (msg: any): boolean =>
@@ -203,6 +206,10 @@ export default function (pi: ExtensionAPI) {
     const config = loadAcmConfig(dirname(fileURLToPath(import.meta.url)));
     discoverLocalTools(ctx.getAllTools?.() ?? [], config);
     const stats = rehydrateState(ctx.sessionManager.getEntries());
+    frozenBriefing = null;
+    for (const e of ctx.sessionManager.getEntries() as any[]) {
+      if (e.type === "custom" && e.customType === "acm-briefing") frozenBriefing = e.data?.text ?? "";
+    }
     // Rehydrate cachedToFile map from existing cache files
     const sessionDir = ctx.sessionManager.getSessionDir();
     _sessionDir = sessionDir;
@@ -701,9 +708,13 @@ export default function (pi: ExtensionAPI) {
     // start of the prompt, so any change re-writes the whole prompt cache.
     // `sliding` flips only at a slide, which rewrites the prompt anyway.
     const sliding = slideApplied || pinnedContentStore.size > 0;
+    if (frozenBriefing === null) {
+      frozenBriefing = projectBriefingCache;
+      pi.appendEntry("acm-briefing", { text: frozenBriefing });
+    }
     const acmText = buildAcmContext({
       sliding,
-      briefing: projectBriefingCache,
+      briefing: frozenBriefing ?? "",
     });
     injectAcmContext(messages, acmText);
 
