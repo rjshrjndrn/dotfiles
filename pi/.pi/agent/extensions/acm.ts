@@ -70,6 +70,7 @@ import { injectAcmContext, prependPinned } from "../acm-lib/context-mutations.ts
 import { alignEntryIds } from "../acm-lib/context-mapping.ts";
 import { collectEphemeralToolCallIds } from "../acm-lib/ephemeral.ts";
 import { hashMessages, firstChangedIndex } from "../acm-lib/prefix-diff.ts";
+import { buildAcmContext } from "../acm-lib/acm-context.ts";
 
 // ── Re-exports for backward compatibility (tests import from acm.ts) ──
 
@@ -461,6 +462,7 @@ export default function (pi: ExtensionAPI) {
     // ── Slide filter: trim messages before cutoff ──
     // Runs first — reduces the message set before any other processing.
     const slide = getActiveSlide();
+    let slideApplied = false;
     if (slide) {
       const branch = ctx.sessionManager.getBranch() as any[];
       // Find the index of the cutoff entry in the branch
@@ -488,6 +490,7 @@ export default function (pi: ExtensionAPI) {
         }
         // Replace event.messages with kept subset (new array — don't mutate original for UI)
         event.messages = keptMessages;
+        slideApplied = true;
       }
     }
 
@@ -664,32 +667,16 @@ export default function (pi: ExtensionAPI) {
     }
 
     // Inject ACM context into first user message (before pinned prepend,
-    // so pinned messages don't absorb the acm-context block)
-    const cachedCount = cachedToFile.size;
-    const hasSlid = pinnedContentStore.size > 0 || messages.some((m: any) => {
-      if (typeof m.content === "string") return m.content.includes("slid away");
-      if (Array.isArray(m.content)) return m.content.some((b: any) => b.type === "text" && b.text?.includes("slid away"));
-      return false;
+    // so pinned messages don't absorb the acm-context block).
+    // Present from request 1 and free of counters: this block sits near the
+    // start of the prompt, so any change re-writes the whole prompt cache.
+    // `sliding` flips only at a slide, which rewrites the prompt anyway.
+    const sliding = slideApplied || pinnedContentStore.size > 0;
+    const acmText = buildAcmContext({
+      sliding,
+      briefing: [projectBriefingCache, filePrecheckCache].filter(Boolean).join("\n"),
     });
-    if (clearSet.size > 0 || compactSet.size > 0 || cachedCount > 0 || hasSlid || projectBriefingCache || filePrecheckCache) {
-      const acmText = [
-        `<acm-context>`,
-        `${clearSet.size} tool results cleared, ${compactSet.size} messages compacted, ${pinnedSet.size} pinned, ${cachedCount} cached to disk.`,
-        hasSlid ? `Earlier context was slid away. For prior conversation, decisions, or file content: use acm_recall(query: "keywords").` : ``,
-        `Thinking blocks stripped from old messages (last ${recentTurns} turns preserved).`,
-        cachedCount > 0
-          ? `CACHED RESULTS: ${cachedCount} tool results were intercepted and saved to disk instead of entering context. When you see a [cached: /path/...] stub, you MUST read the file (bash head/rg/grep) to get the actual content. Do NOT skip or guess.`
-          : ``,
-        `For file content: prefer \`bash rg/grep\` on source files over Read. Use Read as fallback.`,
-        `To find what's cached: acm_recall(query: "keywords") returns paths only, NO content.`,
-        `Do NOT guess cleared content.`,
-        projectBriefingCache || ``,
-        filePrecheckCache || ``,
-        `</acm-context>`,
-      ].filter(Boolean).join("\n");
-
-      injectAcmContext(messages, acmText);
-    }
+    injectAcmContext(messages, acmText);
 
     // Map each visible message to its entry ID via position alignment,
     // BEFORE pinned prepend shifts positions.

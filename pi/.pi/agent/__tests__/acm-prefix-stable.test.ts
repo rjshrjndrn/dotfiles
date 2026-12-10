@@ -1,0 +1,136 @@
+/**
+ * Prompt-cache stability: ACM must not change bytes that an earlier
+ * request already sent. Anthropic caches a byte prefix, so a change in
+ * an old message re-writes the cache from that message onward.
+ */
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from "vitest";
+
+vi.mock("@earendil-works/pi-coding-agent", () => ({ estimateTokens: vi.fn(() => 0) }));
+vi.mock("@earendil-works/pi-agent-core", () => ({}));
+vi.mock("@sinclair/typebox", () => ({
+  Type: {
+    Object: vi.fn(() => ({})), String: vi.fn(() => ({})), Number: vi.fn(() => ({})),
+    Optional: vi.fn((x: any) => x), Array: vi.fn(() => ({})), Union: vi.fn(() => ({})),
+    Literal: vi.fn(() => ({})), Boolean: vi.fn(() => ({})),
+  },
+}));
+
+import registerExtension, { discoverLocalTools } from "../extensions/acm.ts";
+import { _resetState, clearSet, pinnedSet } from "../acm-lib/state.ts";
+import { buildAcmContext } from "../acm-lib/acm-context.ts";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+const sessionDir = join(tmpdir(), `acm-prefix-stable-${process.pid}`);
+const handlers: Record<string, Function> = {};
+
+const user = (t: string) => ({ role: "user", content: t });
+const callMsg = (id: string, name: string) => ({
+  role: "assistant",
+  content: [{ type: "toolCall", id, name, arguments: { url: "https://x" } }],
+});
+const result = (id: string, name: string, text: string) => ({
+  role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text }],
+});
+
+function ctxFor(messages: any[]) {
+  const branch = messages.map((m, i) => ({ type: "message", id: `e${i}`, message: m }));
+  return {
+    sessionManager: {
+      getBranch: () => branch,
+      getEntries: () => [],
+      getSessionDir: () => sessionDir,
+    },
+    ui: { notify: vi.fn(), setStatus: vi.fn() },
+    getContextUsage: () => ({ percent: 10 }),
+  };
+}
+
+/** Run the context hook on a fresh copy and return the outgoing messages. */
+function send(messages: any[]): any[] {
+  const copy = structuredClone(messages);
+  return handlers["context"]({ messages: copy }, ctxFor(copy)).messages;
+}
+
+const firstUserBytes = (msgs: any[]) => JSON.stringify(msgs.find((m) => m.role === "user"));
+
+beforeAll(() => {
+  registerExtension({
+    on: vi.fn((event: string, h: Function) => { handlers[event] = h; }),
+    appendEntry: vi.fn(),
+    registerTool: vi.fn(),
+    registerCommand: vi.fn(),
+  });
+});
+
+beforeEach(() => {
+  _resetState();
+  discoverLocalTools([{ name: "Read" }, { name: "Bash" }, { name: "web_fetch" }], { cacheTools: ["web_fetch"] });
+  rmSync(sessionDir, { recursive: true, force: true });
+});
+
+afterAll(() => rmSync(sessionDir, { recursive: true, force: true }));
+
+describe("buildAcmContext", () => {
+  it("holds no counters", () => {
+    const text = buildAcmContext({ sliding: false, briefing: "" });
+    expect(text).toContain("<acm-context>");
+    expect(text).not.toMatch(/\d+ (tool results cleared|cached to disk|pinned)/);
+  });
+
+  it("does not claim acm_recall returns paths only", () => {
+    expect(buildAcmContext({ sliding: false, briefing: "" })).not.toContain("paths only");
+  });
+
+  it("adds the slide hint only when sliding", () => {
+    expect(buildAcmContext({ sliding: true, briefing: "" })).toContain("slid away");
+    expect(buildAcmContext({ sliding: false, briefing: "" })).not.toContain("slid away");
+  });
+
+  it("includes the briefing", () => {
+    expect(buildAcmContext({ sliding: false, briefing: "BRIEF-X" })).toContain("BRIEF-X");
+  });
+});
+
+describe("context hook: first user message is stable", () => {
+  it("injects the block from request 1, with no ACM state", () => {
+    const out = send([user("hello")]);
+    expect(firstUserBytes(out)).toContain("<acm-context>");
+  });
+
+  it("does not change when a result is intercepted mid-turn", async () => {
+    const turn = [user("fetch it")];
+    const before = firstUserBytes(send(turn));
+
+    const stub = await handlers["tool_result"]({
+      toolName: "web_fetch", toolCallId: "tc1", input: { url: "https://x" },
+      content: [{ type: "text", text: "page\n" + "x".repeat(20000) }],
+    }, ctxFor(turn));
+    expect(stub.content[0].text).toMatch(/^\[cached:/);
+
+    const after = firstUserBytes(send([...turn, callMsg("tc1", "web_fetch"), result("tc1", "web_fetch", stub.content[0].text)]));
+    expect(after).toBe(before);
+  });
+
+  it("does not change when clear and pin counts change", () => {
+    const turn = [
+      user("go"),
+      callMsg("tc-a", "Bash"), result("tc-a", "Bash", "a"),
+      callMsg("tc-b", "Bash"), result("tc-b", "Bash", "b"),
+    ];
+    clearSet.add("tc-a");
+    const before = firstUserBytes(send(turn));
+    expect(before).toContain("<acm-context>");
+    clearSet.add("tc-b");
+    pinnedSet.add("e-other");
+    expect(firstUserBytes(send(turn))).toBe(before);
+  });
+
+  it("does not change when a tool result contains the words 'slid away'", () => {
+    const turn = [user("grep it")];
+    const before = firstUserBytes(send(turn));
+    const after = firstUserBytes(send([...turn, callMsg("tc2", "Bash"), result("tc2", "Bash", "the text was slid away here")]));
+    expect(after).toBe(before);
+  });
+});
