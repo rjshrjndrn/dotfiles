@@ -12,6 +12,9 @@ import { buildCachedStub } from "./cache.ts";
 export const clearSet = new Set<string>();
 export const toolCallIdToEntryId = new Map<string, string>();
 export const recallIndex = new Map<string, RecallMetadata>();
+/** Ids already written to the session graph this process. The slide GC
+ * drops ids from recallIndex, so it cannot tell what the graph holds. */
+export const graphSyncedIds = new Set<string>();
 export const pinnedSet = new Set<string>();
 export const compactSet = new Set<string>();
 
@@ -68,6 +71,7 @@ export function _resetState() {
   faultPinTurns.clear();
   cachedToFile.clear();
   pinnedContentStore.clear();
+  graphSyncedIds.clear();
 }
 
 // ── Persistence ──────────────────────────────────────────────────────

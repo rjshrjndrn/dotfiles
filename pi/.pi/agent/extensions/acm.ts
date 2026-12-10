@@ -118,6 +118,7 @@ import {
   faultPinTurns,
   MAX_EVICTED_PATHS,
   cachedToFile,
+  graphSyncedIds,
   pinnedContentStore,
   _resetState,
   persist,
@@ -158,8 +159,11 @@ let _setStatus: ((id: string, text: string) => void) | null = null;
 function syncToGraph(recall: RecallMetadata): void {
   acmLog(`syncToGraph called, graphReady=${isGraphReady()}, id=${recall.toolCallId || recall.entryId}`);
   if (!isGraphReady()) { acmLog("graph not ready, skipping"); return; }
+  const id = recall.toolCallId || recall.entryId;
+  if (graphSyncedIds.has(id)) return; // slides re-offer old results
+  graphSyncedIds.add(id);
   graphInsert({
-    id: recall.toolCallId || recall.entryId,
+    id,
     toolName: recall.toolName,
     keyTerms: recall.keyTerms,
     filePaths: recall.filePaths,
