@@ -93,3 +93,22 @@ describe("alignEntryIds — slide active", () => {
     expect(alignEntryIds(branch, messages, slide)).toEqual(["e1", "e2"]);
   });
 });
+
+describe("alignEntryIds — system entries", () => {
+  // pi stores system prompts as role:"system" message entries in the branch
+  // but filters them out of event.messages, so they must not take a slot.
+  const sys = (id: string) => ({ type: "message", id, message: { role: "system", content: "" } });
+  const m = (id: string, role: string) => ({ type: "message", id, message: { role, content: id } });
+
+  it("skips a system entry at the start", () => {
+    const branch = [sys("s0"), m("e1", "user"), m("e2", "assistant")];
+    const messages = [{ role: "user" }, { role: "assistant" }];
+    expect(alignEntryIds(branch, messages, null)).toEqual(["e1", "e2"]);
+  });
+
+  it("skips system entries before and after a slide cutoff", () => {
+    const branch = [sys("s0"), m("e1", "user"), m("e2", "assistant"), m("e3", "user"), sys("s1"), m("e4", "assistant")];
+    const messages = [{ role: "user" }, { role: "user" }, { role: "assistant" }];
+    expect(alignEntryIds(branch, messages, { cutoffEntryId: "e3", summary: "" })).toEqual([null, "e3", "e4"]);
+  });
+});

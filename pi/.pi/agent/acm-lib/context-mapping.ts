@@ -21,7 +21,10 @@ export function alignEntryIds(
   messages: any[],
   slide: ActiveSlide | null,
 ): (string | null)[] {
-  const branchMsgs = branch.filter((e) => e.type === "message" && e.message);
+  // pi drops role:"system" messages before the context hook, so they take
+  // no slot in `messages`. Counting them shifted every id by one.
+  const isVisible = (e: any) => e.type === "message" && e.message && e.message.role !== "system";
+  const branchMsgs = branch.filter(isVisible);
 
   let ptr = 0;
   let start = 0;
@@ -34,7 +37,7 @@ export function alignEntryIds(
       ids.push(null);
       start = 1;
       // Skip branch message-entries before the cutoff
-      ptr = branch.slice(0, cutoffIdx).filter((e) => e.type === "message" && e.message).length;
+      ptr = branch.slice(0, cutoffIdx).filter(isVisible).length;
     }
     // cutoff not found (<=0): fall through to plain position alignment
   }
