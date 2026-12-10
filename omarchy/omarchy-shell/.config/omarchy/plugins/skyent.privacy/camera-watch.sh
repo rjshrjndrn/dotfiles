@@ -13,11 +13,12 @@ scan() {
   printf '\036\n'
 }
 
-# On TERM (shell reload) take the watcher down too, so no orphan stays.
+# On TERM take the watcher down too. A shell restart SIGKILLs this script,
+# which skips the trap, so the kernel also ends inotifywait when we die.
 trap 'kill $w 2>/dev/null; exit 0' TERM INT HUP
 fifo=$(mktemp -u)
 mkfifo "$fifo"
-inotifywait -m -q -e open,close,create,delete --include '^/dev/video[0-9]+$' --format x /dev > "$fifo" &
+setpriv --pdeathsig TERM inotifywait -m -q -e open,close,create,delete --include '^/dev/video[0-9]+$' --format x /dev > "$fifo" &
 w=$!
 exec 4< "$fifo"
 rm -f "$fifo"
