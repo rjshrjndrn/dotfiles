@@ -382,7 +382,9 @@ export default function (pi: ExtensionAPI) {
     } catch (err: any) {
       acmLog(`closeGraph error: ${err.message}`);
     }
-    if (!_sessionDir) removeEphemeralCache();
+    // Only quit ends the process. On reload/new/resume/fork the context can
+    // still hold [cached: /tmp/...] stubs whose files are the only copy.
+    if (!_sessionDir && _event?.reason === "quit") removeEphemeralCache();
   });
 
   // ── Tool result intercept: cache external tool outputs to disk ─────

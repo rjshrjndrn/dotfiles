@@ -12,12 +12,23 @@ import { tmpdir } from "node:os";
 afterEach(() => removeEphemeralCache());
 
 describe("cache dir without a session dir", () => {
-  it("is absolute, under tmpdir, per process, and keeps .acm/cache", () => {
+  it("is absolute, under tmpdir, and keeps .acm/cache", () => {
     const dir = getCacheDir("");
     expect(isAbsolute(dir)).toBe(true);
     expect(dir.startsWith(tmpdir())).toBe(true);
-    expect(dir).toContain(String(process.pid));
     expect(dir.endsWith(join(".acm", "cache"))).toBe(true);
+  });
+
+  it("stays the same within the process until removed", () => {
+    expect(getCacheDir("")).toBe(getCacheDir(""));
+  });
+
+  it("gets a fresh root after removal, so an old dir is never adopted", () => {
+    // A pid-named root let a new process with a reused pid adopt the old
+    // dir and its acm.db after a crash.
+    const a = getCacheDir("");
+    removeEphemeralCache();
+    expect(getCacheDir("")).not.toBe(a);
   });
 
   it("does not write into the cwd", () => {
