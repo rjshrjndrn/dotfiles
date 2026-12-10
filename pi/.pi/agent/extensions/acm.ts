@@ -175,6 +175,7 @@ function syncToGraph(recall: RecallMetadata): void {
       _setStatus("acm-graph", `\ud83d\uddc3\ufe0f ${gs.toolResults} entries, ${gs.filePaths} files`);
     }
   }).catch((err: any) => {
+    graphSyncedIds.delete(id); // let a later slide try again
     acmLog(`syncToGraph ERROR: ${err?.message || err}`);
   });
 }
