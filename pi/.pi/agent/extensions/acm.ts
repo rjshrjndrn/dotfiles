@@ -49,6 +49,7 @@ import {
 } from "../acm-lib/cache.ts";
 import {
   initGraph,
+  closeGraph,
   insertToolResult as graphInsert,
   queryByKeyword as graphQueryByKeyword,
   queryByFile as graphQueryByFile,
@@ -371,6 +372,11 @@ export default function (pi: ExtensionAPI) {
       acmLog(`projectBridge shutdown complete`);
     } catch (err: any) {
       acmLog(`projectBridge shutdown error: ${err.message}`);
+    }
+    try {
+      await closeGraph();
+    } catch (err: any) {
+      acmLog(`closeGraph error: ${err.message}`);
     }
     if (!_sessionDir) removeEphemeralCache();
   });

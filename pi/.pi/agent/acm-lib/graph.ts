@@ -43,6 +43,8 @@ function toGraph(e: RepoEvent): GraphToolResult {
 
 /** Initialize the graph DB. Pass ":memory:" for tests, or a file path. */
 export async function initGraph(dbPath: string): Promise<void> {
+  // Close the old store first: dropping it unclosed left its WAL unchecked.
+  store?.close();
   store = new RepoStore(dbPath);
   store.init();
 }
