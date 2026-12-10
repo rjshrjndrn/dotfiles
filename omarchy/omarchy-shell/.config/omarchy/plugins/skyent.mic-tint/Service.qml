@@ -5,9 +5,9 @@ import qs.Commons
 import qs.Commons as Commons
 import "Model.js" as Model
 
-// Tints the bar background red while any app records from the microphone.
-// The bar already animates background changes, so this only overrides the
-// color; the Binding restores the theme value when the mic goes idle.
+// Tints the bar background red while any app records from the microphone or
+// shares the screen. The bar already animates background changes, so this
+// only overrides the color; the Binding restores the theme value when idle.
 Item {
   id: root
 
@@ -25,6 +25,7 @@ Item {
   readonly property bool inUse: Model.micInUse(nodes, sourceMuted, function(name) {
     return AudioNodes.isShellLevelMeter(name) || AudioNodes.platformHides(name, nodeNames)
   })
+  readonly property bool sharing: Model.shareActive(nodes)
 
   // Theme bar color computed the same way Color.qml does, so it never reads
   // the property this Binding overrides (no loop).
@@ -36,7 +37,7 @@ Item {
   Binding {
     target: Commons.Color.bar
     property: "background"
-    when: root.inUse
+    when: root.inUse || root.sharing
     value: Qt.rgba(root.tinted.r, root.tinted.g, root.tinted.b, root.tinted.a)
     restoreMode: Binding.RestoreBindingOrValue
   }

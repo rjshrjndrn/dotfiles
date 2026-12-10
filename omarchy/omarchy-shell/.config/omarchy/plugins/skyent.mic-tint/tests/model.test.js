@@ -53,3 +53,19 @@ test("tint strength 0 keeps bg, 1 gives red rgb", () => {
   const full = Model.tint(bg, red, 1);
   assert.deepEqual([full.r, full.g, full.b, full.a], [0.8, 0.1, 0.1, 1]);
 });
+
+// Screen share: xdph 1.5 source node is named after the portal and is not a
+// stream (real pw-dump, Meet share in Zen). Same rule as skyent.privacy.
+const portal = (over) => Object.assign({ id: 203, name: "xdg-desktop-portal-hyprland", isStream: false }, over || {});
+
+test("portal source node -> share active", () => {
+  assert.equal(Model.shareActive([capture({ isStream: false, name: "v4l2_input.cam" }), portal()]), true);
+});
+
+test("no portal node -> share not active", () => {
+  assert.equal(Model.shareActive([capture()]), false);
+});
+
+test("portal stream node and null entries -> share not active", () => {
+  assert.equal(Model.shareActive([null, portal({ isStream: true })]), false);
+});

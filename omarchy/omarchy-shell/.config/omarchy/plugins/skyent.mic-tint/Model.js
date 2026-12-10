@@ -22,7 +22,17 @@ function tint(bg, red, strength) {
   return { r: mix(bg.r, red.r), g: mix(bg.g, red.g), b: mix(bg.b, red.b), a: bg.a };
 }
 
+// A live screen share: xdg-desktop-portal-hyprland 1.5 names its share
+// source node after itself. Same rule as skyent.privacy/Model.js.
+function shareActive(nodes) {
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    if (n && n.name === "xdg-desktop-portal-hyprland" && !n.isStream) return true;
+  }
+  return false;
+}
+
 // Node/test interop only; harmless under QML where `module` is undefined.
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { micInUse: micInUse, tint: tint };
+  module.exports = { micInUse: micInUse, tint: tint, shareActive: shareActive };
 }
