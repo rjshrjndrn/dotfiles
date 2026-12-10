@@ -183,7 +183,7 @@ export default function (pi: ExtensionAPI) {
   });
   let projectBriefingCache = ""; // cached briefing text, set on session_start
   let _sessionDir = ""; // captured on session_start for Tier 3 search
-  let filePrecheckCache = ""; // precheck warnings for files touched this turn
+  const EDIT_TOOLS = new Set(["edit", "write", "Edit", "Write"]);
 
   // ── Rehydrate on session load ──────────────────────────────────────
 
@@ -354,26 +354,6 @@ export default function (pi: ExtensionAPI) {
         message: msgText,
         toolResults,
       });
-
-      // Generate prechecks for files touched by edit/write tools
-      const editedFiles = toolResults
-        .filter((tr: any) => ["edit", "write", "Edit", "Write"].includes(tr.toolName))
-        .map((tr: any) => tr.input?.path)
-        .filter(Boolean);
-
-      if (editedFiles.length > 0) {
-        const prechecks: string[] = [];
-        for (const f of editedFiles) {
-          const pc = await projectBridge.formatFilePrecheck(f);
-          if (pc) prechecks.push(pc);
-        }
-        filePrecheckCache = prechecks.join("\n");
-        if (filePrecheckCache) {
-          acmLog(`file precheck generated: ${filePrecheckCache.length} chars for ${editedFiles.join(", ")}`);
-        }
-      } else {
-        filePrecheckCache = "";
-      }
     } catch (err: any) {
       acmLog(`turn_end projectBridge error: ${err.message}`);
     }
@@ -397,6 +377,23 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_result" as any, async (event: any, ctx: any) => {
     const toolName = event.toolName || "unknown";
     const toolArgs = event.input;
+
+    // File precheck: append prior-edit history to the edit/write result.
+    // The result sits at the prompt tail, so this never breaks the cache
+    // (it used to live in <acm-context> and re-wrote the whole prompt).
+    if (EDIT_TOOLS.has(toolName) && toolArgs?.path && projectBridge.isReady()) {
+      try {
+        const pc = await projectBridge.formatFilePrecheck(toolArgs.path);
+        if (pc) {
+          acmLog(`file precheck: ${pc.length} chars for ${toolArgs.path}`);
+          const content = Array.isArray(event.content) ? event.content : [];
+          return { content: [...content, { type: "text" as const, text: pc }] };
+        }
+      } catch (err: any) {
+        acmLog(`file precheck error: ${err.message}`);
+      }
+      return;
+    }
     if (!isExternalTool(toolName, toolArgs)) return; // local tool, pass through
 
     // Skip interception when reading ACM's own cache files — prevents infinite recursion
@@ -674,7 +671,7 @@ export default function (pi: ExtensionAPI) {
     const sliding = slideApplied || pinnedContentStore.size > 0;
     const acmText = buildAcmContext({
       sliding,
-      briefing: [projectBriefingCache, filePrecheckCache].filter(Boolean).join("\n"),
+      briefing: projectBriefingCache,
     });
     injectAcmContext(messages, acmText);
 
