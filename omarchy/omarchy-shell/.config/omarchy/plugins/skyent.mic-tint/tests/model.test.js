@@ -69,3 +69,15 @@ test("no portal node -> share not active", () => {
 test("portal stream node and null entries -> share not active", () => {
   assert.equal(Model.shareActive([null, portal({ isStream: true })]), false);
 });
+
+// Camera: "pid comm" lines from the /proc/*/fd scan of /dev/video*.
+test("camera active when a process other than wireplumber holds it", () => {
+  assert.equal(Model.cameraActive("3140241 slack\n"), true);
+  assert.equal(Model.cameraActive("11 pipewire\n"), true);
+});
+
+test("camera idle on empty scan or wireplumber probe only", () => {
+  assert.equal(Model.cameraActive(""), false);
+  assert.equal(Model.cameraActive(null), false);
+  assert.equal(Model.cameraActive("10 wireplumber\n"), false);
+});

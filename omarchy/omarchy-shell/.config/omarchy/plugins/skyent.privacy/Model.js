@@ -55,7 +55,21 @@ function micApps(nodes, isHidden) {
   return apps;
 }
 
+// Camera holders from "pid comm" lines (one per open /dev/video* fd). Apps
+// such as Slack open the device directly, so PipeWire cannot see them; when
+// PipeWire serves the camera, the holder is pipewire itself. WirePlumber only
+// opens devices to probe them.
+function cameraApps(text) {
+  var apps = [];
+  var lines = String(text || "").split("\n");
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(/^\d+ (.+)$/);
+    if (m && m[1] !== "wireplumber") addOnce(apps, m[1]);
+  }
+  return apps;
+}
+
 // Node/test interop only; harmless under QML where `module` is undefined.
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { shareActive: shareActive, shareApps: shareApps, micApps: micApps, appLabel: appLabel };
+  module.exports = { shareActive: shareActive, shareApps: shareApps, micApps: micApps, appLabel: appLabel, cameraApps: cameraApps };
 }

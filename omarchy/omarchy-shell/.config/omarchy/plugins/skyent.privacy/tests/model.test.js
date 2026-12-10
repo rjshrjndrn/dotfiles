@@ -70,3 +70,26 @@ test("appLabel removes the (deleted) suffix only", () => {
   assert.equal(Model.appLabel("Zen"), "Zen");
   assert.equal(Model.appLabel(""), "");
 });
+
+// Camera: the plugin lists "pid comm" for every open /dev/video* fd
+// (/proc/*/fd scan). Real samples: gst v4l2src held 2 fds, Slack held 1.
+test("camera: real scan, one process with two fds -> one app", () => {
+  assert.deepEqual(Model.cameraApps("3201332 gst-launch-1.0\n3201332 gst-launch-1.0\n"), ["gst-launch-1.0"]);
+});
+
+test("camera: two apps -> both names in order", () => {
+  assert.deepEqual(Model.cameraApps("3140241 slack\n42 obs\n"), ["slack", "obs"]);
+});
+
+test("camera: empty scan -> no apps", () => {
+  assert.deepEqual(Model.cameraApps(""), []);
+  assert.deepEqual(Model.cameraApps(null), []);
+});
+
+test("camera: wireplumber probes are skipped, pipewire counts", () => {
+  assert.deepEqual(Model.cameraApps("10 wireplumber\n11 pipewire\n"), ["pipewire"]);
+});
+
+test("camera: comm with spaces is kept whole, bad lines are skipped", () => {
+  assert.deepEqual(Model.cameraApps("7 Isolated Web Co\nnot-a-pid\n\n8\n"), ["Isolated Web Co"]);
+});

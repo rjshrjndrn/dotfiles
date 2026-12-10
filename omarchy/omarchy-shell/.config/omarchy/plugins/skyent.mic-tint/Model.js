@@ -32,7 +32,18 @@ function shareActive(nodes) {
   return false;
 }
 
+// Camera in use: a "pid comm" line from the /dev/video* fd scan that is not
+// a WirePlumber probe. Same rule as skyent.privacy/Model.js.
+function cameraActive(text) {
+  var lines = String(text || "").split("\n");
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(/^\d+ (.+)$/);
+    if (m && m[1] !== "wireplumber") return true;
+  }
+  return false;
+}
+
 // Node/test interop only; harmless under QML where `module` is undefined.
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { micInUse: micInUse, tint: tint, shareActive: shareActive };
+  module.exports = { micInUse: micInUse, tint: tint, shareActive: shareActive, cameraActive: cameraActive };
 }
