@@ -45,7 +45,6 @@ import {
   writeCacheFile,
   buildCachedStub,
   getCacheStats,
-  cacheToolResult,
 } from "../acm-lib/cache.ts";
 import {
   initGraph,
@@ -430,7 +429,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   // Apply the side effects of evicting one tool-result entry: index it for
-  // recall, cache its content to disk, track evicted paths, and add its
+  // recall, track evicted paths, and add its
   // toolCallId to clearSet. Selection is decided by selectClearableToolResults;
   // this only performs the eviction. Shared by the auto-clear hook and
   // acm_slide so a slide reflects freed tokens immediately.
@@ -445,11 +444,8 @@ export default function (pi: ExtensionAPI) {
     const recall = buildRecallEntry(msg.toolCallId, msg.toolName || "unknown", textContent, tokens * 4, getBranchMessages(branch));
     recallIndex.set(msg.toolCallId, recall);
     syncToGraph(recall);
-    if (!cachedToFile.has(msg.toolCallId)) {
-      const sessionDir = ctx.sessionManager.getSessionDir();
-      const cachePath = cacheToolResult(sessionDir, msg.toolName || "unknown", msg.toolCallId, msg);
-      if (cachePath) cachedToFile.set(msg.toolCallId, cachePath);
-    }
+    // No cache file here: the session JSONL keeps the full result, and the
+    // [cleared:] stub names no file, so nothing could read one.
     for (const fp of recall.filePaths) evictedPaths.set(fp, msg.toolCallId);
   }
 
