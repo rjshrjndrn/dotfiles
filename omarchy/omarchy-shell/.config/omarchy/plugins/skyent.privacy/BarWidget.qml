@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Io
 import Quickshell.Services.Pipewire
 import qs.Ui
 import qs.Commons
@@ -6,8 +7,9 @@ import qs.Commons as Commons
 import "Model.js" as Model
 
 // macOS-style privacy indicators: a monitor icon while an app shares the
-// screen, a mic icon while an app records from the microphone. Both hide when
-// idle. A click opens a card that names the apps.
+// screen, a camera icon while an app holds a camera, a mic icon while an app
+// records from the microphone. All hide when idle. A click opens a card that
+// names the apps.
 BarWidget {
   id: root
   moduleName: "skyent.privacy"
@@ -33,12 +35,24 @@ BarWidget {
   })
   readonly property bool micLive: micApps.length > 0
 
+  // camera-watch.sh prints "pid comm" holder lines, then 0x1e, per change.
+  property var cameraApps: []
+  readonly property bool cameraLive: cameraApps.length > 0
+  Process {
+    command: ["sh", String(Qt.resolvedUrl("camera-watch.sh")).replace(/^file:\/\//, "")]
+    running: true
+    stdout: SplitParser {
+      splitMarker: "\u001e\n"
+      onRead: function(block) { root.cameraApps = Model.cameraApps(block) }
+    }
+  }
+
+  readonly property bool anyLive: sharing || cameraLive || micLive
   property bool popupOpen: false
   function close() { popupOpen = false }
-  onSharingChanged: if (!sharing && !micLive) close()
-  onMicLiveChanged: if (!sharing && !micLive) close()
+  onAnyLiveChanged: if (!anyLive) close()
 
-  visible: sharing || micLive
+  visible: anyLive
   implicitWidth: row.implicitWidth
   implicitHeight: row.implicitHeight
 
@@ -56,6 +70,16 @@ BarWidget {
       active: true
       activeColor: "#ff9500"
       tooltipText: strings.t("share")
+      onPressed: function(b) { root.popupOpen = !root.popupOpen }
+    }
+
+    BarIconButton {
+      visible: root.cameraLive
+      bar: root.bar
+      text: "\u{F05A0}"
+      active: true
+      activeColor: "#34c759"
+      tooltipText: strings.t("camera")
       onPressed: function(b) { root.popupOpen = !root.popupOpen }
     }
 
@@ -88,6 +112,7 @@ BarWidget {
         // every Text below is PlainText.
         model: [
           { title: strings.t("share"), live: root.sharing, apps: root.shareApps },
+          { title: strings.t("camera"), live: root.cameraLive, apps: root.cameraApps },
           { title: strings.t("mic"), live: root.micLive, apps: root.micApps }
         ].filter(function(s) { return s.live })
 
