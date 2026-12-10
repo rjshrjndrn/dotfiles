@@ -1235,9 +1235,13 @@ Batch:   { entryIds: ["abc1", "def2", "ghi3"], action: "pin" }`,
 
         if (action === "pin") {
           pinnedSet.add(resolvedId);
-          for (const [tcId, eId] of toolCallIdToEntryId) {
-            if (eId === resolvedId) { clearSet.delete(tcId); recallIndex.delete(tcId); }
-          }
+          // Take the toolCallId from the entry: auto-clear does not fill
+          // toolCallIdToEntryId, so the map alone missed those results.
+          const tcIds = new Set<string>();
+          const own = (resolved.entry as any).message?.toolCallId;
+          if (own) tcIds.add(own);
+          for (const [tcId, eId] of toolCallIdToEntryId) if (eId === resolvedId) tcIds.add(tcId);
+          for (const tcId of tcIds) { clearSet.delete(tcId); recallIndex.delete(tcId); }
         } else {
           pinnedSet.delete(resolvedId);
         }
