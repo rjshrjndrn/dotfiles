@@ -252,7 +252,20 @@ export function inventoryToolResults(messages: AgentMessage[]) {
   return results.sort((a, b) => b.tokens - a.tokens);
 }
 
+/** A single text block that is already a stub. */
+function existingStub(msg: any): string | null {
+  const c = msg.content;
+  if (!Array.isArray(c) || c.length !== 1 || c[0]?.type !== "text") return null;
+  const t = c[0].text;
+  return typeof t === "string" && t.startsWith("[cleared: ") ? t : null;
+}
+
 export function buildStub(msg: any): string {
+  // Stubs are written into the message in place, so later requests see the
+  // stub as content. Rebuilding it changed the id and keywords and broke
+  // the prompt cache. Keep it as it is.
+  const frozen = existingStub(msg);
+  if (frozen) return frozen;
   const toolName = msg.toolName || "unknown";
   const entryId = toolCallIdToEntryId.get(msg.toolCallId) || "?";
   const recall = recallIndex.get(msg.toolCallId);
