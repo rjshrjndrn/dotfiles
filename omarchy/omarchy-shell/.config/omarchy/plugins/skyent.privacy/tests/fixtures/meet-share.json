@@ -1,0 +1,63 @@
+{
+  "nodes": [
+    {
+      "id": 87,
+      "name": "v4l2_input.pci-0000_65_00.4-usb-0_1_1.0",
+      "isStream": false,
+      "properties": {
+        "media.class": "Video/Source",
+        "node.name": "v4l2_input.pci-0000_65_00.4-usb-0_1_1.0"
+      },
+      "isSink": false,
+      "audio": null
+    },
+    {
+      "id": 202,
+      "name": "Zen",
+      "isStream": true,
+      "properties": {
+        "application.name": "Zen",
+        "application.process.binary": "zen-bin",
+        "media.class": "Stream/Input/Audio",
+        "media.name": "Meet – jwx-eymr-gvm",
+        "node.name": "Zen"
+      },
+      "isSink": false,
+      "audio": {
+        "muted": false
+      }
+    },
+    {
+      "id": 203,
+      "name": "xdg-desktop-portal-hyprland",
+      "isStream": false,
+      "properties": {
+        "media.class": "Video/Source",
+        "media.name": "xdph-streaming-429036",
+        "node.name": "xdg-desktop-portal-hyprland"
+      },
+      "isSink": false,
+      "audio": null
+    },
+    {
+      "id": 172,
+      "name": "zen-bin (deleted)",
+      "isStream": true,
+      "properties": {
+        "media.class": "Stream/Input/Video",
+        "media.name": "webrtc-consume-stream",
+        "node.name": "zen-bin (deleted)",
+        "node.target": 203
+      },
+      "isSink": false,
+      "audio": null
+    }
+  ],
+  "links": [
+    {
+      "id": 195,
+      "source": 203,
+      "target": 172
+    }
+  ]
+}
