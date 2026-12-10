@@ -69,6 +69,7 @@ import { buildEntryMap } from "../acm-lib/entry-map.ts";
 import { injectAcmContext, prependPinned } from "../acm-lib/context-mutations.ts";
 import { alignEntryIds } from "../acm-lib/context-mapping.ts";
 import { collectEphemeralToolCallIds } from "../acm-lib/ephemeral.ts";
+import { hashMessages, firstChangedIndex } from "../acm-lib/prefix-diff.ts";
 
 // ── Re-exports for backward compatibility (tests import from acm.ts) ──
 
@@ -134,6 +135,9 @@ import {
 // ── Shared context state (updated each turn by context handler) ──
 let lastVisibleMessages: any[] = [];
 let lastVisibleEntryIds: (string | null)[] = [];
+// Previous request's per-message hashes and previews (ACM_DEBUG prefix diff).
+let lastPrefixHashes: string[] = [];
+let lastPrefixPreviews: string[] = [];
 
 // ── Graph sync helper ────────────────────────────────────────────────
 
@@ -719,6 +723,20 @@ export default function (pi: ExtensionAPI) {
         }
       }
       acmLog(`ALIGN-CHECK slide=${slide ? "active" : "none"} msgs=${messages.length} toolRes ok=${ok} bad=${bad}`);
+
+      // Prefix diff: where this request first differs from the previous one.
+      // A change at idx re-writes the prompt cache from idx onward.
+      const hashes = hashMessages(messages);
+      const idx = firstChangedIndex(lastPrefixHashes, hashes);
+      if (idx >= 0) {
+        const prevPreview = lastPrefixPreviews[idx] ?? "<none>";
+        const nextPreview = idx < messages.length ? JSON.stringify((messages[idx] as any).content).slice(0, 160) : "<none>";
+        acmLog(`PREFIX-DIFF idx=${idx} of=${messages.length} role=${(messages[idx] as any)?.role ?? "-"} prev=${prevPreview} next=${nextPreview}`);
+      } else {
+        acmLog(`PREFIX-OK msgs=${messages.length}`);
+      }
+      lastPrefixHashes = hashes;
+      lastPrefixPreviews = messages.map((m: any) => JSON.stringify(m.content).slice(0, 160));
     }
 
     return { messages };
