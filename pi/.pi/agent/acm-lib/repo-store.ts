@@ -654,6 +654,9 @@ export class RepoStore {
     const db = new DatabaseSync(this.dbPath);
     db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA busy_timeout = 5000");
+    // Shrink the WAL back to 4 MB after each checkpoint. Without a limit
+    // SQLite reuses but never truncates it, and -wal files passed 100 MB.
+    db.exec("PRAGMA journal_size_limit = 4194304");
     db.exec(SCHEMA);
     this.migrate(db);
     this.db = db;
