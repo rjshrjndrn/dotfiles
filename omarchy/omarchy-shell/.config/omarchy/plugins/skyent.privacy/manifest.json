@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "skyent.privacy",
+  "name": "Privacy Indicators",
+  "version": "0.1.0",
+  "author": "skyent",
+  "license": "MIT",
+  "description": "Shows which apps share the screen or use the microphone",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Privacy Indicators",
+    "description": "Shows which apps share the screen or use the microphone",
+    "category": "Audio",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
