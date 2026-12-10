@@ -94,23 +94,6 @@ describe("RepoStore.writeEvent", () => {
     expect(e).toBeTruthy();
   });
 
-  it("chains consecutive events in the same session with a follows edge", () => {
-    store.writeEvent(ev({ id: "e1" }));
-    store.writeEvent(ev({ id: "e2" }));
-    const db = raw();
-    const f = db.prepare("SELECT * FROM edges WHERE src='e1' AND dst='e2' AND rel='follows'").get() as any;
-    db.close();
-    expect(f).toBeTruthy();
-  });
-
-  it("does NOT chain across different sessions", () => {
-    store.writeEvent(ev({ id: "e1", sessionId: "s1" }));
-    store.writeEvent(ev({ id: "e2", sessionId: "s2" }));
-    const db = raw();
-    const f = db.prepare("SELECT count(*) c FROM edges WHERE rel='follows'").get() as any;
-    db.close();
-    expect(f.c).toBe(0);
-  });
 
   it("indexes keyTerms into FTS for later search", () => {
     store.writeEvent(ev({ id: "e1", keyTerms: "corruption recovery" }));

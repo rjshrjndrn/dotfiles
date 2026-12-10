@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS nodes (
 CREATE TABLE IF NOT EXISTS edges (
   src       TEXT NOT NULL,
   dst       TEXT NOT NULL,
-  rel       TEXT NOT NULL,          -- references | follows | relates_to | derived_from
+  rel       TEXT NOT NULL,          -- references | belongs_to | relates_to | derived_from
   session   TEXT,
   ts        INTEGER NOT NULL
 );
@@ -63,7 +63,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
 export class RepoStore {
   private dbPath: string;
   private db: DatabaseSync | null = null;
-  private lastPerSession: Map<string, string> = new Map();
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -106,12 +105,6 @@ export class RepoStore {
 
   writeEvent(event: RepoEvent): void {
     const db = this.conn();
-    // A re-write of a known event (slides re-insert old results) must not
-    // touch the follows chain: it added duplicate and backward edges.
-    const isNew = !db.prepare("SELECT 1 FROM nodes WHERE id = ?").get(event.id);
-    const prevId = isNew ? this.lastPerSession.get(event.sessionId) : undefined;
-    if (isNew) this.lastPerSession.set(event.sessionId, event.id);
-
     // Upsert the tool_result node.
     db.prepare(
       `INSERT INTO nodes(id, type, label, body, event_type, summary, session, worktree, ts, expires_at)
@@ -150,13 +143,6 @@ export class RepoStore {
       db.prepare(
         "INSERT INTO edges(src, dst, rel, session, ts) VALUES(?, ?, 'belongs_to', ?, ?)",
       ).run(event.id, event.sessionId, event.sessionId, event.timestamp);
-    }
-
-    // Chain within the same session only.
-    if (prevId) {
-      db.prepare(
-        "INSERT INTO edges(src, dst, rel, session, ts) VALUES(?, ?, 'follows', ?, ?)",
-      ).run(prevId, event.id, event.sessionId, event.timestamp);
     }
   }
 
@@ -222,28 +208,6 @@ export class RepoStore {
     return rows.map((r) => this.toEvent(r));
   }
 
-  getSequence(
-    id: string,
-    direction: "forward" | "backward" = "forward",
-    maxDepth = 1,
-  ): RepoEvent[] {
-    // Walk the follows chain up to maxDepth hops (cycle-safe via UNION).
-    const seed =
-      direction === "forward"
-        ? "SELECT dst AS id, 1 AS depth FROM edges WHERE src = ? AND rel = 'follows'"
-        : "SELECT src AS id, 1 AS depth FROM edges WHERE dst = ? AND rel = 'follows'";
-    const step =
-      direction === "forward"
-        ? "SELECT e.dst, s.depth + 1 FROM edges e JOIN seq s ON e.src = s.id WHERE e.rel = 'follows' AND s.depth < ?"
-        : "SELECT e.src, s.depth + 1 FROM edges e JOIN seq s ON e.dst = s.id WHERE e.rel = 'follows' AND s.depth < ?";
-    const order = direction === "forward" ? "ASC" : "DESC";
-    const sql =
-      `WITH RECURSIVE seq(id, depth) AS (${seed} UNION ${step})
-       SELECT DISTINCT n.* FROM seq JOIN nodes n ON n.id = seq.id
-       ORDER BY n.ts ${order}`;
-    const rows = this.conn().prepare(sql).all(id, maxDepth) as any[];
-    return rows.map((r) => this.toEvent(r));
-  }
 
   getSessions(): RepoSession[] {
     return (
@@ -314,12 +278,7 @@ export class RepoStore {
       db.prepare("DELETE FROM edges WHERE src = ? OR dst = ?").run(id, id);
       db.prepare("DELETE FROM nodes_fts WHERE id = ?").run(id);
       const res = db.prepare("DELETE FROM nodes WHERE id = ? AND type = 'tool_result'").run(id);
-      if (Number(res.changes) > 0) {
-        deleted++;
-        this.lastPerSession.forEach((v, k) => {
-          if (v === id) this.lastPerSession.delete(k);
-        });
-      }
+      if (Number(res.changes) > 0) deleted++;
     }
     // Orphan-clean file nodes no longer referenced by any event.
     db.prepare(
@@ -388,9 +347,7 @@ export class RepoStore {
   }
 
   // E: collapse identical tool_result events, keeping the newest by timestamp.
-  // Identity = (toolName, keyTerms, event_type, sorted file list). The follows
-  // chain may fragment when a middle event is removed; that is accepted for
-  // simplicity.
+  // Identity = (toolName, keyTerms, event_type, sorted file list).
   collectGarbageDedup(dryRun = false): number {
     const db = this.conn();
     const events = db
@@ -468,8 +425,7 @@ export class RepoStore {
     // Run every category with real deletes so cascades resolve, giving accurate
     // per-category attribution. For a dry-run we do this inside a transaction
     // and roll it back, so the reported counts are exactly what an apply would
-    // produce, while nothing is actually mutated. lastPerSession is snapshotted
-    // since ROLLBACK reverts the db but not that in-memory chain map.
+    // produce, while nothing is actually mutated.
     const run = (): GcReport => {
       const stale = opts.worktreeAlive ? this.collectGarbageStale(opts.worktreeAlive) : 0;
       const age =
@@ -484,13 +440,11 @@ export class RepoStore {
 
     if (dry) {
       const db = this.conn();
-      const snapshot = new Map(this.lastPerSession);
       db.exec("BEGIN");
       try {
         return run();
       } finally {
         db.exec("ROLLBACK");
-        this.lastPerSession = snapshot;
       }
     }
 
@@ -636,7 +590,6 @@ export class RepoStore {
   clear(): void {
     const db = this.conn();
     db.exec("DELETE FROM edges; DELETE FROM nodes; DELETE FROM nodes_fts;");
-    this.lastPerSession.clear();
   }
 
   cooccur(id: string, rel: string): { id: string; type: string; label: string }[] {

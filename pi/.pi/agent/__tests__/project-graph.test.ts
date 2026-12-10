@@ -57,11 +57,10 @@ describe("ProjectGraph public contract (async, RepoStore-backed)", () => {
     expect((await g.queryByEventType("edit")).map((e) => e.id)).toEqual(["e1"]);
   });
 
-  it("getRelated and getSequence traverse the graph", async () => {
+  it("getRelated traverses the graph", async () => {
     await g.writeEvent(ev({ id: "e1", files: ["x.ts"], timestamp: 1 }));
     await g.writeEvent(ev({ id: "e2", files: ["x.ts"], timestamp: 2 }));
     expect((await g.getRelated("e1")).map((e) => e.id)).toEqual(["e2"]);
-    expect((await g.getSequence("e1", "forward")).map((e) => e.id)).toEqual(["e2"]);
   });
 
   it("precheckFile, getStats, getHotFiles summarize activity", async () => {

@@ -107,13 +107,6 @@ export class ProjectGraph {
     return this.store.getRelated(id);
   }
 
-  async getSequence(
-    id: string,
-    direction: "forward" | "backward" = "forward",
-  ): Promise<ProjectGraphEvent[]> {
-    return this.store.getSequence(id, direction);
-  }
-
   async getSessions(): Promise<SessionInfo[]> {
     return this.store.getSessions();
   }

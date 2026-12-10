@@ -1,6 +1,6 @@
 /**
- * Session graph — per-session index of tool results, files, and their
- * temporal Follows chain, with FTS over key terms.
+ * Session graph — per-session index of tool results and the files they
+ * reference, with FTS over key terms.
  *
  * Backed by RepoStore (node:sqlite, WAL). Replaces the LadybugDB engine whose
  * WAL corrupted on abrupt exit and self-deleted ("deleting corrupt DB") on the
@@ -65,7 +65,7 @@ export async function insertToolResult(entry: GraphToolResult): Promise<void> {
     keyTerms: entry.keyTerms,
     eventType: "tool_result",
     files: entry.filePaths,
-    sessionId: "", // single global follows chain for the session graph
+    sessionId: "", // the session graph has no session node
     timestamp: entry.timestamp,
     summary: "",
   });
@@ -81,14 +81,6 @@ export async function queryByFile(filePath: string): Promise<GraphToolResult[]> 
 
 export async function getRelated(id: string): Promise<GraphToolResult[]> {
   return ensureInit().getRelated(id).map(toGraph);
-}
-
-export async function getSequence(
-  id: string,
-  direction: "forward" | "backward",
-  maxDepth: number,
-): Promise<GraphToolResult[]> {
-  return ensureInit().getSequence(id, direction, maxDepth).map(toGraph);
 }
 
 export async function getGraphStats(): Promise<{ toolResults: number; filePaths: number }> {

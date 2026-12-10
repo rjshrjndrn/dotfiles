@@ -6,7 +6,6 @@ import {
   queryByKeyword,
   queryByFile,
   getRelated,
-  getSequence,
   clearGraphData,
   deleteToolResults,
   getGraphStats,
@@ -60,26 +59,6 @@ describe("acm-graph", () => {
       expect(byConfig).toHaveLength(1);
     });
 
-    it("creates Follows edge to previous tool result", async () => {
-      await insertToolResult({
-        id: "tr1",
-        toolName: "read",
-        keyTerms: "auth",
-        filePaths: ["/src/auth.ts"],
-        timestamp: 1000,
-      });
-      await insertToolResult({
-        id: "tr2",
-        toolName: "edit",
-        keyTerms: "auth fix",
-        filePaths: ["/src/auth.ts"],
-        timestamp: 1500,
-      });
-
-      const seq = await getSequence("tr1", "forward", 3);
-      expect(seq).toHaveLength(1);
-      expect(seq[0].id).toBe("tr2");
-    });
   });
 
   describe("queryByKeyword", () => {
@@ -191,36 +170,6 @@ describe("acm-graph", () => {
     });
   });
 
-  describe("getSequence (temporal traversal)", () => {
-    it("traverses forward through Follows edges", async () => {
-      await insertToolResult({ id: "tr1", toolName: "read", keyTerms: "a", filePaths: [], timestamp: 1000 });
-      await insertToolResult({ id: "tr2", toolName: "edit", keyTerms: "b", filePaths: [], timestamp: 2000 });
-      await insertToolResult({ id: "tr3", toolName: "bash", keyTerms: "c", filePaths: [], timestamp: 3000 });
-
-      const fwd = await getSequence("tr1", "forward", 5);
-      expect(fwd.map((r) => r.id)).toEqual(["tr2", "tr3"]);
-    });
-
-    it("traverses backward through Follows edges", async () => {
-      await insertToolResult({ id: "tr1", toolName: "read", keyTerms: "a", filePaths: [], timestamp: 1000 });
-      await insertToolResult({ id: "tr2", toolName: "edit", keyTerms: "b", filePaths: [], timestamp: 2000 });
-      await insertToolResult({ id: "tr3", toolName: "bash", keyTerms: "c", filePaths: [], timestamp: 3000 });
-
-      const bwd = await getSequence("tr3", "backward", 5);
-      expect(bwd.map((r) => r.id)).toEqual(["tr2", "tr1"]);
-    });
-
-    it("respects depth limit", async () => {
-      await insertToolResult({ id: "tr1", toolName: "a", keyTerms: "x", filePaths: [], timestamp: 1000 });
-      await insertToolResult({ id: "tr2", toolName: "b", keyTerms: "x", filePaths: [], timestamp: 2000 });
-      await insertToolResult({ id: "tr3", toolName: "c", keyTerms: "x", filePaths: [], timestamp: 3000 });
-      await insertToolResult({ id: "tr4", toolName: "d", keyTerms: "x", filePaths: [], timestamp: 4000 });
-
-      const fwd = await getSequence("tr1", "forward", 2);
-      expect(fwd).toHaveLength(2);
-      expect(fwd.map((r) => r.id)).toEqual(["tr2", "tr3"]);
-    });
-  });
 
   describe("persistence", () => {
     it("survives close and reopen with file-backed DB", async () => {

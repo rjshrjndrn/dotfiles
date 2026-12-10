@@ -65,14 +65,6 @@ describe("getRelated", () => {
   });
 });
 
-describe("getSequence", () => {
-  it("forward returns the immediate next event in the same session chain", () => {
-    expect(store.getSequence("e1", "forward").map((e) => e.id)).toEqual(["e2"]);
-  });
-  it("backward returns the immediate previous event", () => {
-    expect(store.getSequence("e2", "backward").map((e) => e.id)).toEqual(["e1"]);
-  });
-});
 
 describe("getSessions", () => {
   it("returns sessions newest first", () => {

@@ -53,8 +53,6 @@ import {
   insertToolResult as graphInsert,
   queryByKeyword as graphQueryByKeyword,
   queryByFile as graphQueryByFile,
-  getRelated as graphGetRelated,
-  getSequence as graphGetSequence,
   isGraphReady,
   getGraphStats,
   getGraphSummary,
