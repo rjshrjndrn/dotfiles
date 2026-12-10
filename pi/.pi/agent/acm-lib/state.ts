@@ -75,6 +75,7 @@ export function _resetState() {
   cachedToFile.clear();
   pinnedContentStore.clear();
   graphSyncedIds.clear();
+  _activeSlide = null;
 }
 
 // ── Persistence ──────────────────────────────────────────────────────
