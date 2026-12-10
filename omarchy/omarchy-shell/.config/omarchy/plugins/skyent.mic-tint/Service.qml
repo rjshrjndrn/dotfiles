@@ -1,12 +1,13 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Commons as Commons
 import "Model.js" as Model
 
-// Tints the bar background red while any app records from the microphone or
-// shares the screen. The bar already animates background changes, so this
+// Tints the bar background red while any app records from the microphone,
+// holds a camera, or shares the screen. The bar already animates background changes, so this
 // only overrides the color; the Binding restores the theme value when idle.
 Item {
   id: root
@@ -27,6 +28,17 @@ Item {
   })
   readonly property bool sharing: Model.shareActive(nodes)
 
+  // Camera watcher lives in skyent.privacy (sibling plugin dir).
+  property bool camera: false
+  Process {
+    command: ["sh", String(Qt.resolvedUrl("../skyent.privacy/camera-watch.sh")).replace(/^file:\/\//, "")]
+    running: true
+    stdout: SplitParser {
+      splitMarker: "\u001e\n"
+      onRead: function(block) { root.camera = Model.cameraActive(block) }
+    }
+  }
+
   // Theme bar color computed the same way Color.qml does, so it never reads
   // the property this Binding overrides (no loop).
   readonly property color themeBar: Commons.Color.composed("bar.background", "bar.background-alpha", Commons.Color.background, 1.0)
@@ -37,7 +49,7 @@ Item {
   Binding {
     target: Commons.Color.bar
     property: "background"
-    when: root.inUse || root.sharing
+    when: root.inUse || root.sharing || root.camera
     value: Qt.rgba(root.tinted.r, root.tinted.g, root.tinted.b, root.tinted.a)
     restoreMode: Binding.RestoreBindingOrValue
   }
