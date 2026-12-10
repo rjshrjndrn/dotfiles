@@ -45,6 +45,7 @@ import {
   writeCacheFile,
   buildCachedStub,
   getCacheStats,
+  removeEphemeralCache,
 } from "../acm-lib/cache.ts";
 import {
   initGraph,
@@ -371,6 +372,7 @@ export default function (pi: ExtensionAPI) {
     } catch (err: any) {
       acmLog(`projectBridge shutdown error: ${err.message}`);
     }
+    if (!_sessionDir) removeEphemeralCache();
   });
 
   // ── Tool result intercept: cache external tool outputs to disk ─────

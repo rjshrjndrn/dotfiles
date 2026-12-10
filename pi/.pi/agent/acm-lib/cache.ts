@@ -1,12 +1,25 @@
 /** Disk cache operations for external tool results. */
 
-import { writeFileSync, mkdirSync, readdirSync, statSync, existsSync } from "node:fs";
+import { writeFileSync, mkdirSync, readdirSync, statSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { extractKeywords } from "./helpers.ts";
 
-/** Get the cache directory for a session. */
+/** Temp root used when pi runs without a session dir (pi -p, --no-session). */
+const ephemeralRoot = () => join(tmpdir(), `pi-acm-${process.pid}`);
+
+/**
+ * Get the cache directory for a session. With no session dir the old
+ * relative ".acm/cache" landed in the cwd, so use a per-process temp root.
+ * The path keeps ".acm/cache/" so the read-recursion guard still matches.
+ */
 export function getCacheDir(sessionDir: string): string {
-  return join(sessionDir, ".acm", "cache");
+  return join(sessionDir || ephemeralRoot(), ".acm", "cache");
+}
+
+/** Remove the per-process temp cache root. Real session dirs are untouched. */
+export function removeEphemeralCache(): void {
+  try { rmSync(ephemeralRoot(), { recursive: true, force: true }); } catch {}
 }
 
 /** Write tool output to cache file. Returns the cache file path. */
