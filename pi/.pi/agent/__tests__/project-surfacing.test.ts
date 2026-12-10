@@ -146,6 +146,26 @@ describe("Project memory surfacing", () => {
       expect(text).toBe("");
     });
 
+    it("ignores edits made in the current session", async () => {
+      // The live edit is recorded before the next precheck, so without this
+      // every edit warned about itself and the warning grew each time.
+      await bridge.onTurnEnd({
+        turnIndex: 0, message: "edit new file",
+        toolResults: [{ toolName: "edit", toolCallId: "cur-1", input: { path: `${gitRoot}/src/fresh.ts` }, isError: false }],
+      });
+      expect(await bridge.formatFilePrecheck(`${gitRoot}/src/fresh.ts`)).toBe("");
+    });
+
+    it("leaves the current session out of the count and the history", async () => {
+      await bridge.onTurnEnd({
+        turnIndex: 1, message: "edit auth again",
+        toolResults: [{ toolName: "edit", toolCallId: "cur-2", input: { path: "src/auth.ts" }, isError: false }],
+      });
+      const text = await bridge.formatFilePrecheck("src/auth.ts");
+      expect(text).toContain("old-sess-1");
+      expect(text).not.toContain("current-sess");
+    });
+
     it("returns empty when no project graph", async () => {
       const empty = new ProjectMemoryBridge({ dbDir: tmpDir });
       await empty.onSessionStart({ sessionId: "no-git-2", cwd: "/tmp", gitRoot: null });

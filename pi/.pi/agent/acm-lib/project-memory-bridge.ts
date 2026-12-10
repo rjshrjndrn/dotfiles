@@ -353,23 +353,30 @@ export class ProjectMemoryBridge {
   async formatFilePrecheck(filePath: string): Promise<string> {
     if (!this.graph) return "";
 
-    const precheck = await this.precheckFile(filePath);
-    if (precheck.eventCount === 0) return "";
+    // Only other sessions count as history. This session's own edits are
+    // recorded before the next precheck, so each edit warned about itself.
+    const events = (await this.queryByFile(filePath)).filter((e) => e.sessionId !== this.sessionId);
+    if (events.length === 0) return "";
 
-    const events = await this.queryByFile(filePath);
+    const sessions = [...new Set(events.map((e) => e.sessionId))];
+    const keyTerms = events
+      .slice(0, 5)
+      .flatMap((e) => e.keyTerms.split(/\s+/))
+      .filter((w, i, arr) => w.length > 0 && arr.indexOf(w) === i)
+      .slice(0, 10);
     const lines: string[] = [
-      `⚠ ${filePath}: ${precheck.eventCount} prior edit(s) across session(s): ${precheck.sessions.join(", ")}`,
+      `⚠ ${filePath}: ${events.length} prior edit(s) across session(s): ${sessions.join(", ")}`,
     ];
 
-    if (precheck.recentKeyTerms.length > 0) {
-      lines.push(`  Key terms: ${precheck.recentKeyTerms.join(", ")}`);
+    if (keyTerms.length > 0) {
+      lines.push(`  Key terms: ${keyTerms.join(", ")}`);
     }
 
-    // Show errors related to this file
+    // Show errors related to this file (latest 3)
     const errors = events.filter((e) => e.eventType === "error");
     if (errors.length > 0) {
       lines.push("  Errors:");
-      for (const e of errors) {
+      for (const e of errors.slice(-3)) {
         lines.push(`    ${e.summary}`);
       }
     }
