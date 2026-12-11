@@ -2,6 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",
   "mcpServers": {
     "wanderlog": {
+      "instructions": false,
       "enabled": false,
       "type": "stdio",
       "command": "npx",
@@ -11,6 +12,7 @@
       }
     },
     "clockify-mcp": {
+      "instructions": false,
       "type": "http",
       "url": "https://api.clockify.me/mcp-server/mcp",
       "headers": {
@@ -18,6 +20,7 @@
       }
     },
     "exa": {
+      "instructions": false,
       "type": "http",
       "url": "https://mcp.exa.ai/mcp",
       "headers": {
@@ -25,11 +28,13 @@
       }
     },
     "yahoo": {
+      "instructions": false,
       "type": "stdio",
       "command": "uvx",
       "args": ["--from", "git+https://github.com/Alex2Yang97/yahoo-finance-mcp", "yahoo-finance-mcp"]
     },
     "alpaca": {
+      "instructions": false,
       "type": "stdio",
       "command": "uvx",
       "args": ["alpaca-mcp-server"],
@@ -39,22 +44,27 @@
       }
     },
     "notion": {
+      "instructions": false,
       "type": "http",
       "url": "https://mcp.notion.com/mcp"
     },
     "notion-openreplay": {
+      "instructions": false,
       "type": "http",
       "url": "https://mcp.notion.com/mcp?account=2"
     },
     "cc": {
+      "instructions": false,
       "type": "http",
       "url": "https://mcp.context7.com/mcp"
     },
     "linear": {
+      "instructions": false,
       "type": "http",
       "url": "https://mcp.linear.app/mcp"
     },
     "tinyfish": {
+      "instructions": false,
       "type": "http",
       "url": "https://agent.tinyfish.ai/mcp",
       "headers": {
@@ -62,15 +72,19 @@
       }
     },
     "tinyfish-docs": {
+      "instructions": false,
       "type": "http",
       "url": "https://docs.tinyfish.ai/mcp"
     },
     "dolly": {
+      "enabled": false,
+      "instructions": false,
       "type": "stdio",
       "command": "dolly",
       "args": ["mcp"]
     },
     "slack": {
+      "instructions": false,
       "enabled": false,
       "type": "stdio",
       "command": "npx",
@@ -80,6 +94,7 @@
       }
     },
     "excalidraw": {
+      "instructions": false,
       "type": "stdio",
       "command": "npx",
       "args": ["-y", "github:rjshrjndrn/mcp_excalidraw"],
@@ -89,6 +104,7 @@
       }
     },
     "atas": {
+      "instructions": false,
       "type": "http",
       "url": "http://127.0.0.1:4823/mcp",
       "headers": {

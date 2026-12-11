@@ -30,8 +30,10 @@ export default function mcpFocus(pi: ExtensionAPI) {
 		if (configError) ctx.ui.notify(configError, "warning");
 		await apply();
 	});
-	// Reloads and late server connections enable all MCP tools again.
+	// Reloads and late server connections enable all MCP tools again. omp builds the system
+	// prompt in before_agent_start; turn_start also covers servers that connect between steps.
 	pi.on("before_agent_start", apply);
+	pi.on("turn_start", apply);
 
 	pi.registerTool({
 		name: SEARCH_TOOL,
