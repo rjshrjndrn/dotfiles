@@ -1,54 +1,149 @@
-<!doctype html>
-<html>
+<!DOCTYPE html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<style>
-  /* Sizing contract: the viewer screenshots a fixed window (about 1261x741) and ignores the iframe height.
-     The page fills the window, centers the content, and every size is in em of a viewport-based font size.
-     Tune the two factors in font-size so the widest row fills about 90% of the width
-     and the content does not pass about 90% of the height. */
-  :root {
-    --bg: #1e1e2e; --surface: #313244; --fg: #cdd6f4; --muted: #a6adc8;
-    --service: #89b4fa; --store: #a6e3a1; --edge: #f9e2af; --warn: #fab387; --error: #f38ba8;
-  }
-  html, body { height: 100%; margin: 0; }
-  body {
-    font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg);
-    font-size: min(2.2vw, 3.8vh);
-    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2em;
-  }
-  h3 { margin: 0; font-weight: 600; font-size: 1.4em; }
-  .flow { display: flex; align-items: center; }
-  .node {
-    border: 0.12em solid var(--service); border-radius: 0.5em; padding: 0.8em 1.2em;
-    min-width: 4.5em; text-align: center; background: var(--surface);
-  }
-  .node small { display: block; color: var(--muted); font-size: 0.6em; margin-top: 0.3em; }
-  .store { border-color: var(--store); border-radius: 50% / 22%; }
-  .edge { display: flex; flex-direction: column; align-items: center; width: 5em; }
-  .edge span { font-size: 0.7em; color: var(--edge); margin-bottom: 0.3em; }
-  .edge .line { width: 100%; height: 0.1em; background: var(--edge); position: relative; }
-  .edge .line::after {
-    content: ""; position: absolute; right: -0.1em; top: -0.3em;
-    border-left: 0.6em solid var(--edge); border-top: 0.35em solid transparent; border-bottom: 0.35em solid transparent;
-  }
-  .legend { display: flex; gap: 2em; font-size: 0.65em; color: var(--muted); }
-  .legend i { display: inline-block; width: 0.9em; height: 0.9em; border-radius: 0.2em; margin-right: 0.4em; vertical-align: -0.1em; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diagram</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+  <style>
+    /* Skin: diagram-design light, JetBrains Mono only. Specs: ~/.omp/agent/rules/html-diagrams.md.
+       Sizing contract: the viewer screenshots a fixed window (about 1261x741) and ignores the iframe height.
+       ASPECT in .frame = viewBox width / viewBox height (here 1000 / 292 = 3.42). */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      font-family: 'JetBrains Mono', 'JetBrainsMono Nerd Font', ui-monospace, monospace;
+      background: #f5f5f5; color: #2d3142;
+      font-size: min(1.4vw, 2.4vh);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .frame { width: min(90vw, calc((90vh - 6em) * 3.42)); }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-size: 0.66em; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: #4f5d75; margin-bottom: 0.5em; }
+    h1 { font-size: 1.5em; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; margin-bottom: 1em; }
+    svg { width: 100%; min-width: 1000px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
 </head>
 <body>
-  <h3>Title</h3>
-  <div class="flow">
-    <div class="node">Client<small>browser / app</small></div>
-    <div class="edge"><span>REST</span><div class="line"></div></div>
-    <div class="node">API<small>gateway</small></div>
-    <div class="edge"><span>SQL</span><div class="line"></div></div>
-    <div class="node store">DB<small>storage</small></div>
-  </div>
-  <div class="legend">
-    <span><i style="border: 0.12em solid var(--service)"></i>service</span>
-    <span><i style="border: 0.12em solid var(--store)"></i>data store</span>
-    <span><i style="background: var(--edge)"></i>protocol</span>
+  <div class="frame">
+    <p class="eyebrow">Architecture · request path</p>
+    <h1>The gateway is the only path to the database</h1>
+
+    <div class="diagram-container">
+      <!-- Replace every "tpl" slug with the slug of the diagram. -->
+      <svg viewBox="0 56 1000 292" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="tpl-title tpl-desc">
+        <title id="tpl-title">Request path</title>
+        <desc id="tpl-desc">Clients call the gateway over HTTPS; the gateway calls the orders service, which reads Postgres and may use a Redis cache.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <!-- Background: same box as the viewBox. -->
+        <rect x="0" y="56" width="1000" height="292" fill="#f5f5f5"/>
+
+        <!-- 1. Zones -->
+        <rect x="248" y="72" width="672" height="208" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="264" y="76" width="88" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="308" y="85" fill="#5a6580" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.14em">PRIVATE NETWORK</text>
+
+        <!-- 2. Arrows: link = external call, accent = primary flow, muted = normal, dashed = optional or async -->
+        <line x1="184" y1="136" x2="264" y2="136" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="424" y1="136" x2="504" y2="136" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <line x1="664" y1="136" x2="744" y2="136" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="584" y1="168" x2="584" y2="200" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <line x1="344" y1="200" x2="344" y2="168" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 3. Arrow labels: paper mask, then text in the arrow color -->
+        <rect x="206" y="116" width="36" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="224" y="125" fill="#2e5aa8" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS</text>
+        <rect x="450" y="116" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="464" y="125" fill="#bf4520" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RPC</text>
+        <rect x="690" y="116" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="704" y="125" fill="#4f5d75" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SQL</text>
+        <rect x="592" y="178" width="48" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="616" y="187" fill="#4f5d75" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">GET/SET</text>
+        <rect x="352" y="178" width="36" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="370" y="187" fill="#4f5d75" font-size="8" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READS</text>
+
+        <!-- 4. Nodes: paper mask rect, typed rect, tag, name (y+36), sublabel (y+52) -->
+        <!-- external -->
+        <rect x="40" y="104" width="144" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="40" y="104" width="144" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="48" y="112" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="62" y="121" fill="#5a6580" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="112" y="140" fill="#2d3142" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Client</text>
+        <text x="112" y="156" fill="#4f5d75" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">browser / app</text>
+
+        <!-- focal (1-2 per diagram) -->
+        <rect x="264" y="104" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="264" y="104" width="160" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="272" y="112" width="28" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="286" y="121" fill="#bf4520" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="344" y="140" fill="#2d3142" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Gateway</text>
+        <text x="344" y="156" fill="#4f5d75" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">:8080</text>
+
+        <!-- backend / service -->
+        <rect x="504" y="104" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="504" y="104" width="160" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="512" y="112" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="526" y="121" fill="#2d3142" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <text x="584" y="140" fill="#2d3142" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Orders</text>
+        <text x="584" y="156" fill="#4f5d75" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">gRPC :9000</text>
+
+        <!-- store -->
+        <rect x="744" y="104" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="744" y="104" width="160" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="752" y="112" width="24" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="764" y="121" fill="#4f5d75" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <text x="824" y="140" fill="#2d3142" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Postgres</text>
+        <text x="824" y="156" fill="#4f5d75" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">:5432</text>
+
+        <!-- input / config -->
+        <rect x="264" y="200" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="264" y="200" width="160" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="272" y="208" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="286" y="217" fill="#5a6580" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CFG</text>
+        <text x="344" y="236" fill="#2d3142" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">config.yml</text>
+        <text x="344" y="252" fill="#4f5d75" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">env · flags</text>
+
+        <!-- optional (dashed, muted name) -->
+        <rect x="504" y="200" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="504" y="200" width="160" height="64" rx="6" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="512" y="208" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.20)" stroke-width="0.8"/>
+        <text x="526" y="217" fill="#5a6580" font-size="7" font-family="'JetBrains Mono', monospace" text-anchor="middle" letter-spacing="0.08em">OPT</text>
+        <text x="584" y="236" fill="#4f5d75" font-size="12" font-weight="600" font-family="'JetBrains Mono', monospace" text-anchor="middle">Redis</text>
+        <text x="584" y="252" fill="#5a6580" font-size="9" font-family="'JetBrains Mono', monospace" text-anchor="middle">cache · planned</text>
+
+        <!-- 5. Callout (max 2): italic, 11px, outside the nodes -->
+        <text x="40" y="216" fill="#4f5d75" font-size="11" font-style="italic" font-family="'JetBrains Mono', monospace">Clients reach</text>
+        <text x="40" y="232" fill="#4f5d75" font-size="11" font-style="italic" font-family="'JetBrains Mono', monospace">only the gateway.</text>
+
+        <!-- 6. Legend strip: only the types that the diagram uses -->
+        <line x1="40" y1="304" x2="960" y2="304" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="322" fill="#4f5d75" font-size="8" font-family="'JetBrains Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+        <rect x="40" y="330" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="60" y="338" fill="#4f5d75" font-size="8.5" font-family="'JetBrains Mono', monospace">Focal</text>
+        <rect x="112" y="330" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="132" y="338" fill="#4f5d75" font-size="8.5" font-family="'JetBrains Mono', monospace">Service</text>
+        <rect x="192" y="330" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="212" y="338" fill="#4f5d75" font-size="8.5" font-family="'JetBrains Mono', monospace">Store</text>
+        <rect x="264" y="330" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="284" y="338" fill="#4f5d75" font-size="8.5" font-family="'JetBrains Mono', monospace">External</text>
+        <rect x="352" y="330" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="372" y="338" fill="#4f5d75" font-size="8.5" font-family="'JetBrains Mono', monospace">Input</text>
+        <rect x="424" y="330" width="14" height="10" rx="2" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="444" y="338" fill="#4f5d75" font-size="8.5" font-family="'JetBrains Mono', monospace">Optional</text>
+        <line x1="512" y1="335" x2="540" y2="335" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="548" y="338" fill="#4f5d75" font-size="8.5" font-family="'JetBrains Mono', monospace">External call</text>
+        <line x1="640" y1="335" x2="668" y2="335" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="676" y="338" fill="#4f5d75" font-size="8.5" font-family="'JetBrains Mono', monospace">Primary flow</text>
+        <line x1="760" y1="335" x2="788" y2="335" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="796" y="338" fill="#4f5d75" font-size="8.5" font-family="'JetBrains Mono', monospace">Async</text>
+      </svg>
+    </div>
   </div>
 </body>
 </html>
