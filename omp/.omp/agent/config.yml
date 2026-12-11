@@ -1,0 +1,10 @@
+update:
+  auto: false
+setupVersion: 3
+claudeResets:
+  autoRedeemWeekly: yes
+tui:
+  textSizing: true
+compaction:
+  thresholdTokens: 160000
+hideThinkingBlock: true
