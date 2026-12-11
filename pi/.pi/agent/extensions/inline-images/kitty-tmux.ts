@@ -131,27 +131,3 @@ export function stripKittyApc(text: string): string {
 export function isPlaceholderTerminal(tmuxClient: string): boolean {
 	return /kitty|ghostty/i.test(tmuxClient);
 }
-
-const IMAGE_TYPES: Record<string, string> = {
-	png: "image/png",
-	jpg: "image/jpeg",
-	jpeg: "image/jpeg",
-	gif: "image/gif",
-	webp: "image/webp",
-};
-
-export interface ImagePath {
-	path: string;
-	mimeType: string;
-}
-
-/** Absolute or ~ image paths in user text, as Ctrl+V pastes them; no duplicates. */
-export function findImagePaths(text: string, home: string): ImagePath[] {
-	const found = new Map<string, ImagePath>();
-	for (const match of text.matchAll(/(?<=^|[\s"'`(])([~/][^\s"'`()]*\.(png|jpe?g|gif|webp))(?=$|[\s"'`),.:;!?])/gi)) {
-		const path = match[1].startsWith("~/") ? home + match[1].slice(1) : match[1];
-		if (!path.startsWith("/")) continue;
-		found.set(path, { path, mimeType: IMAGE_TYPES[match[2].toLowerCase()] });
-	}
-	return [...found.values()];
-}

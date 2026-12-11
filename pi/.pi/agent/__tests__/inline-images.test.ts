@@ -6,6 +6,13 @@
 import { describe, expect, it } from "vitest";
 import {
 	findImagePaths,
+	imageTokenIds,
+	isOnlyImagePaths,
+	layoutBlocks,
+	replaceImagePaths,
+	replaceImageTokens,
+} from "../extensions/inline-images/attachments.ts";
+import {
 	isPlaceholderTerminal,
 	MAX_PLACEHOLDER_CELLS,
 	parseKittyImage,
@@ -111,5 +118,51 @@ describe("findImagePaths", () => {
 			{ path: "/tmp/pi-clipboard-1.png", mimeType: "image/png" },
 			{ path: "/home/u/x.webp", mimeType: "image/webp" },
 		]);
+	});
+});
+
+describe("pasted image tokens", () => {
+	it("tokenizes only a paste that is image paths, and keeps refused paths", () => {
+		expect(isOnlyImagePaths("/tmp/pi-clipboard-1.png")).toBe(true);
+		expect(isOnlyImagePaths(` '/home/u/a.png' /home/u/b.jpg `)).toBe(true);
+		expect(isOnlyImagePaths("see /tmp/a.png")).toBe(false);
+		expect(isOnlyImagePaths("  ")).toBe(false);
+
+		let next = 4;
+		const attach = ({ path }: { path: string }) => (path.includes("gone") ? undefined : next++);
+		expect(replaceImagePaths(`'/tmp/a.png' /tmp/gone.png ~/b.PNG`, "/home/u", attach)).toBe(
+			`'[image #4]' /tmp/gone.png [image #5]`,
+		);
+	});
+
+	it("resolves tokens in order, once each, and keeps unknown ones", () => {
+		const text = "[image #2] vs [image #1] and [image #2] [image #9]";
+		expect(imageTokenIds(text)).toEqual([2, 1, 9]);
+		expect(replaceImageTokens(text, (id) => (id === 9 ? undefined : `/p/${id}.png`))).toBe(
+			"/p/2.png vs /p/1.png and /p/2.png [image #9]",
+		);
+	});
+});
+
+describe("layoutBlocks", () => {
+	const measure = (line: string) => line.replace(/\x1b_G[^\x1b]*\x1b\\/g, "").length;
+	const kittyRow = `${ESC}_Ga=T;AAAA${ESC}\\`;
+
+	it("pads zero-width image rows to the block width, so the next block lines up", () => {
+		const lines = layoutBlocks(
+			[
+				{ lines: [kittyRow, "", "#1"], width: 4 },
+				{ lines: ["xx", "#2"], width: 2 },
+			],
+			80,
+			2,
+			measure,
+		);
+		expect(lines).toEqual([`${kittyRow}      xx`, "      #2", "#1    "]);
+	});
+
+	it("starts a new row of blocks when the next block does not fit", () => {
+		const block = { lines: ["aaaa"], width: 4 };
+		expect(layoutBlocks([block, block, block], 10, 2, measure)).toEqual(["aaaa  aaaa", "aaaa"]);
 	});
 });
