@@ -11,6 +11,17 @@ compaction:
 hideThinkingBlock: true
 startup:
   quiet: true
+skills:
+  manualSkills:
+    - "omarchy*"
+    - diagram-design
+    - last30days
+    - baoyu-youtube-transcript
+    - find-skills
+completion:
+  notify: off
+pty:
+  notify: off
 ask:
   enabled: false
 disassembler:
