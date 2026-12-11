@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* Sizing contract: the viewer screenshots a fixed window (about 1261x741) and ignores the iframe height.
+     The page fills the window, centers the content, and every size is in em of a viewport-based font size.
+     Tune the two factors in font-size so the widest row fills about 90% of the width
+     and the content does not pass about 90% of the height. */
+  :root {
+    --bg: #1e1e2e; --surface: #313244; --fg: #cdd6f4; --muted: #a6adc8;
+    --service: #89b4fa; --store: #a6e3a1; --edge: #f9e2af; --warn: #fab387; --error: #f38ba8;
+  }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg);
+    font-size: min(2.2vw, 3.8vh);
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2em;
+  }
+  h3 { margin: 0; font-weight: 600; font-size: 1.4em; }
+  .flow { display: flex; align-items: center; }
+  .node {
+    border: 0.12em solid var(--service); border-radius: 0.5em; padding: 0.8em 1.2em;
+    min-width: 4.5em; text-align: center; background: var(--surface);
+  }
+  .node small { display: block; color: var(--muted); font-size: 0.6em; margin-top: 0.3em; }
+  .store { border-color: var(--store); border-radius: 50% / 22%; }
+  .edge { display: flex; flex-direction: column; align-items: center; width: 5em; }
+  .edge span { font-size: 0.7em; color: var(--edge); margin-bottom: 0.3em; }
+  .edge .line { width: 100%; height: 0.1em; background: var(--edge); position: relative; }
+  .edge .line::after {
+    content: ""; position: absolute; right: -0.1em; top: -0.3em;
+    border-left: 0.6em solid var(--edge); border-top: 0.35em solid transparent; border-bottom: 0.35em solid transparent;
+  }
+  .legend { display: flex; gap: 2em; font-size: 0.65em; color: var(--muted); }
+  .legend i { display: inline-block; width: 0.9em; height: 0.9em; border-radius: 0.2em; margin-right: 0.4em; vertical-align: -0.1em; }
+</style>
+</head>
+<body>
+  <h3>Title</h3>
+  <div class="flow">
+    <div class="node">Client<small>browser / app</small></div>
+    <div class="edge"><span>REST</span><div class="line"></div></div>
+    <div class="node">API<small>gateway</small></div>
+    <div class="edge"><span>SQL</span><div class="line"></div></div>
+    <div class="node store">DB<small>storage</small></div>
+  </div>
+  <div class="legend">
+    <span><i style="border: 0.12em solid var(--service)"></i>service</span>
+    <span><i style="border: 0.12em solid var(--store)"></i>data store</span>
+    <span><i style="background: var(--edge)"></i>protocol</span>
+  </div>
+</body>
+</html>
