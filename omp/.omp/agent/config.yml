@@ -28,3 +28,9 @@ disassembler:
   backend: none
 display:
   toolActivity: concise
+memory:
+  backend: mnemopi
+mnemopi:
+  scoping: per-project-tagged
+  llmMode: none
+  noEmbeddings: true
