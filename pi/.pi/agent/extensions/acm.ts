@@ -475,7 +475,9 @@ export default function (pi: ExtensionAPI) {
 
   // ── Context event: apply clearing/compaction ───────────────────────
 
-  pi.on("context", (event, ctx) => {
+  // Runs on the conversation only (no system messages), as the old
+  // `context` handler did. Returns the list to send.
+  const transformConversation = (event: { messages: any[] }, ctx: any): any[] => {
     // ── Slide filter: trim messages before cutoff ──
     // Runs first — reduces the message set before any other processing.
     const slide = getActiveSlide();
@@ -730,9 +732,46 @@ export default function (pi: ExtensionAPI) {
         }
       }
       acmLog(`ALIGN-CHECK slide=${slide ? "active" : "none"} msgs=${messages.length} toolRes ok=${ok} bad=${bad}`);
+    }
 
-      // Prefix diff: where this request first differs from the previous one.
-      // A change at idx re-writes the prompt cache from idx onward.
+    return messages;
+  };
+
+  // ── context_with_system: run ACM, keep system messages in place ──
+  // On `context`, a changed list made pi fold every system message into a
+  // new head. A mid-session section change then re-wrote the whole prompt
+  // cache. Here the system messages pass through byte-identical: each one
+  // goes back in front of the message it preceded. Those before a slide
+  // cut or before the first message go to the front, ahead of pinned items.
+  pi.on("context_with_system", (event, ctx) => {
+    const all = event.messages as any[];
+    const conv: any[] = [];
+    const before = new Map<any, any[]>(); // conversation message -> system messages just before it
+    let pending: any[] = [];
+    for (const m of all) {
+      if (m.role === "system") { pending.push(m); continue; }
+      if (pending.length) { before.set(m, pending); pending = []; }
+      conv.push(m);
+    }
+    if (conv.length === 0) return;
+
+    const out = transformConversation({ messages: [...conv] }, ctx);
+
+    const kept = new Set(out);
+    const front: any[] = [];
+    for (const m of conv) {
+      if (m === conv[0] || !kept.has(m)) front.push(...(before.get(m) ?? []));
+    }
+    const messages: any[] = [...front];
+    for (const m of out) {
+      if (m !== conv[0]) messages.push(...(before.get(m) ?? []));
+      messages.push(m);
+    }
+    messages.push(...pending);
+
+    if (ACM_DEBUG) {
+      // Prefix diff over the request as sent: where it first differs from
+      // the previous one. A change at idx re-writes the prompt cache from idx.
       const hashes = hashMessages(messages);
       const idx = firstChangedIndex(lastPrefixHashes, hashes);
       if (idx >= 0) {

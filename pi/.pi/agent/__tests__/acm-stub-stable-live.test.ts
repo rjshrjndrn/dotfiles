@@ -61,7 +61,7 @@ const ctxOf = (branch: any[]) => ({
 
 /** One request: pi hands the hook a fresh clone of the session messages. */
 const request = (msgs: any[], branch: any[]) =>
-  handlers["context"]({ messages: structuredClone(msgs) }, ctxOf(branch)).messages;
+  handlers["context_with_system"]({ messages: structuredClone(msgs) }, ctxOf(branch)).messages;
 
 const stubOf = (out: any[]) => out.find((m: any) => m.toolCallId === "tc1").content[0].text;
 

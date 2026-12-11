@@ -44,7 +44,7 @@ describe("project briefing in a session", () => {
     _resetState(); discoverLocalTools([], {});
     handlers["session_start"]({}, ctx([]));
     appendEntry.mockClear();
-    handlers["context"]({ messages: [{ role: "user", content: "hi" }] }, ctx([]));
+    handlers["context_with_system"]({ messages: [{ role: "user", content: "hi" }] }, ctx([]));
     expect(appendEntry.mock.calls.some(([t]) => t === "acm-briefing")).toBe(true);
   });
 
@@ -52,7 +52,7 @@ describe("project briefing in a session", () => {
     _resetState(); discoverLocalTools([], {});
     const entries = [{ type: "custom", customType: "acm-briefing", data: { text: "BRIEF-SAVED" } }];
     handlers["session_start"]({}, ctx(entries));
-    const out = handlers["context"]({ messages: [{ role: "user", content: "hi" }] }, ctx(entries)).messages;
+    const out = handlers["context_with_system"]({ messages: [{ role: "user", content: "hi" }] }, ctx(entries)).messages;
     expect(firstUser(out)).toContain("BRIEF-SAVED");
   });
 });

@@ -53,7 +53,7 @@ describe("auto-clear eviction", () => {
       messages.push({ role: "assistant", content: [{ type: "text", text: "ok" }] });
     }
     const branch = messages.map((m, i) => ({ type: "message", id: `e${i}`, message: m }));
-    handlers["context"]({ messages }, {
+    handlers["context_with_system"]({ messages }, {
       sessionManager: { getBranch: () => branch, getEntries: () => [], getSessionDir: () => sessionDir },
       ui: { notify: vi.fn(), setStatus: vi.fn() },
       getContextUsage: () => ({ percent: 10 }),

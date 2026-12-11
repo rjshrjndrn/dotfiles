@@ -40,7 +40,7 @@ function session(results: Array<[string, string]>) {
   return { msgs, branch };
 }
 
-const request = (msgs: any[], branch: any[]) => handlers["context"]({ messages: structuredClone(msgs) }, {
+const request = (msgs: any[], branch: any[]) => handlers["context_with_system"]({ messages: structuredClone(msgs) }, {
   sessionManager: { getBranch: () => branch, getEntries: () => branch, getSessionDir: () => join(tmpdir(), `acm-small-${process.pid}`) },
   ui: { notify: vi.fn(), setStatus: vi.fn() },
   getContextUsage: () => ({ percent: 10 }),

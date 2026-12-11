@@ -44,7 +44,7 @@ const ctx = () => ({
   ui: { notify: vi.fn(), setStatus: vi.fn() },
   getContextUsage: () => ({ percent: 10 }),
 });
-const request = () => handlers["context"]({ messages: structuredClone(msgs) }, ctx()).messages;
+const request = () => handlers["context_with_system"]({ messages: structuredClone(msgs) }, ctx()).messages;
 
 describe("one turn after old results were cleared", () => {
   it("only appends from request to request", async () => {

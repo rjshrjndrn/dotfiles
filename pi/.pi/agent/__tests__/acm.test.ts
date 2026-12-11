@@ -637,7 +637,7 @@ describe("context handler — eviction strategy", () => {
     ];
     const branch = buildBranch(messages);
 
-    const result = handlers["context"]({ messages }, createCtx(branch));
+    const result = handlers["context_with_system"]({ messages }, createCtx(branch));
 
     // tc1 should be auto-cleared (beyond recentThreshold)
     expect(notifications.some(n => n.includes("Auto-cleared"))).toBe(true);
@@ -661,7 +661,7 @@ describe("context handler — eviction strategy", () => {
     const ctx = createCtx(branch);
 
     // First call: turn boundary fires (0 → 5 user messages)
-    handlers["context"]({ messages }, ctx);
+    handlers["context_with_system"]({ messages }, ctx);
     expect(notifications.some(n => n.includes("Auto-cleared"))).toBe(true);
 
     // LLM continues working (adds tool calls, no new user message)
@@ -676,7 +676,7 @@ describe("context handler — eviction strategy", () => {
     const midBranch = buildBranch(midTurnMessages);
 
     notifications = [];
-    handlers["context"]({ messages: midTurnMessages }, createCtx(midBranch));
+    handlers["context_with_system"]({ messages: midTurnMessages }, createCtx(midBranch));
 
     // No auto-clear: user count unchanged
     expect(notifications.filter(n => n.includes("Auto-cleared"))).toHaveLength(0);
@@ -697,7 +697,7 @@ describe("context handler — eviction strategy", () => {
     const branch = buildBranch(messages);
 
     // Evict tc1
-    handlers["context"]({ messages }, createCtx(branch));
+    handlers["context_with_system"]({ messages }, createCtx(branch));
     expect(notifications.some(n => n.includes("Auto-cleared"))).toBe(true);
 
     // Turn 6: re-read /src/a.ts with new toolCallId
@@ -713,7 +713,7 @@ describe("context handler — eviction strategy", () => {
     const branch2 = buildBranch(messages2);
 
     notifications = [];
-    handlers["context"]({ messages: messages2 }, createCtx(branch2));
+    handlers["context_with_system"]({ messages: messages2 }, createCtx(branch2));
 
     // Fault-pin should fire for /src/a.ts
     expect(notifications.some(n =>
@@ -734,7 +734,7 @@ describe("context handler — eviction strategy", () => {
     ];
 
     // Call 1: evict tc1
-    handlers["context"]({ messages: baseMessages }, createCtx(buildBranch(baseMessages)));
+    handlers["context_with_system"]({ messages: baseMessages }, createCtx(buildBranch(baseMessages)));
 
     // Call 2: re-read → fault-pin
     const rereadMessages = [
@@ -746,7 +746,7 @@ describe("context handler — eviction strategy", () => {
       { role: "toolResult", toolCallId: "tc-reread", toolName: "Read",
         content: [{ type: "text", text: "file A content again" }] },
     ];
-    handlers["context"]({ messages: rereadMessages }, createCtx(buildBranch(rereadMessages)));
+    handlers["context_with_system"]({ messages: rereadMessages }, createCtx(buildBranch(rereadMessages)));
     expect(notifications.some(n => n.includes("Fault-pin") && n.includes("/src/a.ts"))).toBe(true);
 
     // Now advance FAULT_PIN_TTL more user turns
@@ -760,7 +760,7 @@ describe("context handler — eviction strategy", () => {
     }
 
     notifications = [];
-    handlers["context"]({ messages: currentMessages }, createCtx(buildBranch(currentMessages)));
+    handlers["context_with_system"]({ messages: currentMessages }, createCtx(buildBranch(currentMessages)));
 
     // Fault-pin should have expired
     expect(notifications.some(n => n.includes("Fault-pin expired"))).toBe(true);
@@ -790,12 +790,12 @@ describe("context handler — eviction strategy", () => {
     ];
     const branch = buildBranch(messages);
 
-    handlers["context"]({ messages }, createCtx(branch));
+    handlers["context_with_system"]({ messages }, createCtx(branch));
 
     // e2 (tc-pinned) should NOT be cleared — it's manually pinned
     expect(notifications.some(n => n.includes("Fault-pin expired"))).toBe(false);
     // The auto-clear should have skipped it
-    const result = handlers["context"]({ messages }, createCtx(branch));
+    const result = handlers["context_with_system"]({ messages }, createCtx(branch));
     const pinnedMsg = result.messages.find((m: any) => m.toolCallId === "tc-pinned");
     // Content should NOT be a stub — pin protects it
     expect(pinnedMsg.content[0].text).not.toMatch(/\[cleared:/);
@@ -814,7 +814,7 @@ describe("context handler — eviction strategy", () => {
     ];
 
     // Evict
-    handlers["context"]({ messages }, createCtx(buildBranch(messages)));
+    handlers["context_with_system"]({ messages }, createCtx(buildBranch(messages)));
 
     // Re-read → fault-pin
     const messages2 = [
@@ -826,7 +826,7 @@ describe("context handler — eviction strategy", () => {
       { role: "toolResult", toolCallId: "tc-reread", toolName: "Read",
         content: [{ type: "text", text: "file A content again" }] },
     ];
-    handlers["context"]({ messages: messages2 }, createCtx(buildBranch(messages2)));
+    handlers["context_with_system"]({ messages: messages2 }, createCtx(buildBranch(messages2)));
 
     // Check appendEntry was called with isFault + pinnedAtTurn
     const pinCalls = mockAppendEntry.mock.calls.filter(
@@ -871,7 +871,7 @@ describe("context handler — eviction strategy", () => {
     const branch = buildBranch(messages);
 
     notifications = [];
-    handlers["context"]({ messages }, createCtx(branch));
+    handlers["context_with_system"]({ messages }, createCtx(branch));
 
     // Fault-pin from rehydration should have expired
     expect(notifications.some(n => n.includes("Fault-pin expired"))).toBe(true);
@@ -907,7 +907,7 @@ describe("context handler — eviction strategy", () => {
     const branch = buildBranch(messages);
 
     notifications = [];
-    handlers["context"]({ messages }, createCtx(branch));
+    handlers["context_with_system"]({ messages }, createCtx(branch));
 
     // Should NOT auto-clear: currentUserCount (5) === lastAutoClearUserCount (5)
     expect(notifications.filter(n => n.includes("Auto-cleared"))).toHaveLength(0);
@@ -948,7 +948,7 @@ describe("context handler — eviction strategy", () => {
     const branch = buildBranch(messages);
 
     notifications = [];
-    handlers["context"]({ messages }, createCtx(branch));
+    handlers["context_with_system"]({ messages }, createCtx(branch));
 
     // With reset to 0, currentUserCount (5) > 0 → auto-clear fires
     expect(notifications.some(n => n.includes("Auto-cleared"))).toBe(true);
@@ -967,7 +967,7 @@ describe("context handler — eviction strategy", () => {
     ];
 
     // Evict
-    handlers["context"]({ messages }, createCtx(buildBranch(messages)));
+    handlers["context_with_system"]({ messages }, createCtx(buildBranch(messages)));
 
     // Re-read via filePath
     const messages2 = [
@@ -981,7 +981,7 @@ describe("context handler — eviction strategy", () => {
     ];
 
     notifications = [];
-    handlers["context"]({ messages: messages2 }, createCtx(buildBranch(messages2)));
+    handlers["context_with_system"]({ messages: messages2 }, createCtx(buildBranch(messages2)));
 
     // Fault-pin should fire for /src/x.ts (detected via filePath param)
     expect(notifications.some(n =>
@@ -1351,7 +1351,7 @@ describe("pin + prune + slide combinations", () => {
   // Texts of the messages the LLM would receive for the current branch.
   function sentTexts(): string[] {
     const msgs = currentBranch.filter((e: any) => e.type === "message").map((e: any) => e.message);
-    const result = handlers["context"]({ messages: msgs }, createCtx());
+    const result = handlers["context_with_system"]({ messages: msgs }, createCtx());
     return result.messages.map((m: any) =>
       typeof m.content === "string" ? m.content : (m.content ?? []).map((c: any) => c.text ?? "").join("\n"));
   }
@@ -1422,7 +1422,7 @@ describe("pin + prune + slide combinations", () => {
       ];
       currentBranch = mkBranch(messages);
 
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
       // Pinned entry (e2 = toolResult) should NOT be stubbed
       const tr = result.messages.find((m: any) => m.toolCallId === "tc1");
       expect(tr.content[0].text).not.toMatch(/\[cleared:/);
@@ -1457,7 +1457,7 @@ describe("pin + prune + slide combinations", () => {
       ];
       currentBranch = mkBranch(messages);
 
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
       const tr = result.messages.find((m: any) => m.toolCallId === "tc1");
       expect(tr.content[0].text).toMatch(/\[cleared:/);
     });
@@ -1484,7 +1484,7 @@ describe("pin + prune + slide combinations", () => {
         mkMsg("user", "p4"), mkMsg("assistant", "ok"),
       ];
       currentBranch = mkBranch(messages);
-      handlers["context"]({ messages }, createCtx());
+      handlers["context_with_system"]({ messages }, createCtx());
 
       // tc-auth should be in recall index with keywords from full 2000 chars
       expect(recallIndex.has("tc-auth")).toBe(true);
@@ -1578,7 +1578,7 @@ describe("pin + prune + slide combinations", () => {
       ];
       currentBranch = mkBranch(messages);
 
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
 
       // tc-a (e2, not pinned) should be cleared
       const trA = result.messages.find((m: any) => m.toolCallId === "tc-a");
@@ -1599,7 +1599,7 @@ describe("pin + prune + slide combinations", () => {
       ];
       currentBranch = mkBranch(messages);
 
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
       const tr = result.messages.find((m: any) => m.toolCallId === "tc1");
       // Pin takes precedence over clearSet
       // (context handler checks pinnedSet before applying stub)
@@ -1697,7 +1697,7 @@ describe("pin + prune + slide combinations", () => {
       ];
       currentBranch = mkBranch(messages, 0); // recent messages
 
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
 
       // Should have extra message prepended with pinned content
       const pinnedMsg = result.messages.find((m: any) =>
@@ -1723,7 +1723,7 @@ describe("pin + prune + slide combinations", () => {
       await tools["acm_slide"]("tc-slide", { keepMessages: 5 }, { aborted: false }, vi.fn(), createCtx());
 
       // Slide never mutates the session: the branch still contains e1.
-      const result = handlers["context"]({ messages: [...messages] }, createCtx());
+      const result = handlers["context_with_system"]({ messages: [...messages] }, createCtx());
       const texts = result.messages.map((m: any) => m.content?.[0]?.text ?? m.content);
       expect(texts.some((t: any) => typeof t === "string" && t.includes("turn 0"))).toBe(false); // slid
       expect(texts.filter((t: any) => typeof t === "string" && t.includes("pinned schema"))).toHaveLength(1);
@@ -1744,7 +1744,7 @@ describe("pin + prune + slide combinations", () => {
       ];
       currentBranch = mkBranch(messages, 0);
 
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
 
       // Should NOT have duplicate — e0 is still in branch
       const pinnedMsgs = result.messages.filter((m: any) =>
@@ -1849,7 +1849,7 @@ describe("pin + prune + slide combinations", () => {
 
       // Phase 3: Auto-clear runs (context handler)
       const ctx1 = createCtx();
-      handlers["context"]({ messages }, ctx1);
+      handlers["context_with_system"]({ messages }, ctx1);
 
       // tc-pkg and tc-tsc should be cleared, tc-schema pinned
       expect(clearSet.has("tc-pkg") || clearSet.has("tc-tsc")).toBe(true);
@@ -1884,7 +1884,7 @@ describe("pin + prune + slide combinations", () => {
       // Verify: unpinned entry won't be prepended in context
       const messages = [mkMsg("user", "hello"), mkMsg("assistant", "hi")];
       currentBranch = mkBranch(messages, 0);
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
 
       const hasOld = result.messages.some((m: any) =>
         m.content?.[0]?.text?.includes("no longer needed")
@@ -2063,7 +2063,7 @@ describe("pin + prune + slide combinations", () => {
       ];
       currentBranch = mkBranch(messages, 0);
 
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
 
       // Find the acm-context block
       const userMsg = result.messages.find((m: any) => m.role === "user" && typeof m.content === "string" && m.content.includes("acm-context"));
@@ -2094,7 +2094,7 @@ describe("pin + prune + slide combinations", () => {
       // Force clearSet to have something so acm-context gets injected
       clearSet.add("tc-dummy");
 
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
 
       // Find acm-context and verify slide hint
       const allText = result.messages.map((m: any) => {
@@ -2116,7 +2116,7 @@ describe("pin + prune + slide combinations", () => {
       ];
       currentBranch = mkBranch(messages, 0);
 
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
 
       const allText = result.messages.map((m: any) => {
         if (typeof m.content === "string") return m.content;
@@ -2426,7 +2426,7 @@ describe("pin + prune + slide combinations", () => {
       expect(pinnedContentStore.size).toBe(0);
       const messages = [mkMsg("user", "hello"), mkMsg("assistant", "hi")];
       currentBranch = mkBranch(messages, 0);
-      const result = handlers["context"]({ messages }, createCtx());
+      const result = handlers["context_with_system"]({ messages }, createCtx());
       // Same number of messages (no prepend)
       expect(result.messages).toHaveLength(messages.length);
     });
@@ -2446,7 +2446,7 @@ describe("pin + prune + slide combinations", () => {
       // Not in store, not in branch — should just be skipped
       const messages = [mkMsg("user", "hello")];
       currentBranch = mkBranch(messages, 0);
-      expect(() => handlers["context"]({ messages }, createCtx())).not.toThrow();
+      expect(() => handlers["context_with_system"]({ messages }, createCtx())).not.toThrow();
     });
 
     it("multiple pins on same slide: all persisted", async () => {

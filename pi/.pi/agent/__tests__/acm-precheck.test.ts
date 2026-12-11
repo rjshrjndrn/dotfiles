@@ -83,7 +83,7 @@ describe("file precheck", () => {
       toolResults: [{ toolName: "edit", toolCallId: "tc-e", input: { path: "src/a.ts" } }],
     }, ctx());
     const msgs = [{ role: "user", content: "edit it" }];
-    const out = handlers["context"]({ messages: msgs }, ctx(msgs)).messages;
+    const out = handlers["context_with_system"]({ messages: msgs }, ctx(msgs)).messages;
     expect(JSON.stringify(out[0])).not.toContain("prior edit");
   });
 });

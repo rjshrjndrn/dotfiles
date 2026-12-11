@@ -16,13 +16,12 @@ export function injectAcmContext(messages: any[], acmText: string): void {
     const m = messages[i] as any;
     if (m.role !== "user") continue;
 
-    messages[i] = {
-      ...m,
-      content: [
-        { type: "text", text: acmText },
-        ...(Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content }]),
-      ],
-    };
+    // In place: the caller maps message objects to the system messages
+    // around them, so the object must stay the same. pi gives hooks a copy.
+    m.content = [
+      { type: "text", text: acmText },
+      ...(Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content }]),
+    ];
     return;
   }
 }

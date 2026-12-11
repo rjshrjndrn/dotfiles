@@ -50,7 +50,7 @@ function ctxFor(messages: any[]) {
 /** Run the context hook on a fresh copy and return the outgoing messages. */
 function send(messages: any[]): any[] {
   const copy = structuredClone(messages);
-  return handlers["context"]({ messages: copy }, ctxFor(copy)).messages;
+  return handlers["context_with_system"]({ messages: copy }, ctxFor(copy)).messages;
 }
 
 const firstUserBytes = (msgs: any[]) => JSON.stringify(msgs.find((m) => m.role === "user"));
