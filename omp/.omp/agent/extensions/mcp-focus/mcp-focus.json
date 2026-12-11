@@ -1,0 +1,13 @@
+{
+	"pinned": [
+		"mcp__atas_*",
+		"mcp__cc_*",
+		"mcp__dolly_*",
+		"mcp__linear_get_issue",
+		"mcp__linear_list_issues",
+		"mcp__linear_save_issue",
+		"mcp__linear_save_comment",
+		"mcp__notion_search",
+		"mcp__notion_fetch"
+	]
+}
