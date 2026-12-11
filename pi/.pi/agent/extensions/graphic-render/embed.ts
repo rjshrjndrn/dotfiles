@@ -1,0 +1,97 @@
+/**
+ * `<img>` / `<iframe>` embeds in replies: parse the tag, find what `src`
+ * points to, load its bytes.
+ *
+ * Ported from oh-my-pi packages/coding-agent/src/ui/transcript/figures/embed.tsx
+ * (MIT, Copyright (c) 2025-2026 Can Bölük, (c) 2026 Stencil Labs, Inc.).
+ */
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export interface Embed {
+	readonly kind: "img" | "iframe";
+	readonly src: string;
+	/** `alt` of an image, `title` of a frame; may be empty. */
+	readonly label: string;
+	/** Stated size in CSS px. */
+	readonly size?: { readonly w?: number; readonly h?: number };
+}
+
+/** An embed's target: a web address, or a local file and its file: URL. */
+export type EmbedLink = { readonly url: string } | { readonly file: string; readonly url: string };
+
+const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+function decodeEntities(text: string): string {
+	return text.replace(/&(amp|lt|gt|quot|apos|#39);/g, (match, name: string) => ENTITIES[name] ?? match);
+}
+
+function attribute(tag: string, name: string): string | undefined {
+	const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
+	return match ? decodeEntities(match[1] ?? match[2] ?? match[3] ?? "") : undefined;
+}
+
+function pixels(value: string | undefined): number | undefined {
+	const match = value === undefined ? null : /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/.exec(value);
+	return match ? Number(match[1]) : undefined;
+}
+
+/** The embed an HTML line is (one `<img>` or `<iframe>` with a `src`), else undefined. */
+export function parseEmbed(html: string): Embed | undefined {
+	const source = html.trim();
+	const img = /^<img\b[^>]*\/?>$/i.exec(source);
+	const frame = /^<iframe\b[^>]*>\s*(?:<\/iframe>)?$/i.exec(source);
+	const tag = img?.[0] ?? (frame ? source.slice(0, source.indexOf(">") + 1) : undefined);
+	if (!tag) return undefined;
+	const src = attribute(tag, "src");
+	if (!src) return undefined;
+	const w = pixels(attribute(tag, "width"));
+	const h = pixels(attribute(tag, "height"));
+	return {
+		kind: img ? "img" : "iframe",
+		src,
+		label: attribute(tag, img ? "alt" : "title") ?? "",
+		...(w !== undefined || h !== undefined ? { size: { ...(w ? { w } : {}), ...(h ? { h } : {}) } } : {}),
+	};
+}
+
+/**
+ * Where `src` points: a web URL, a `file:` URL, else a path under `cwd`.
+ * As in HTML, a `?query` or `#fragment` after a path stays on the URL, not in the file name.
+ */
+export function embedLink(src: string, cwd: string): EmbedLink | undefined {
+	if (/^data:/i.test(src)) return undefined;
+	try {
+		if (/^https?:\/\//i.test(src)) return { url: new URL(src).href };
+		if (/^file:\/\//i.test(src)) return { file: fileURLToPath(src), url: new URL(src).href };
+		if (/^[a-z][\w+.-]*:/i.test(src)) return undefined;
+		const at = src.search(/[?#]/);
+		const file = resolve(cwd, at < 0 ? src : src.slice(0, at));
+		return { file, url: new URL(at < 0 ? "" : src.slice(at), pathToFileURL(file)).href };
+	} catch {
+		return undefined;
+	}
+}
+
+/** The bytes and type that `src` names. */
+export async function fetchSource(
+	src: string,
+	cwd: string,
+	signal: AbortSignal,
+): Promise<{ bytes: Uint8Array; mime?: string }> {
+	const data = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(src);
+	if (data) {
+		const body = data[2] ? Buffer.from(data[3]!, "base64") : Buffer.from(decodeURIComponent(data[3]!));
+		return { bytes: new Uint8Array(body), mime: data[1] || undefined };
+	}
+	const link = embedLink(src, cwd);
+	if (!link) throw new Error("not a web address or file");
+	if ("file" in link) return { bytes: new Uint8Array(await readFile(link.file, { signal })) };
+	const response = await fetch(link.url, { signal });
+	if (!response.ok) throw new Error(`HTTP ${response.status}`);
+	return {
+		bytes: new Uint8Array(await response.arrayBuffer()),
+		mime: response.headers.get("content-type") ?? undefined,
+	};
+}

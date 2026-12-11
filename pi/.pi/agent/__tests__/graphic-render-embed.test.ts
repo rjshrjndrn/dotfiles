@@ -1,0 +1,170 @@
+/**
+ * Replies may hold `<img>` / `<iframe>` lines and ```svg fences. The parser
+ * finds them; the splitter cuts a reply into markdown and figure segments.
+ * Anything inside code, indented code or prose stays markdown.
+ */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { embedLink, fetchSource, parseEmbed } from "../extensions/graphic-render/embed.ts";
+import { holdPartialEmbed, splitReply } from "../extensions/graphic-render/segments.ts";
+
+describe("parseEmbed", () => {
+	it("reads an img with alt", () => {
+		expect(parseEmbed('<img src="a.png" alt="A chart">')).toEqual({ kind: "img", src: "a.png", label: "A chart" });
+	});
+
+	it("reads an iframe with title and px size", () => {
+		expect(parseEmbed('<iframe src="x.html" title="T" width="400" height="200px"></iframe>')).toEqual({
+			kind: "iframe",
+			src: "x.html",
+			label: "T",
+			size: { w: 400, h: 200 },
+		});
+	});
+
+	it("ignores a size that is not px", () => {
+		expect(parseEmbed('<iframe src="x.html" width="60%"></iframe>')?.size).toBeUndefined();
+	});
+
+	it("accepts single quotes, bare values and a self-closing img", () => {
+		expect(parseEmbed("<img src='a b.png' alt=pic />")).toEqual({ kind: "img", src: "a b.png", label: "pic" });
+	});
+
+	it("decodes entities in attributes", () => {
+		expect(parseEmbed('<img src="p.png?x=1&amp;y=2">')?.src).toBe("p.png?x=1&y=2");
+	});
+
+	it("rejects a tag without src", () => {
+		expect(parseEmbed('<img alt="x">')).toBeUndefined();
+	});
+
+	it("rejects a tag with text around it", () => {
+		expect(parseEmbed('see <img src="a.png">')).toBeUndefined();
+		expect(parseEmbed('<iframe src="a.html"></iframe> more')).toBeUndefined();
+	});
+});
+
+describe("embedLink", () => {
+	it("keeps an http(s) URL", () => {
+		expect(embedLink("https://example.com/a?b=1", "/w")).toEqual({ url: "https://example.com/a?b=1" });
+	});
+
+	it("resolves a relative path against cwd and drops the query from the file", () => {
+		expect(embedLink("site/page.html?tab=2#top", "/w")).toEqual({
+			file: "/w/site/page.html",
+			url: "file:///w/site/page.html?tab=2#top",
+		});
+	});
+
+	it("keeps an absolute path", () => {
+		expect(embedLink("/tmp/a.png", "/w")).toEqual({ file: "/tmp/a.png", url: "file:///tmp/a.png" });
+	});
+
+	it("reads a file: URL", () => {
+		expect(embedLink("file:///tmp/a%20b.png", "/w")).toEqual({ file: "/tmp/a b.png", url: "file:///tmp/a%20b.png" });
+	});
+
+	it("has no link for data: and unknown schemes", () => {
+		expect(embedLink("data:image/png;base64,AAAA", "/w")).toBeUndefined();
+		expect(embedLink("javascript:alert(1)", "/w")).toBeUndefined();
+	});
+});
+
+describe("fetchSource", () => {
+	const signal = new AbortController().signal;
+
+	it("decodes a base64 data: URI with its mime type", async () => {
+		const got = await fetchSource("data:image/png;base64,aGk=", "/w", signal);
+		expect(Buffer.from(got.bytes).toString()).toBe("hi");
+		expect(got.mime).toBe("image/png");
+	});
+
+	it("decodes a percent-encoded data: URI", async () => {
+		const got = await fetchSource("data:image/svg+xml,%3Csvg%3E", "/w", signal);
+		expect(Buffer.from(got.bytes).toString()).toBe("<svg>");
+		expect(got.mime).toBe("image/svg+xml");
+	});
+
+	it("reads a local file relative to cwd", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "gr-"));
+		writeFileSync(join(dir, "a.txt"), "local");
+		const got = await fetchSource("a.txt", dir, signal);
+		expect(Buffer.from(got.bytes).toString()).toBe("local");
+	});
+
+	it("rejects an unknown scheme", async () => {
+		await expect(fetchSource("javascript:x", "/w", signal)).rejects.toThrow();
+	});
+});
+
+const ON = { embeds: true, svg: true };
+
+describe("splitReply", () => {
+	it("keeps plain text as one markdown segment", () => {
+		expect(splitReply("hello\n\nworld", ON)).toEqual([{ kind: "md", text: "hello\n\nworld" }]);
+	});
+
+	it("lifts an embed line out of the text", () => {
+		const text = 'Here it is:\n\n<iframe src="a.html" title="A"></iframe>\n\nDone.';
+		expect(splitReply(text, ON)).toEqual([
+			{ kind: "md", text: "Here it is:" },
+			{ kind: "embed", embed: { kind: "iframe", src: "a.html", label: "A" } },
+			{ kind: "md", text: "Done." },
+		]);
+	});
+
+	it("lifts an embed line that sits inside a paragraph", () => {
+		expect(splitReply('Look:\n<img src="a.png">\nnice', ON)).toEqual([
+			{ kind: "md", text: "Look:" },
+			{ kind: "embed", embed: { kind: "img", src: "a.png", label: "" } },
+			{ kind: "md", text: "nice" },
+		]);
+	});
+
+	it("leaves an embed inside a code fence as markdown", () => {
+		const text = '```html\n<img src="a.png">\n```';
+		expect(splitReply(text, ON)).toEqual([{ kind: "md", text }]);
+	});
+
+	it("leaves an indented embed (code block) and inline code as markdown", () => {
+		const text = '    <img src="a.png">\n\nuse `<img src="a.png">` here';
+		expect(splitReply(text, ON)).toEqual([{ kind: "md", text }]);
+	});
+
+	it("lifts a closed svg fence", () => {
+		const text = 'Fig:\n\n```svg\n<svg viewBox="0 0 10 10"></svg>\n```\n\nend';
+		expect(splitReply(text, ON)).toEqual([
+			{ kind: "md", text: "Fig:" },
+			{ kind: "svg", source: '<svg viewBox="0 0 10 10"></svg>' },
+			{ kind: "md", text: "end" },
+		]);
+	});
+
+	it("accepts a tilde svg fence and a longer closer", () => {
+		expect(splitReply("~~~svg\n<svg/>\n~~~~", ON)).toEqual([{ kind: "svg", source: "<svg/>" }]);
+	});
+
+	it("leaves an unclosed svg fence as markdown (still streaming)", () => {
+		const text = "```svg\n<svg>";
+		expect(splitReply(text, ON)).toEqual([{ kind: "md", text }]);
+	});
+
+	it("does nothing when a kind is off", () => {
+		const text = '<img src="a.png">\n\n```svg\n<svg/>\n```';
+		expect(splitReply(text, { embeds: false, svg: false })).toEqual([{ kind: "md", text }]);
+		expect(splitReply(text, { embeds: false, svg: true }).map((s) => s.kind)).toEqual(["md", "svg"]);
+	});
+});
+
+describe("holdPartialEmbed", () => {
+	it("hides an embed tag that is still being written on the last line", () => {
+		expect(holdPartialEmbed('Text\n<iframe src="a.ht')).toBe("Text\n");
+	});
+
+	it("keeps a complete tag and normal text", () => {
+		expect(holdPartialEmbed('Text\n<img src="a.png">')).toBe('Text\n<img src="a.png">');
+		expect(holdPartialEmbed("Text\nmore")).toBe("Text\nmore");
+	});
+});
