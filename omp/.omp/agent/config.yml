@@ -34,3 +34,5 @@ mnemopi:
   scoping: per-project-tagged
   llmMode: none
   noEmbeddings: true
+autolearn:
+  enabled: true
