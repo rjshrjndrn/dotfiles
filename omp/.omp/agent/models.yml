@@ -1,0 +1,20 @@
+# Cap the 1M-window Anthropic models at 400k. modelOverrides takes exact ids only,
+# so a new 1M model needs its own entry (check with `omp models anthropic`).
+providers:
+  anthropic:
+    modelOverrides:
+      claude-fable-5: &window400k
+        contextWindow: 400000
+      claude-fable-5-1: *window400k
+      claude-fable-5-2: *window400k
+      claude-mythos-5: *window400k
+      claude-mythos-5-1: *window400k
+      claude-mythos-5-2: *window400k
+      claude-opus-4-6: *window400k
+      claude-opus-4-7: *window400k
+      claude-opus-4-8: *window400k
+      claude-opus-5: *window400k
+      claude-opus-5-5: *window400k
+      claude-sonnet-4-6: *window400k
+      claude-sonnet-5: *window400k
+      claude-sonnet-5-5: *window400k
