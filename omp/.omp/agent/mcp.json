@@ -38,18 +38,16 @@
       }
     },
     "notion": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "https://mcp.notion.com/mcp"]
+      "type": "http",
+      "url": "https://mcp.notion.com/mcp"
     },
     "cc": {
       "type": "http",
       "url": "https://mcp.context7.com/mcp"
     },
     "linear": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "https://mcp.linear.app/mcp"]
+      "type": "http",
+      "url": "https://mcp.linear.app/mcp"
     },
     "tinyfish": {
       "type": "http",
