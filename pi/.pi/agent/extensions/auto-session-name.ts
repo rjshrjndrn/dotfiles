@@ -2,8 +2,8 @@
  * Auto Session Name Extension
  *
  * Registers a `name_session` tool that the agent calls to set a
- * 2-3 word topic name for the session. Injects a system prompt
- * nudge on first turn so the agent names the session naturally.
+ * 2-3 word topic name for the session. Adds a hidden nudge message
+ * on the first turn so the agent names the session naturally.
  *
  * No extra LLM call — the main agent does the naming itself.
  */
@@ -50,11 +50,19 @@ export default function (pi: ExtensionAPI) {
 
   // Nudge agent to name session on first turn
   let nudged = false;
-  pi.on("before_agent_start", (event) => {
+  pi.on("before_agent_start", () => {
     if (nudged || pi.getSessionName()) return;
     nudged = true;
 
-    const nudge = "\nIMPORTANT: After your first response, call the `name_session` tool with a 2-3 word topic name for this session.";
-    return { systemPrompt: event.systemPrompt + nudge };
+    // A message, not a system prompt change: pi sends a changed system
+    // prompt for this run only, so the next prompt had different bytes and
+    // re-wrote the whole prompt cache. It also dropped <codemode>.
+    return {
+      message: {
+        customType: "name-session-nudge",
+        content: "IMPORTANT: After your first response, call the `name_session` tool with a 2-3 word topic name for this session.",
+        display: false,
+      },
+    };
   });
 }
