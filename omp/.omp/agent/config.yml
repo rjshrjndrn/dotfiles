@@ -5,6 +5,7 @@ claudeResets:
   autoRedeemWeekly: yes
 tui:
   textSizing: true
+  screen: fullscreen
 compaction:
   thresholdTokens: 160000
 hideThinkingBlock: true
