@@ -15,3 +15,5 @@ ask:
   enabled: false
 disassembler:
   backend: none
+display:
+  toolActivity: concise
