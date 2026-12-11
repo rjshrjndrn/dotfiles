@@ -11,7 +11,7 @@ import {
 	layoutBlocks,
 	replaceImagePaths,
 	replaceImageTokens,
-} from "../extensions/inline-images/attachments.ts";
+} from "../extensions/graphic-render/attachments.ts";
 import {
 	isPlaceholderTerminal,
 	MAX_PLACEHOLDER_CELLS,
@@ -21,7 +21,7 @@ import {
 	stripKittyApc,
 	transmitCommands,
 	wrapTmux,
-} from "../extensions/inline-images/kitty-tmux.ts";
+} from "../extensions/graphic-render/kitty-tmux.ts";
 
 const ESC = "\x1b";
 /** Same output as pi-tui encodeKitty(data, { columns, rows, imageId, moveCursor: false }). */

@@ -1,5 +1,6 @@
 /**
- * Inline Images Extension
+ * Graphic Render Extension (was inline-images; the ids below keep that name,
+ * because saved sessions hold the preview entry type)
  *
  * 1. Shows images inside tmux when the terminal outside tmux is kitty or
  *    Ghostty. pi turns images off whenever $TMUX is set. This extension turns
@@ -285,7 +286,7 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	pi.on("session_start", async (_event, ctx) => {
-		if (tmuxBlocker && ctx.hasUI) ctx.ui.notify(`inline-images: no images in tmux: ${tmuxBlocker}`, "warning");
+		if (tmuxBlocker && ctx.hasUI) ctx.ui.notify(`graphic-render: no images in tmux: ${tmuxBlocker}`, "warning");
 		if (ctx.mode !== "tui") return;
 		ui = ctx.ui;
 		shownIds = "";
