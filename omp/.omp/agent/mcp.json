@@ -1,0 +1,95 @@
+{
+  "$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",
+  "mcpServers": {
+    "wanderlog": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["wanderlog-mcp"],
+      "env": {
+        "WANDERLOG_COOKIE": "${WANDERLOG_COOKIE}"
+      }
+    },
+    "clockify-mcp": {
+      "type": "http",
+      "url": "https://api.clockify.me/mcp-server/mcp",
+      "headers": {
+        "x-api-key": "${CLOCKIFY_API_KEY}"
+      }
+    },
+    "exa": {
+      "type": "http",
+      "url": "https://mcp.exa.ai/mcp",
+      "headers": {
+        "x-api-key": "${EXA_API_KEY}"
+      }
+    },
+    "yahoo": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/Alex2Yang97/yahoo-finance-mcp", "yahoo-finance-mcp"]
+    },
+    "alpaca": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["alpaca-mcp-server"],
+      "env": {
+        "ALPACA_API_KEY": "${APCA_API_KEY_ID}",
+        "ALPACA_SECRET_KEY": "${APCA_API_SECRET_KEY}"
+      }
+    },
+    "notion": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.notion.com/mcp"]
+    },
+    "cc": {
+      "type": "http",
+      "url": "https://mcp.context7.com/mcp"
+    },
+    "linear": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.linear.app/mcp"]
+    },
+    "tinyfish": {
+      "type": "http",
+      "url": "https://agent.tinyfish.ai/mcp",
+      "headers": {
+        "X-TinyFish-Access-Mode": "keyless"
+      }
+    },
+    "tinyfish-docs": {
+      "type": "http",
+      "url": "https://docs.tinyfish.ai/mcp"
+    },
+    "dolly": {
+      "type": "stdio",
+      "command": "dolly",
+      "args": ["mcp"]
+    },
+    "slack": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "slack-mcp-server@latest", "--transport", "stdio"],
+      "env": {
+        "SLACK_MCP_XOXP_TOKEN": "${SLACK_MCP_XOXP_TOKEN}"
+      }
+    },
+    "excalidraw": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "github:rjshrjndrn/mcp_excalidraw"],
+      "env": {
+        "PORT": "3030",
+        "EXPRESS_SERVER_URL": "http://127.0.0.1:3030"
+      }
+    },
+    "atas": {
+      "type": "http",
+      "url": "http://127.0.0.1:4823/mcp",
+      "headers": {
+        "Authorization": "Bearer 6ff771a652f3a1ac8a77bdd152aa4c56e613c6328402c8c9b43d17800afe31c0"
+      }
+    }
+  }
+}
