@@ -94,6 +94,7 @@
       }
     },
     "excalidraw": {
+      "enabled": false,
       "instructions": false,
       "type": "stdio",
       "command": "npx",
