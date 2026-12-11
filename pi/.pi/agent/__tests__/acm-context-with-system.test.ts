@@ -23,6 +23,7 @@ import registerExtension, { discoverLocalTools } from "../extensions/acm.ts";
 import { _resetState, clearSet, pinnedSet, pinnedContentStore, setActiveSlide } from "../acm-lib/state.ts";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { project } from "./helpers/pi-projection.ts";
 
 const handlers: Record<string, Function> = {};
 const tools: Record<string, Function> = {};
@@ -66,6 +67,7 @@ function ctx(entries: any[]) {
   return {
     sessionManager: {
       getBranch: () => entries, getEntries: () => entries, buildContextEntries: () => entries,
+      buildSessionProjection: () => project(entries),
       getSessionDir: () => join(tmpdir(), `acm-cws-${process.pid}`),
     },
     ui: { notify: vi.fn(), setStatus: vi.fn() },
@@ -131,5 +133,20 @@ describe("ACM on context_with_system", () => {
     const last = entries[entries.length - 1];
     expect(map).toMatch(new RegExp(`^${last.id}\\s+toolResult`, "m"));
     expect(map).not.toMatch(/\bsystem\b/);
+  });
+
+  it("T8: maps the newest tool result to its own id after pi hid a failed reply", async () => {
+    const { entries } = session();
+    // pi retried after a network error and hid the failed reply.
+    entries.push({ id: "fail", type: "message", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "ECONNRESET" } });
+    entries.push({ id: "edit", type: "context_edit", targetId: "fail", replacement: null });
+    entries.push({ id: "a-new", type: "message", message: { role: "assistant", content: [{ type: "toolCall", id: "tcN", name: "bash", arguments: {} }] } });
+    entries.push({ id: "r-new", type: "message", message: { role: "toolResult", toolCallId: "tcN", toolName: "bash", content: [{ type: "text", text: "new" }] } });
+    const hook = project(entries).messages;
+    run(entries, hook);
+    const map = (await tools["acm_map"]("m", {}, undefined, vi.fn(), ctx(entries))).content[0].text as string;
+    expect(map).toMatch(/^r-new\s+toolResult/m);
+    expect(map).toMatch(/^a-new\s+assistant/m);
+    expect(map).not.toMatch(/^fail\s/m);
   });
 });

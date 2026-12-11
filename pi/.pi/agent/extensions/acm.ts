@@ -66,7 +66,7 @@ import { searchSessions } from "../acm-lib/session-search.ts";
 import { resolveId } from "../acm-lib/id-resolver.ts";
 import { buildEntryMap } from "../acm-lib/entry-map.ts";
 import { injectAcmContext, prependPinned } from "../acm-lib/context-mutations.ts";
-import { alignEntryIds, slideStart } from "../acm-lib/context-mapping.ts";
+import { alignEntryIds, projectedIds, slideStart, type Projection } from "../acm-lib/context-mapping.ts";
 import { collectEphemeralToolCallIds } from "../acm-lib/ephemeral.ts";
 import { hashMessages, firstChangedIndex } from "../acm-lib/prefix-diff.ts";
 import { buildAcmContext } from "../acm-lib/acm-context.ts";
@@ -482,12 +482,23 @@ export default function (pi: ExtensionAPI) {
     // Runs first — reduces the message set before any other processing.
     const slide = getActiveSlide();
     let slideApplied = false;
-    // Entries in the order pi turns them into messages (compaction-aware).
-    const contextEntries = ((ctx.sessionManager as any).buildContextEntries?.() ?? ctx.sessionManager.getBranch()) as any[];
+    // pi's own entry -> messages projection. Without it (old pi), plain
+    // message entries only: a count mismatch then uses the guard below.
+    const projection: Projection = (ctx.sessionManager as any).buildSessionProjection?.() ?? {
+      entries: (ctx.sessionManager.getBranch() as any[]).map((e) => ({
+        sourceEntry: e, messages: e.type === "message" && e.message ? [e.message] : [],
+      })),
+    };
+    const hookLength = event.messages.length;
+    if (projectedIds(projection).length !== hookLength) {
+      acmLog(`ALIGN-GUARD hook=${hookLength} projected=${projectedIds(projection).length}: ids by toolCallId only`);
+    }
+    let cut: number | null = null;
     if (slide) {
       // Cut event.messages at the cutoff entry. pi gives this hook a copy,
       // so later in-place stubs do not touch the session's own entries.
-      const pos = slideStart(contextEntries, slide.cutoffEntryId);
+      const pos = slideStart(projection, slide.cutoffEntryId, event.messages);
+      cut = pos;
       if (pos !== null && pos > 0) {
         event.messages = [
           { role: "user", content: [{ type: "text", text: `<summary>\n${slide.summary}\n</summary>` }] },
@@ -702,7 +713,7 @@ export default function (pi: ExtensionAPI) {
 
     // Map each visible message to its entry ID via position alignment,
     // BEFORE pinned prepend shifts positions.
-    const entryIds = alignEntryIds(contextEntries, messages, slideApplied ? slide : null);
+    const entryIds = alignEntryIds(projection, hookLength, messages, slideApplied ? cut : null, tcEntryId);
 
     // Prepend pinned content from store (survives slides).
     // Done AFTER acm-context injection so pinned messages don't absorb it.

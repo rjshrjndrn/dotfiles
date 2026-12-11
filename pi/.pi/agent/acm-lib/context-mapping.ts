@@ -1,14 +1,22 @@
 /**
- * Map each LLM-visible message to its immutable JSONL entry ID.
+ * Map each LLM-visible message to its JSONL entry id, and find where a
+ * slide cuts.
  *
- * Object refs do NOT survive the SDK message rebuild, and timestamps collide
- * for parallel tool results. The reliable method is POSITION ALIGNMENT against
- * the branch, computed while entry IDs are known (verified live via cross-check
- * against tcEntryId — see acm.ts PROOF diagnostic).
+ * The ids come from pi's own projection (sessionManager
+ * .buildSessionProjection()), which lists each context entry with the
+ * messages pi makes from it. Do not copy pi's rules here: a hand-made
+ * copy was wrong twice (custom messages, then failed replies that pi
+ * hides with a context_edit on retry).
  *
- * Must run AFTER slide (which rebuilds messages) and in-place mutations
- * (clear/compact/inject preserve positions), but BEFORE pinned prepend
- * (which shifts positions — handled separately by prependPinned's return).
+ * The hook gets copies of projection.messages, in the same order, without
+ * the system messages. That makes position a valid key. If another
+ * handler added or removed messages first, the counts differ and
+ * positions are unknown: tool results then keep their id through
+ * toolCallId, and other messages get null.
+ *
+ * Must run AFTER the slide cut and in-place changes (clear, compact,
+ * inject keep positions), but BEFORE pinned prepend (prependPinned
+ * returns the ids it adds).
  */
 
 export interface ActiveSlide {
@@ -16,68 +24,67 @@ export interface ActiveSlide {
   summary: string;
 }
 
-/**
- * Number of messages pi makes from one context entry, as in pi's
- * sessionEntryToContextMessages(). `index` is the entry's position in the
- * context entry list: only a compaction at index 0 adds its summary.
- * System messages count only when the hook sees them.
- */
-export function contextSlots(entry: any, index: number, withSystem = false): number {
-  switch (entry?.type) {
-    case "message":
-      return entry.message && (withSystem || entry.message.role !== "system") ? 1 : 0;
-    case "custom_message":
-      return 1;
-    case "branch_summary":
-      return entry.summary ? 1 : 0;
-    case "compaction":
-      return index === 0 ? 1 + (withSystem && entry.systemMessage ? 1 : 0) : 0;
-    default:
-      return 0;
-  }
+/** The part of pi's SessionProjection that ACM reads. */
+export interface Projection {
+  entries: { sourceEntry: { id: string }; messages: any[] }[];
 }
 
-/** Position in the message list where the slide cutoff entry starts, or null. */
-export function slideStart(entries: any[], cutoffEntryId: string, withSystem = false): number | null {
-  let pos = 0;
-  for (let i = 0; i < entries.length; i++) {
-    if (entries[i].id === cutoffEntryId) return pos;
-    pos += contextSlots(entries[i], i, withSystem);
+const isSystem = (m: any) => m?.role === "system";
+
+/** Entry id for each non-system projected message, in order. */
+export function projectedIds(projection: Projection): string[] {
+  const ids: string[] = [];
+  for (const e of projection.entries) {
+    for (const m of e.messages) if (!isSystem(m)) ids.push(e.sourceEntry.id);
   }
-  return null;
-}
-
-export function alignEntryIds(
-  entries: any[],
-  messages: any[],
-  slide: ActiveSlide | null,
-  withSystem = false,
-): (string | null)[] {
-  // One id per message pi makes from each entry. Counting only plain
-  // message entries put every id after a custom message off by one.
-  const slots: string[] = [];
-  entries.forEach((e, i) => {
-    for (let n = contextSlots(e, i, withSystem); n > 0; n--) slots.push(e.id);
-  });
-
-  let ptr = 0;
-  let start = 0;
-  const ids: (string | null)[] = [];
-
-  if (slide) {
-    const pos = slideStart(entries, slide.cutoffEntryId, withSystem);
-    if (pos !== null && pos > 0) {
-      // messages[0] is the slide summary (synthetic, no single entry ID)
-      ids.push(null);
-      start = 1;
-      ptr = pos;
-    }
-    // cutoff not found or first: fall through to plain position alignment
-  }
-
-  for (let i = start; i < messages.length; i++) {
-    ids.push(slots[ptr++] ?? null);
-  }
-
   return ids;
+}
+
+/**
+ * Index in the hook messages where the cutoff entry starts, or null if
+ * the cutoff is not in the context. A cutoff entry that pi hid cuts at
+ * the next message.
+ */
+export function slideStart(projection: Projection, cutoffEntryId: string, hook: any[]): number | null {
+  let pos = 0;
+  let target: any = undefined;
+  let found = false;
+  for (const e of projection.entries) {
+    const visible = e.messages.filter((m) => !isSystem(m));
+    if (e.sourceEntry.id === cutoffEntryId) {
+      found = true;
+      target = visible[0];
+      break;
+    }
+    pos += visible.length;
+  }
+  if (!found) return null;
+  if (projectedIds(projection).length === hook.length) return pos;
+  // Counts differ: find the cutoff message itself.
+  if (!target) return null;
+  const i = hook.findIndex((m) => m?.role === target.role && m?.timestamp === target.timestamp);
+  return i >= 0 ? i : null;
+}
+
+/**
+ * Entry id for each message to send. `hookLength` is the number of hook
+ * messages before the cut. `cut` is the slideStart() result that was
+ * applied: when it is above 0, messages[0] is the slide summary (null).
+ * `tcEntryId` maps toolCallId to entry id for the fallback.
+ */
+export function alignEntryIds(
+  projection: Projection,
+  hookLength: number,
+  messages: any[],
+  cut: number | null,
+  tcEntryId: Map<string, string>,
+): (string | null)[] {
+  const posIds = projectedIds(projection);
+  const matched = posIds.length === hookLength;
+  const sliced = cut !== null && cut > 0;
+  return messages.map((m, i) => {
+    if (sliced && i === 0) return null;
+    if (matched) return posIds[sliced ? cut! + i - 1 : i] ?? null;
+    return m?.role === "toolResult" && m.toolCallId ? tcEntryId.get(m.toolCallId) ?? null : null;
+  });
 }

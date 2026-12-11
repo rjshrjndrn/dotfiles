@@ -1,141 +1,171 @@
-import { describe, it, expect } from "vitest";
-import { alignEntryIds } from "../acm-lib/context-mapping.ts";
+/**
+ * Entry id for each message ACM sends, and where a slide cuts.
+ *
+ * Ids come from pi's own projection (buildSessionProjection), so they
+ * follow every pi rule: custom messages, branch summaries, compaction,
+ * and context_edit entries that hide or replace a message. pi hides a
+ * failed reply (and its tool results) with a context_edit on retry.
+ */
+import { describe, it, expect, vi } from "vitest";
+import { alignEntryIds, slideStart } from "../acm-lib/context-mapping.ts";
+import { project, hookMessages } from "./helpers/pi-projection.ts";
 
-// Branch entries: full history. Non-message entries interleaved.
-function entry(id: string, role: string, content: any = "x") {
-  return { id, type: "message", message: { role, content } };
+let n = 0;
+const ts = () => Date.parse("2026-01-01T00:00:00Z") + 1000 * n++;
+const sys = (id: string) => ({ type: "message", id, message: { role: "system", content: "", sections: { p: "P" }, timestamp: ts() } });
+const user = (id: string) => ({ type: "message", id, message: { role: "user", content: id, timestamp: ts() } });
+const asst = (id: string, ...calls: string[]) => ({
+  type: "message", id,
+  message: {
+    role: "assistant", timestamp: ts(), stopReason: calls.length ? "toolUse" : "stop",
+    content: [{ type: "text", text: id }, ...calls.map((c) => ({ type: "toolCall", id: c, name: "bash", arguments: {} }))],
+  },
+});
+const failed = (id: string) => ({ type: "message", id, message: { role: "assistant", timestamp: ts(), stopReason: "error", errorMessage: "ECONNRESET", content: [] } });
+const result = (id: string, call: string) => ({ type: "message", id, message: { role: "toolResult", toolCallId: call, toolName: "bash", content: [{ type: "text", text: id }], isError: false, timestamp: ts() } });
+const hide = (id: string, target: string) => ({ type: "context_edit", id, targetId: target, replacement: null });
+const replace = (id: string, target: string, text: string) => ({ type: "context_edit", id, targetId: target, replacement: { content: text } });
+const nudge = (id: string) => ({ type: "custom_message", id, customType: "nudge", content: "c", display: false });
+const marker = (id: string) => ({ type: "custom", id, customType: "acm-pin", data: {} });
+const branchSummary = (id: string) => ({ type: "branch_summary", id, summary: "s", fromId: "x" });
+
+const summaryMsg = { role: "user", content: [{ type: "text", text: "<summary>\nS\n</summary>" }] };
+
+/** Run the mapping the way acm.ts does: cut, then align. */
+function map(entries: any[], cutoff?: string, tc = new Map<string, string>(), conv?: any[]) {
+  const p = project(entries);
+  const hook = conv ?? hookMessages(p);
+  const cut = cutoff ? slideStart(p, cutoff, hook) : null;
+  const messages = cut !== null && cut > 0 ? [summaryMsg, ...hook.slice(cut)] : hook;
+  return { cut, messages, ids: alignEntryIds(p, hook.length, messages, cut, tc) };
 }
-const custom = (id: string) => ({ id, type: "custom", message: null });
 
-describe("alignEntryIds — no slide", () => {
-  it("aligns messages to branch message-entries by position", () => {
-    const branch = [
-      entry("e1", "user"),
-      entry("e2", "assistant"),
-      entry("e3", "toolResult"),
-    ];
-    // event.messages: SDK refs (different objects), same order/count
-    const messages = [
-      { role: "user", content: "x" },
-      { role: "assistant", content: "y" },
-      { role: "toolResult", content: "z" },
-    ];
-    expect(alignEntryIds(branch, messages, null)).toEqual(["e1", "e2", "e3"]);
+describe("ids without a slide", () => {
+  it("maps each message to its entry, skipping system and marker entries", () => {
+    const { ids } = map([sys("s0"), user("u1"), marker("k1"), asst("a1", "t1"), result("r1", "t1"), sys("s1"), user("u2")]);
+    expect(ids).toEqual(["u1", "a1", "r1", "u2"]);
   });
 
-  it("skips non-message branch entries when aligning", () => {
-    const branch = [
-      custom("c0"),
-      entry("e1", "user"),
-      custom("c1"),
-      entry("e2", "assistant"),
-    ];
-    const messages = [
-      { role: "user", content: "x" },
-      { role: "assistant", content: "y" },
-    ];
-    expect(alignEntryIds(branch, messages, null)).toEqual(["e1", "e2"]);
+  it("gives custom messages and branch summaries their own id", () => {
+    const { ids } = map([sys("s0"), branchSummary("b1"), user("u1"), nudge("c1"), asst("a1")]);
+    expect(ids).toEqual(["b1", "u1", "c1", "a1"]);
   });
 
-  it("pushes null when messages exceed branch message-entries (guard)", () => {
-    const branch = [entry("e1", "user")];
-    const messages = [
-      { role: "user", content: "x" },
-      { role: "assistant", content: "unexpected" },
-    ];
-    expect(alignEntryIds(branch, messages, null)).toEqual(["e1", null]);
+  it("T1: skips a failed reply that pi hid with a context_edit", () => {
+    const { ids, messages } = map([sys("s0"), user("u1"), failed("f1"), hide("x1", "f1"), asst("a2", "t1"), result("r1", "t1")]);
+    expect(messages.map((m: any) => m.role)).toEqual(["user", "assistant", "toolResult"]);
+    expect(ids).toEqual(["u1", "a2", "r1"]);
+  });
+
+  it("T2: skips a hidden reply together with its hidden tool results", () => {
+    const { ids } = map([
+      sys("s0"), user("u1"), asst("f1", "t1", "t2"), result("fr1", "t1"), result("fr2", "t2"),
+      hide("x1", "f1"), hide("x2", "fr1"), hide("x3", "fr2"), asst("a2", "t3"), result("r3", "t3"),
+    ]);
+    expect(ids).toEqual(["u1", "a2", "r3"]);
+  });
+
+  it("T5: keeps the id of a message whose content a context_edit replaced", () => {
+    const { ids, messages } = map([sys("s0"), user("u1"), asst("a1", "t1"), result("r1", "t1"), replace("x1", "r1", "short"), user("u2")]);
+    expect(ids).toEqual(["u1", "a1", "r1", "u2"]);
+    expect(JSON.stringify(messages[2].content)).toContain("short");
   });
 });
 
-describe("alignEntryIds — slide active", () => {
-  it("maps messages[0] summary to null, rest to branch from cutoff", () => {
-    const branch = [
-      entry("e1", "user"),      // before cutoff (slid away)
-      entry("e2", "assistant"), // before cutoff
-      entry("e3", "user"),      // cutoff
-      entry("e4", "assistant"),
-      entry("e5", "toolResult"),
-    ];
-    // After slide: [summary, e3.msg, e4.msg, e5.msg]
-    const messages = [
-      { role: "user", content: [{ type: "text", text: "<summary>\n...\n</summary>" }] },
-      { role: "user", content: "x" },
-      { role: "assistant", content: "y" },
-      { role: "toolResult", content: "z" },
-    ];
-    const slide = { cutoffEntryId: "e3", summary: "..." };
-    expect(alignEntryIds(branch, messages, slide)).toEqual([null, "e3", "e4", "e5"]);
+describe("slide cut", () => {
+  it("cuts at the cutoff entry and maps the summary to null", () => {
+    const { ids, messages } = map([sys("s0"), user("u1"), asst("a1"), user("u2"), asst("a2")], "u2");
+    expect(messages[1].content).toBe("u2");
+    expect(ids).toEqual([null, "u2", "a2"]);
   });
 
-  it("counts non-message entries before cutoff correctly", () => {
-    const branch = [
-      entry("e1", "user"),
-      custom("c1"),            // non-message before cutoff
-      entry("e2", "assistant"), // cutoff
-      entry("e3", "toolResult"),
-    ];
-    const messages = [
-      { role: "user", content: [{ type: "text", text: "<summary></summary>" }] },
-      { role: "assistant", content: "y" },
-      { role: "toolResult", content: "z" },
-    ];
-    const slide = { cutoffEntryId: "e2", summary: "s" };
-    expect(alignEntryIds(branch, messages, slide)).toEqual([null, "e2", "e3"]);
+  it("T3: cuts at the right message when hidden entries come before the cutoff", () => {
+    const { ids, messages } = map([
+      sys("s0"), user("u1"), asst("f1", "t1", "t2"), result("fr1", "t1"), result("fr2", "t2"),
+      hide("x1", "f1"), hide("x2", "fr1"), hide("x3", "fr2"), asst("a2"), user("u2"), asst("a3", "t3"), result("r3", "t3"),
+    ], "u2");
+    expect(messages[1].content).toBe("u2");
+    expect(messages.map((m: any) => m.role)).toEqual(["user", "user", "assistant", "toolResult"]);
+    expect(ids).toEqual([null, "u2", "a3", "r3"]);
   });
 
-  it("falls back to no-slide alignment if cutoff not found in branch", () => {
-    const branch = [entry("e1", "user"), entry("e2", "assistant")];
-    const messages = [
-      { role: "user", content: "x" },
-      { role: "assistant", content: "y" },
-    ];
-    const slide = { cutoffEntryId: "GONE", summary: "s" };
-    expect(alignEntryIds(branch, messages, slide)).toEqual(["e1", "e2"]);
+  it("T4: a hidden entry after the cutoff does not move the cut", () => {
+    const { ids, messages } = map([
+      sys("s0"), user("u1"), asst("a1"), user("u2"), failed("f1"), hide("x1", "f1"), asst("a2", "t1"), result("r1", "t1"),
+    ], "u2");
+    expect(messages[1].content).toBe("u2");
+    expect(ids).toEqual([null, "u2", "a2", "r1"]);
+  });
+
+  it("does not cut when the cutoff is not in the context", () => {
+    const { cut, ids } = map([sys("s0"), user("u1"), asst("a1")], "GONE");
+    expect(cut).toBeNull();
+    expect(ids).toEqual(["u1", "a1"]);
   });
 });
 
-describe("alignEntryIds — system entries", () => {
-  // pi stores system prompts as role:"system" message entries in the branch
-  // but filters them out of event.messages, so they must not take a slot.
-  const sys = (id: string) => ({ type: "message", id, message: { role: "system", content: "" } });
-  const m = (id: string, role: string) => ({ type: "message", id, message: { role, content: id } });
+describe("T7: guard when the hook messages do not match pi's projection", () => {
+  // Another extension's context handler can add or remove messages
+  // before ACM. Positions are then unknown: tool results keep their id
+  // through toolCallId, other messages get null.
+  const entries = [sys("s0"), user("u1"), asst("a1", "t1"), result("r1", "t1"), user("u2"), asst("a2")];
 
-  it("skips a system entry at the start", () => {
-    const branch = [sys("s0"), m("e1", "user"), m("e2", "assistant")];
-    const messages = [{ role: "user" }, { role: "assistant" }];
-    expect(alignEntryIds(branch, messages, null)).toEqual(["e1", "e2"]);
+  it("uses toolCallId for tool results and null for the rest", () => {
+    const p = project(entries);
+    const hook = [{ role: "user", content: "extra" }, ...hookMessages(p)];
+    const tc = new Map([["t1", "r1"]]);
+    expect(alignEntryIds(p, hook.length, hook, null, tc)).toEqual([null, null, null, "r1", null, null]);
   });
 
-  it("skips system entries before and after a slide cutoff", () => {
-    const branch = [sys("s0"), m("e1", "user"), m("e2", "assistant"), m("e3", "user"), sys("s1"), m("e4", "assistant")];
-    const messages = [{ role: "user" }, { role: "user" }, { role: "assistant" }];
-    expect(alignEntryIds(branch, messages, { cutoffEntryId: "e3", summary: "" })).toEqual([null, "e3", "e4"]);
+  it("finds the cutoff by role and timestamp", () => {
+    const p = project(entries);
+    const hook = [{ role: "user", content: "extra" }, ...hookMessages(p)];
+    expect(slideStart(p, "u2", hook)).toBe(4);
+  });
+
+  it("does not cut when the cutoff message is not in the hook messages", () => {
+    const p = project(entries);
+    const hook = hookMessages(p).filter((m: any) => m.content !== "u2");
+    expect(slideStart(p, "u2", hook)).toBeNull();
   });
 });
 
-describe("alignEntryIds — entries that are not plain messages", () => {
-  // pi turns custom_message and branch_summary entries into one message
-  // each (role "custom" and "branchSummary"). The name_session nudge is a
-  // custom_message, so without a slot every later id was off by one.
-  const m = (id: string, role: string) => ({ type: "message", id, message: { role, content: id } });
-  const cm = (id: string) => ({ type: "custom_message", id, customType: "nudge", content: "c", display: false });
-  const bs = (id: string) => ({ type: "branch_summary", id, summary: "s", fromId: "x" });
-
-  it("gives a custom_message its own slot", () => {
-    const branch = [m("e1", "user"), cm("c1"), m("e2", "assistant"), m("e3", "toolResult")];
-    const messages = [{ role: "user" }, { role: "custom" }, { role: "assistant" }, { role: "toolResult" }];
-    expect(alignEntryIds(branch, messages, null)).toEqual(["e1", "c1", "e2", "e3"]);
+describe("T6: entry types that pi projects in its own way", () => {
+  it("handles a compaction with a system message and a kept range", () => {
+    const compaction = {
+      type: "compaction", id: "c1", summary: "old", firstKeptEntryId: "u2", tokensBefore: 10,
+      systemMessage: { role: "system", content: "", sections: { p: "P" }, timestamp: ts() },
+    };
+    const { ids, messages } = map([sys("s0"), user("u1"), asst("a1"), user("u2"), asst("a2"), compaction, user("u3"), asst("a3")]);
+    expect(messages.map((m: any) => m.role)).toEqual(["compactionSummary", "user", "assistant", "user", "assistant"]);
+    expect(ids).toEqual(["c1", "u2", "a2", "u3", "a3"]);
   });
 
-  it("gives a branch_summary its own slot", () => {
-    const branch = [bs("b1"), m("e1", "user"), m("e2", "assistant")];
-    const messages = [{ role: "branchSummary" }, { role: "user" }, { role: "assistant" }];
-    expect(alignEntryIds(branch, messages, null)).toEqual(["b1", "e1", "e2"]);
+  it("gives an empty branch summary no id", () => {
+    const empty = { type: "branch_summary", id: "b0", summary: "", fromId: "x" };
+    const { ids } = map([sys("s0"), empty, user("u1"), asst("a1")]);
+    expect(ids).toEqual(["u1", "a1"]);
   });
+});
 
-  it("counts a custom_message before a slide cutoff", () => {
-    const branch = [m("e1", "user"), cm("c1"), m("e2", "assistant"), m("e3", "user"), m("e4", "assistant")];
-    const messages = [{ role: "user" }, { role: "user" }, { role: "assistant" }];
-    expect(alignEntryIds(branch, messages, { cutoffEntryId: "e3", summary: "" })).toEqual([null, "e3", "e4"]);
+describe("T9: replay of a real branch with a failed reply", () => {
+  // 36 entries around the ECONNRESET retry in a live session (01:02:55),
+  // with the text removed. Entry 507c1a50 is the failed reply that pi hid.
+  it("gives each tool result the entry of its toolCallId", async () => {
+    const { readFileSync } = await import("node:fs");
+    const lines = readFileSync(new URL("./fixtures/failed-reply-branch.jsonl", import.meta.url), "utf8").trim().split("\n");
+    const entries = lines.map((l) => JSON.parse(l));
+    const p = project(entries);
+    const hook = hookMessages(p);
+    const ids = alignEntryIds(p, hook.length, hook, null, new Map());
+    const byId = new Map(entries.map((e: any) => [e.id, e]));
+    let bad = 0;
+    hook.forEach((m: any, i: number) => {
+      const e: any = byId.get(ids[i]!);
+      if (!e || (e.type === "message" ? e.message.role !== m.role : m.role !== "custom")) bad++;
+      if (m.role === "toolResult" && e?.message?.toolCallId !== m.toolCallId) bad++;
+    });
+    expect(ids).not.toContain("507c1a50");
+    expect(bad).toBe(0);
   });
 });
