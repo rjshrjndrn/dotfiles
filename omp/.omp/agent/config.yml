@@ -13,3 +13,5 @@ startup:
   quiet: true
 ask:
   enabled: false
+disassembler:
+  backend: none
