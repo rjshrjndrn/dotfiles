@@ -1,6 +1,5 @@
 ---
-description: Show diagrams as HTML pages with inline SVG in an iframe, in the diagram-design light style with JetBrains Mono
-alwaysApply: true
+description: Read before you draw any diagram (flow, architecture, states, dependencies). Diagrams are HTML pages with inline SVG in an iframe, not mermaid.
 ---
 # Diagrams as HTML
 

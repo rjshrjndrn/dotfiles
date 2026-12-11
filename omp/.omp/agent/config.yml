@@ -11,3 +11,5 @@ compaction:
 hideThinkingBlock: true
 startup:
   quiet: true
+ask:
+  enabled: false
