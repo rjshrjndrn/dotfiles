@@ -66,7 +66,7 @@ import { searchSessions } from "../acm-lib/session-search.ts";
 import { resolveId } from "../acm-lib/id-resolver.ts";
 import { buildEntryMap } from "../acm-lib/entry-map.ts";
 import { injectAcmContext, prependPinned } from "../acm-lib/context-mutations.ts";
-import { alignEntryIds } from "../acm-lib/context-mapping.ts";
+import { alignEntryIds, slideStart } from "../acm-lib/context-mapping.ts";
 import { collectEphemeralToolCallIds } from "../acm-lib/ephemeral.ts";
 import { hashMessages, firstChangedIndex } from "../acm-lib/prefix-diff.ts";
 import { buildAcmContext } from "../acm-lib/acm-context.ts";
@@ -480,35 +480,17 @@ export default function (pi: ExtensionAPI) {
     // Runs first — reduces the message set before any other processing.
     const slide = getActiveSlide();
     let slideApplied = false;
+    // Entries in the order pi turns them into messages (compaction-aware).
+    const contextEntries = ((ctx.sessionManager as any).buildContextEntries?.() ?? ctx.sessionManager.getBranch()) as any[];
     if (slide) {
-      const branch = ctx.sessionManager.getBranch() as any[];
-      // Find the index of the cutoff entry in the branch
-      const cutoffIdx = branch.findIndex((e: any) => e.id === slide.cutoffEntryId);
-      if (cutoffIdx > 0) {
-        // Build a set of entry IDs to keep (cutoff and after)
-        const keepEntryIds = new Set<string>();
-        for (let i = cutoffIdx; i < branch.length; i++) {
-          if (branch[i].id) keepEntryIds.add(branch[i].id);
-        }
-        // Filter event.messages — keep only messages from kept entries.
-        // We need to map messages back to entries via msgEntryId (built below),
-        // but we don't have it yet. Instead, rebuild messages from kept branch entries.
-        const keptMessages: any[] = [];
-        // Prepend slide summary as a user message
-        keptMessages.push({
-          role: "user",
-          content: [{ type: "text", text: `<summary>\n${slide.summary}\n</summary>` }],
-        });
-        for (let i = cutoffIdx; i < branch.length; i++) {
-          const e = branch[i] as any;
-          // Clone: later steps write stubs and strip thinking in place, and
-          // these objects are the session's own entries, not pi's copy.
-          if (e.type === "message" && e.message && e.message.role !== "system") {
-            keptMessages.push(structuredClone(e.message));
-          }
-        }
-        // Replace event.messages with kept subset (new array — don't mutate original for UI)
-        event.messages = keptMessages;
+      // Cut event.messages at the cutoff entry. pi gives this hook a copy,
+      // so later in-place stubs do not touch the session's own entries.
+      const pos = slideStart(contextEntries, slide.cutoffEntryId);
+      if (pos !== null && pos > 0) {
+        event.messages = [
+          { role: "user", content: [{ type: "text", text: `<summary>\n${slide.summary}\n</summary>` }] },
+          ...event.messages.slice(pos),
+        ] as any;
         slideApplied = true;
       }
     }
@@ -718,7 +700,7 @@ export default function (pi: ExtensionAPI) {
 
     // Map each visible message to its entry ID via position alignment,
     // BEFORE pinned prepend shifts positions.
-    const entryIds = alignEntryIds(branch, messages, slide);
+    const entryIds = alignEntryIds(contextEntries, messages, slideApplied ? slide : null);
 
     // Prepend pinned content from store (survives slides).
     // Done AFTER acm-context injection so pinned messages don't absorb it.

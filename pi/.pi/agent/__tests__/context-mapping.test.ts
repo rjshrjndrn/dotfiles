@@ -112,3 +112,30 @@ describe("alignEntryIds — system entries", () => {
     expect(alignEntryIds(branch, messages, { cutoffEntryId: "e3", summary: "" })).toEqual([null, "e3", "e4"]);
   });
 });
+
+describe("alignEntryIds — entries that are not plain messages", () => {
+  // pi turns custom_message and branch_summary entries into one message
+  // each (role "custom" and "branchSummary"). The name_session nudge is a
+  // custom_message, so without a slot every later id was off by one.
+  const m = (id: string, role: string) => ({ type: "message", id, message: { role, content: id } });
+  const cm = (id: string) => ({ type: "custom_message", id, customType: "nudge", content: "c", display: false });
+  const bs = (id: string) => ({ type: "branch_summary", id, summary: "s", fromId: "x" });
+
+  it("gives a custom_message its own slot", () => {
+    const branch = [m("e1", "user"), cm("c1"), m("e2", "assistant"), m("e3", "toolResult")];
+    const messages = [{ role: "user" }, { role: "custom" }, { role: "assistant" }, { role: "toolResult" }];
+    expect(alignEntryIds(branch, messages, null)).toEqual(["e1", "c1", "e2", "e3"]);
+  });
+
+  it("gives a branch_summary its own slot", () => {
+    const branch = [bs("b1"), m("e1", "user"), m("e2", "assistant")];
+    const messages = [{ role: "branchSummary" }, { role: "user" }, { role: "assistant" }];
+    expect(alignEntryIds(branch, messages, null)).toEqual(["b1", "e1", "e2"]);
+  });
+
+  it("counts a custom_message before a slide cutoff", () => {
+    const branch = [m("e1", "user"), cm("c1"), m("e2", "assistant"), m("e3", "user"), m("e4", "assistant")];
+    const messages = [{ role: "user" }, { role: "user" }, { role: "assistant" }];
+    expect(alignEntryIds(branch, messages, { cutoffEntryId: "e3", summary: "" })).toEqual([null, "e3", "e4"]);
+  });
+});
