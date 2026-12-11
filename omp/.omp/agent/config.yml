@@ -36,3 +36,6 @@ mnemopi:
   noEmbeddings: true
 autolearn:
   enabled: true
+tools:
+  commands: true
+  commandDocs: catalog
