@@ -41,6 +41,10 @@
       "type": "http",
       "url": "https://mcp.notion.com/mcp"
     },
+    "notion-openreplay": {
+      "type": "http",
+      "url": "https://mcp.notion.com/mcp?account=2"
+    },
     "cc": {
       "type": "http",
       "url": "https://mcp.context7.com/mcp"
