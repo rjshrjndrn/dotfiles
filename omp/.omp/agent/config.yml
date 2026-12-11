@@ -8,3 +8,5 @@ tui:
 compaction:
   thresholdTokens: 160000
 hideThinkingBlock: true
+startup:
+  quiet: true
