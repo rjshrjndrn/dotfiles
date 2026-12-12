@@ -10,7 +10,7 @@ modelRoles:
   smol: anthropic/claude-haiku-5-5
   slow: anthropic/claude-opus-5-5
 compaction:
-  thresholdTokens: 160000
+  thresholdPercent: 60
 hideThinkingBlock: true
 startup:
   quiet: true
