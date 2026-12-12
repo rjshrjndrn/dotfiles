@@ -18,6 +18,11 @@ skills:
     - last30days
     - baoyu-youtube-transcript
     - find-skills
+    - brainstorming
+    - karpathy-guidelines
+    - receiving-code-review
+    - requesting-code-review
+    - systematic-debugging
 completion:
   notify: off
 pty:
