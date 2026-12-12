@@ -13,6 +13,7 @@
     },
     "clockify-mcp": {
       "instructions": false,
+      "enabled": false,
       "type": "http",
       "url": "https://api.clockify.me/mcp-server/mcp",
       "headers": {
@@ -21,6 +22,7 @@
     },
     "exa": {
       "instructions": false,
+      "enabled": false,
       "type": "http",
       "url": "https://mcp.exa.ai/mcp",
       "headers": {
@@ -29,12 +31,14 @@
     },
     "yahoo": {
       "instructions": false,
+      "enabled": false,
       "type": "stdio",
       "command": "uvx",
       "args": ["--from", "git+https://github.com/Alex2Yang97/yahoo-finance-mcp", "yahoo-finance-mcp"]
     },
     "alpaca": {
       "instructions": false,
+      "enabled": false,
       "type": "stdio",
       "command": "uvx",
       "args": ["alpaca-mcp-server"],
@@ -44,26 +48,31 @@
       }
     },
     "notion": {
+      "enabled": false,
       "instructions": false,
       "type": "http",
       "url": "https://mcp.notion.com/mcp"
     },
     "notion-openreplay": {
+      "enabled": false,
       "instructions": false,
       "type": "http",
       "url": "https://mcp.notion.com/mcp?account=2"
     },
     "cc": {
       "instructions": false,
+      "enabled": false,
       "type": "http",
       "url": "https://mcp.context7.com/mcp"
     },
     "linear": {
+      "enabled": false,
       "instructions": false,
       "type": "http",
       "url": "https://mcp.linear.app/mcp"
     },
     "tinyfish": {
+      "enabled": false,
       "instructions": false,
       "type": "http",
       "url": "https://agent.tinyfish.ai/mcp",
@@ -72,6 +81,7 @@
       }
     },
     "tinyfish-docs": {
+      "enabled": false,
       "instructions": false,
       "type": "http",
       "url": "https://docs.tinyfish.ai/mcp"
@@ -105,6 +115,7 @@
       }
     },
     "atas": {
+      "enabled": false,
       "instructions": false,
       "type": "http",
       "url": "http://127.0.0.1:4823/mcp",
