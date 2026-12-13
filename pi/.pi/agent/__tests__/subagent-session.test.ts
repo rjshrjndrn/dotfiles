@@ -1,0 +1,77 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkName, readSession, sessionMarker, sessionPath } from "../subagent-lib/session.ts";
+
+/**
+ * A named subagent keeps its pi session across calls, scoped to the parent
+ * session: ~/.pi/agent/subagent-sessions/<parentId>/<name>.jsonl.
+ * The name becomes a path, so it is checked. The child session file tells the
+ * start directory (pi pins it), the number of rounds, and the context size.
+ */
+
+describe("checkName", () => {
+	it("accepts short lowercase names with dashes", () => {
+		expect(checkName("review")).toBeUndefined();
+		expect(checkName("todo-review-2")).toBeUndefined();
+	});
+	it("rejects anything that could leave the directory or is too long", () => {
+		for (const bad of ["", "../x", "a/b", "Review", "-x", "a.jsonl", "a".repeat(41)]) expect(checkName(bad)).toMatch(/session name/);
+	});
+});
+
+describe("sessionPath", () => {
+	it("is <root>/<parentId>/<name>.jsonl", () => {
+		expect(sessionPath("/root", "01a2708d", "review")).toBe("/root/01a2708d/review.jsonl");
+	});
+});
+
+describe("readSession", () => {
+	const dir = mkdtempSync(path.join(tmpdir(), "subsess-"));
+	const file = (name: string, lines: object[]) => {
+		const f = path.join(dir, name);
+		writeFileSync(f, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+		return f;
+	};
+	const user = { type: "message", message: { role: "user", content: "x" } };
+	const assistant = (input: number, cacheRead: number, cacheWrite: number) => ({
+		type: "message",
+		message: { role: "assistant", usage: { input, cacheRead, cacheWrite, output: 5 } },
+	});
+
+	it("no file: nothing", () => {
+		expect(readSession(path.join(dir, "missing.jsonl"))).toBeUndefined();
+	});
+
+	it("gives the start directory, the rounds (user messages) and the last context size", () => {
+		const f = file("a.jsonl", [
+			{ type: "session", cwd: "/work/a" },
+			{ type: "model_change" },
+			user,
+			assistant(10, 1000, 200),
+			{ type: "message", message: { role: "toolResult" } },
+			user,
+			assistant(13, 8843, 152),
+		]);
+		expect(readSession(f)).toEqual({ cwd: "/work/a", rounds: 2, contextTokens: 9008 });
+	});
+
+	it("a cut last line (child killed while writing) is skipped", () => {
+		const f = path.join(dir, "cut.jsonl");
+		writeFileSync(f, `${JSON.stringify({ type: "session", cwd: "/w" })}\n${JSON.stringify(user)}\n{"type":"mess`);
+		expect(readSession(f)).toEqual({ cwd: "/w", rounds: 1, contextTokens: 0 });
+	});
+});
+
+describe("sessionMarker", () => {
+	it("first round is new; later rounds count", () => {
+		expect(sessionMarker("review", { cwd: "/w", rounds: 1, contextTokens: 12_400 })).toBe("[review: new · ctx 12k]");
+		expect(sessionMarker("review", { cwd: "/w", rounds: 3, contextTokens: 99_999 })).toBe("[review: round 3 · ctx 100k]");
+	});
+	it("above 100k tokens it tells the model to use a new name for a new topic", () => {
+		expect(sessionMarker("review", { cwd: "/w", rounds: 4, contextTokens: 183_000 })).toBe(
+			"[review: round 4 · ctx 183k] Large context: for a new topic, use a new session name.",
+		);
+	});
+});
