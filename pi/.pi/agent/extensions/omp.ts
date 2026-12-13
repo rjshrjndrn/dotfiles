@@ -2,15 +2,15 @@
  * OMP: features ported from oh-my-pi, one function per module.
  *
  * intent: the model writes a short "i" field in each tool call. The working line
- * shows the intent of the newest running call. TUI only (headless/subagent runs
- * skip it). PI_NO_INTENT=1 disables.
+ * shows the intent of the newest running call. On in the TUI and in subagent
+ * children (for the parent's tree); off in other headless runs. PI_NO_INTENT=1 disables.
  *
  * compactRows: one line per tool call ("19:45:55 ✓ read <intent> 5ms"); Ctrl+O shows full cards.
  */
 import { type ExtensionAPI, sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
 import { Box, Container, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { CallStore, compactRow } from "../omp-lib/compact-row.ts";
-import { IntentTracker, injectIntent, skipTools } from "../omp-lib/intent.ts";
+import { IntentTracker, injectIntent, intentOn, skipTools } from "../omp-lib/intent.ts";
 
 export default function omp(pi: ExtensionAPI) {
 	intent(pi);
@@ -52,7 +52,7 @@ function intent(pi: ExtensionAPI) {
 	};
 
 	pi.on("before_provider_request", (event, ctx) => {
-		if (ctx.mode !== "tui" || process.env.PI_NO_INTENT === "1") return;
+		if (!intentOn(ctx.mode, process.env)) return;
 		return injectIntent(event.payload, skipTools(pi.getAllTools()));
 	});
 	// Always strip: resumed history can hold "i" even when injection is off.

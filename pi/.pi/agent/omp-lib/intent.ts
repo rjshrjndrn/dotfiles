@@ -77,3 +77,8 @@ export class IntentTracker {
 		return this.#last;
 	}
 }
+
+/** Inject "i" in the TUI and in subagent children (the parent's tree shows their intents). PI_NO_INTENT=1 turns it off. */
+export function intentOn(mode: string, env: Record<string, string | undefined>): boolean {
+	return env.PI_NO_INTENT !== "1" && (mode === "tui" || env.PI_SUBAGENT === "1");
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { injectIntent, extractIntent, skipTools, IntentTracker } from "../omp-lib/intent.ts";
+import { injectIntent, extractIntent, skipTools, IntentTracker, intentOn } from "../omp-lib/intent.ts";
 
 /**
  * OMP intent module (port of oh-my-pi "intent tracing").
@@ -132,5 +132,18 @@ describe("IntentTracker (working line = intent of newest running call)", () => {
 	it("ignores empty intents", () => {
 		const t = new IntentTracker();
 		expect(t.set("a", "  . ")).toBeUndefined();
+	});
+});
+
+describe("intentOn", () => {
+	it("on in the TUI and in subagent children (their calls feed the parent's tree)", () => {
+		expect(intentOn("tui", {})).toBe(true);
+		expect(intentOn("json", { PI_SUBAGENT: "1" })).toBe(true);
+	});
+	it("off in other headless runs, and off everywhere with PI_NO_INTENT=1", () => {
+		expect(intentOn("json", {})).toBe(false);
+		expect(intentOn("print", {})).toBe(false);
+		expect(intentOn("tui", { PI_NO_INTENT: "1" })).toBe(false);
+		expect(intentOn("json", { PI_SUBAGENT: "1", PI_NO_INTENT: "1" })).toBe(false);
 	});
 });
