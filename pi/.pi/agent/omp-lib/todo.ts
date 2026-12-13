@@ -76,3 +76,18 @@ export function apply(old: Phase[], params: Params): { phases: Phase[] } | { err
 			return { error: `Unknown op "${(params as { op: string }).op}"` };
 	}
 }
+
+const STATUSES = new Set(["pending", "in_progress", "completed", "abandoned"]);
+const isPhases = (v: unknown): v is Phase[] =>
+	Array.isArray(v) &&
+	v.every((p) => typeof p?.name === "string" && Array.isArray(p.tasks) && p.tasks.every((t: any) => typeof t?.content === "string" && STATUSES.has(t.status)));
+
+/** The list on this branch: the newest successful todo result that changed it. */
+export function rebuild(entries: { type: string; message?: any }[]): Phase[] {
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const m = entries[i].type === "message" ? entries[i].message : undefined;
+		if (m?.role !== "toolResult" || m.toolName !== "todo" || m.isError || m.details?.op === "view") continue;
+		if (isPhases(m.details?.phases)) return copy(m.details.phases);
+	}
+	return [];
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apply, type Phase } from "../omp-lib/todo.ts";
+import { apply, type Phase, rebuild } from "../omp-lib/todo.ts";
 
 /**
  * The todo list of one session. `apply` takes the old phases and one tool call,
@@ -87,5 +87,38 @@ describe("todo apply", () => {
 		ok(p, { op: "done", task: "a" });
 		ok(p, { op: "append", phase: "Fix", items: ["x"] });
 		expect(JSON.stringify(p)).toBe(before);
+	});
+});
+
+/**
+ * The list after resume, /reload or /tree: the newest todo result on the branch.
+ * Errors and views do not count; a result with a bad shape is skipped.
+ */
+describe("todo rebuild", () => {
+	const result = (details: unknown, extra: object = {}) => ({
+		type: "message",
+		message: { role: "toolResult", toolName: "todo", isError: false, details, ...extra },
+	});
+	const one = (content: string, s = "in_progress") => [{ name: "Tasks", tasks: [{ content, status: s }] }];
+
+	it("takes the newest todo result", () => {
+		expect(rebuild([result({ op: "init", phases: one("a") }), result({ op: "done", phases: one("b") })] as any)).toEqual(one("b"));
+	});
+
+	it("skips errors, views, other tools, other entries and bad shapes", () => {
+		const entries = [
+			result({ op: "init", phases: one("good") }),
+			result({ op: "done", phases: one("err") }, { isError: true }),
+			result({ op: "view", phases: one("view") }),
+			result({ op: "init", phases: one("other") }, { toolName: "read" }),
+			result({ op: "init", phases: [{ name: "Tasks", tasks: [{ content: "x", status: "blocked" }] }] }),
+			result(undefined),
+			{ type: "session_info", name: "x" },
+		];
+		expect(rebuild(entries as any)).toEqual(one("good"));
+	});
+
+	it("is empty when the branch has no todo result", () => {
+		expect(rebuild([])).toEqual([]);
 	});
 });
