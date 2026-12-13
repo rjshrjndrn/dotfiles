@@ -7,7 +7,7 @@
  *
  * compactRows: one line per tool call ("19:45:55 ✓ read <intent> 5ms"); Ctrl+O shows full cards.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
 import { Box, Container, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { CallStore, compactRow } from "../omp-lib/compact-row.ts";
 import { IntentTracker, injectIntent, skipTools } from "../omp-lib/intent.ts";
@@ -28,7 +28,11 @@ function compactRows(pi: ExtensionAPI) {
 	pi.on("message_end", (event) => learn(event.message));
 	// /reload and resume draw rows before session_start: scan all branches, then redraw.
 	pi.on("session_start", (_event, ctx) => {
-		for (const e of ctx.sessionManager.getEntries() as any[]) if (e.type === "message") learn(e.message);
+		// Hidden thinking draws nothing, so a chain of calls reads as one block (pi resets this on /reload).
+		if (ctx.hasUI) ctx.ui.setHiddenThinkingLabel("");
+		learn({ role: "session" }); // a run never spans sessions
+		// pi's own entry → message mapping: drawn entries (custom message, compaction) end a run, others (session_info) do not.
+		for (const e of ctx.sessionManager.getEntries() as any[]) for (const m of sessionEntryToContextMessages(e)) learn(m);
 		// Rows of a previous session (/new, /resume) are gone: drop them so their components can be freed.
 		for (const [id, redraw] of store.invalidators) store.group(id) ? redraw() : store.invalidators.delete(id);
 	});

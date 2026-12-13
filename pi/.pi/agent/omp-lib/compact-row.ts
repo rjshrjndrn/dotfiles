@@ -10,12 +10,6 @@ export type Line = { tool: string; label: string; time?: number; status: Status;
 const BG: Record<Status, string> = { pending: "toolPendingBg", ok: "toolSuccessBg", error: "toolErrorBg" };
 const GLYPH: Record<Status, [string, string]> = { pending: ["muted", "…"], ok: ["success", "✓"], error: ["error", "✗"] };
 
-/** Map each call id to all call ids of its message: pi draws tool rows after the text (interactive-mode.js:3036). */
-export function callGroups(content: any[] | undefined): Map<string, string[]> {
-	const ids = (content ?? []).filter((c) => c?.type === "toolCall").map((c) => c.id as string);
-	return new Map(ids.map((id) => [id, ids]));
-}
-
 const clean = (s: string) =>
 	s.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").trim().split("\n")[0].replace(/[\t\r ]+/g, " ").trim();
 
@@ -55,20 +49,34 @@ export class CallStore {
 	readonly invalidators = new Map<string, () => void>();
 	#lines = new Map<string, Line>();
 	#groups = new Map<string, string[]>();
+	#run: string[] | undefined; // the open run: later calls join it until something visible comes
 
-	/** Learn calls from an assistant message; returns ids whose group changed. */
+	/**
+	 * Learn calls from any message, in order; returns the ids of a run that grew.
+	 * pi draws a message's text above all its tool rows, so text starts a new run.
+	 * shortcut: thinking counts as hidden (empty hidden label); with thinking shown its text sits between lines.
+	 */
 	ingest(message: any): string[] {
-		if (message?.role !== "assistant") return [];
-		for (const c of message.content ?? []) {
-			if (c?.type !== "toolCall") continue;
+		if (message?.role === "toolResult") return [];
+		if (message?.role !== "assistant") {
+			this.#run = undefined;
+			return [];
+		}
+		const calls = (message.content ?? []).filter((c: any) => c?.type === "toolCall");
+		const visible = (message.content ?? []).some((c: any) => c?.type === "text" && c.text?.trim());
+		if (!calls.length) {
+			if (visible) this.#run = undefined;
+			return [];
+		}
+		const run = this.#groups.get(calls[0].id) ?? (visible || !this.#run ? [] : this.#run);
+		this.#run = run;
+		const before = run.length;
+		for (const c of calls) {
 			this.#lines.set(c.id, { ...this.line(c.id), tool: c.name, time: message.timestamp });
+			if (!run.includes(c.id)) run.push(c.id);
+			this.#groups.set(c.id, run);
 		}
-		const changed: string[] = [];
-		for (const [id, group] of callGroups(message.content)) {
-			if (this.#groups.get(id)?.join() !== group.join()) changed.push(id);
-			this.#groups.set(id, group);
-		}
-		return changed;
+		return run.length > before ? [...run] : [];
 	}
 
 	group(id: string) { return this.#groups.get(id); }

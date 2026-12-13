@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { callGroups, callLabel, errorSummary, formatDuration, CallStore, compactRow } from "../omp-lib/compact-row.ts";
+import { callLabel, errorSummary, formatDuration, CallStore, compactRow } from "../omp-lib/compact-row.ts";
 
 /**
  * OMP compact rows (port of oh-my-pi display.toolActivity "concise").
@@ -8,20 +8,13 @@ import { callGroups, callLabel, errorSummary, formatDuration, CallStore, compact
  * the first call of a message (leader) draws the lines of all calls in it:
  *   19:45:55 ✓ read Reading statusLine preset 5ms
  *   19:46:09 ✗ bash Setting compact UI settings — [exit code 127] 133ms
+ * A run goes on across assistant messages that show nothing (hidden thinking only),
+ * so a chain of single calls is one block. Visible text, a user or custom message ends it.
  * Ctrl+O (expanded): every row draws its own card: intent header + the tool's normal render.
  */
 
 const call = (id: string, name = "read", args: object = { path: `/${id}` }) => ({ type: "toolCall", id, name, arguments: args });
 const msg = (content: any[], timestamp = new Date(2026, 0, 1, 19, 45, 55).getTime()) => ({ role: "assistant", timestamp, content });
-
-describe("callGroups", () => {
-	it("groups all calls of one message (pi draws tool rows after the text)", () => {
-		const g = callGroups([call("a"), call("b", "bash"), { type: "text", text: "now" }, call("c")]);
-		expect(g.get("a")).toEqual(["a", "b", "c"]);
-		expect(g.get("c")).toEqual(["a", "b", "c"]);
-		expect(callGroups([{ type: "text", text: "x" }]).size).toBe(0);
-	});
-});
 
 describe("callLabel", () => {
 	it("uses the intent when allowed", () => {
@@ -63,6 +56,42 @@ describe("CallStore", () => {
 		expect(s.ingest(msg([call("a"), call("b")]))).toEqual([]);
 		expect(s.line("b")).toEqual({ tool: "read", label: "", status: "pending", time: new Date(2026, 0, 1, 19, 45, 55).getTime() });
 		expect(s.ingest({ role: "user", content: [call("z")] })).toEqual([]);
+	});
+
+	it("calls of all messages that show nothing join one run; tool results do not end it", () => {
+		const s = new CallStore();
+		s.ingest(msg([{ type: "thinking", thinking: "hm" }, call("a")]));
+		s.ingest({ role: "toolResult", toolCallId: "a" });
+		expect(s.ingest(msg([{ type: "thinking", thinking: "hm" }, call("b")])).sort()).toEqual(["a", "b"]);
+		expect(s.group("a")).toEqual(["a", "b"]);
+		expect(s.group("b")).toEqual(["a", "b"]);
+	});
+
+	it("visible text starts a new run with the calls of its message", () => {
+		const s = new CallStore();
+		s.ingest(msg([call("a")]));
+		s.ingest(msg([{ type: "text", text: "next" }, call("b"), call("c")]));
+		expect(s.group("a")).toEqual(["a"]);
+		expect(s.group("b")).toEqual(["b", "c"]);
+	});
+
+	it("a user, custom or text-only message ends the run", () => {
+		for (const end of [{ role: "user" }, { role: "custom" }, msg([{ type: "text", text: "done" }])]) {
+			const s = new CallStore();
+			s.ingest(msg([call("a")]));
+			s.ingest(end);
+			s.ingest(msg([call("b")]));
+			expect(s.group("b")).toEqual(["b"]);
+		}
+	});
+
+	it("a streaming message ingested again joins its run once", () => {
+		const s = new CallStore();
+		s.ingest(msg([call("a")]));
+		s.ingest(msg([call("b")]));
+		expect(s.ingest(msg([call("b"), call("c")])).sort()).toEqual(["a", "b", "c"]);
+		expect(s.ingest(msg([call("b"), call("c")]))).toEqual([]);
+		expect(s.group("c")).toEqual(["a", "b", "c"]);
 	});
 
 	it("update returns true only when the line changes", () => {
