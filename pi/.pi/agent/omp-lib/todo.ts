@@ -147,6 +147,12 @@ export function renderTodo(all: Phase[], width: number, theme: any, ui: Measure)
 			return k === 0 ? { text, children: tree(taskRows(p), "") } : { text };
 		});
 		if (end < phases.length) rows.push({ text: theme.fg("muted", more(phases.length - end, "stage")) });
+		if (active > 0) {
+			// One row so the closed tasks that TODO n/m counts are not invisible.
+			const n = phases.slice(0, active).reduce((sum, p) => sum + p.tasks.length, 0);
+			const range = active === 1 ? "I" : `I–${roman(active)}`;
+			rows.unshift({ text: theme.fg("dim", `✓ ${range} done · ${n}/${n}`) });
+		}
 	}
 	return [head, ...tree(rows, " ")].map((l) => ui.truncateToWidth(l, width));
 }

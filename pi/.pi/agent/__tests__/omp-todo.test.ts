@@ -150,9 +150,14 @@ describe("renderTodo", () => {
 		expect(render(p)).toEqual([" TODO 2/3", " ├─ ☑ ~a~", " ├─ ☐ b", " └─ ☒ ~c~"]);
 	});
 
-	it("many phases: the window starts at the active phase", () => {
+	it("many phases: the window starts at the active phase, after one row for the closed phases", () => {
 		const p = ok(init([["Investigate", ["a"]], ["Fix", ["c", "d"]], ["Verify", ["e"]]]), { op: "done", task: "a" });
-		expect(render(p)).toEqual([" TODO 1/4", " ├─ II. Fix · 0/2", " │  ├─ ☐ c", " │  └─ ☐ d", " └─ III. Verify · 0/1"]);
+		expect(render(p)).toEqual([" TODO 1/4", " ├─ ✓ I done · 1/1", " ├─ II. Fix · 0/2", " │  ├─ ☐ c", " │  └─ ☐ d", " └─ III. Verify · 0/1"]);
+	});
+
+	it("several closed phases share one row with their range", () => {
+		const p = ok(init([["A", ["a1", "a2"]], ["B", ["b"]], ["C", ["c1", "c2", "c3"]], ["D", ["d"]]]), { op: "done", task: ["a1", "a2", "b", "c1", "c2", "c3"] });
+		expect(render(p)).toEqual([" TODO 6/7", " ├─ ✓ I–III done · 6/6", " └─ IV. D · 0/1", "    └─ ☐ d"]);
 	});
 
 	it("the active phase shows its last closed task and at most 5 open tasks", () => {
@@ -171,7 +176,7 @@ describe("renderTodo", () => {
 
 	it("all closed: the last phase stays in view", () => {
 		const p = ok(init([["A", ["a"]], ["B", ["b"]]]), { op: "done", task: ["a", "b"] });
-		expect(render(p)).toEqual([" TODO 2/2", " └─ II. B · 1/1", "    └─ ☑ ~b~"]);
+		expect(render(p)).toEqual([" TODO 2/2", " ├─ ✓ I done · 1/1", " └─ II. B · 1/1", "    └─ ☑ ~b~"]);
 	});
 
 	it("cuts lines to the width", () => {
