@@ -92,11 +92,11 @@ export default function (pi: ExtensionAPI) {
       "tools: comma list, e.g. read,grep,find,ls for read-only (default: all tools). " +
       "cwd: run dir, e.g. another worktree (default: current). " +
       "wait: true if your next step needs the result (returns it here). " +
+      "false to run in background: you get an id now and the result arrives later as a message, " +
+      "so end your turn if you have nothing else to do. " +
       "session: a name (e.g. review) to keep the child's context across calls in this session, for review rounds on one topic. " +
       "The result starts with [name: new | round N · ctx Nk]; 'new' means the child has no earlier rounds. " +
-      "Use a new name for a new topic. In a later round, say which files changed since the last one. " +
-      "false to run in background: you get an id now and the result arrives later as a message, " +
-      "so end your turn if you have nothing else to do.",
+      "Use a new name for a new topic. In a later round, say which files changed since the last one.",
     parameters: Type.Object({
       task: Type.String({ description: "Known facts (paths, lines, decisions) + open questions + expected output" }),
       model: Type.Optional(Type.String({ description: "Model id, e.g. anthropic/claude-fable-5-2" })),
