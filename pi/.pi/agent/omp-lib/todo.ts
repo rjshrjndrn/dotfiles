@@ -153,6 +153,22 @@ export function renderTodo(all: Phase[], width: number, theme: any, ui: Measure)
 
 const MARK: Record<Status, string> = { pending: "[ ]", in_progress: "[>]", completed: "[x]", abandoned: "[-]" };
 
+/** Hidden reminder when the model stops with open tasks. Not an order to go on: the user may want a stop (Fable F1). */
+export function reminderText(phases: Phase[], n: number, max: number): string {
+	const open = phases.map((p) => ({ name: p.name, tasks: p.tasks.filter((t) => !isClosed(t)) })).filter((p) => p.tasks.length);
+	const count = open.reduce((sum, p) => sum + p.tasks.length, 0);
+	const list = open.map((p) => `- ${p.name}\n${p.tasks.map((t) => `  - ${t.content}`).join("\n")}`).join("\n");
+	return (
+		`<system-reminder>\nYou stopped with ${count} open todo task${count === 1 ? "" : "s"}:\n${list}\n\n` +
+		"If they are done, mark them done or drop them. If you wait for the user or a background subagent, " +
+		'or the user changed the subject, reply "Waiting: <reason>" and stop. Otherwise continue.\n' +
+		`(Reminder ${n}/${max})\n</system-reminder>`
+	);
+}
+
+/** True if the reply waits for the user. Errs to true: a missed reminder costs nothing, a wrong one costs a turn. */
+export const asksUser = (text: string) => /\?\s*$/m.test(text) || /\b(approv|confirm|go ahead)|\bsay "?go\b/i.test(text);
+
 /** The list as the model reads it in the tool result. */
 export function listText(phases: Phase[]): string {
 	const tasks = phases.flatMap((p) => p.tasks);
