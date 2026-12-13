@@ -19,3 +19,7 @@ Be clear, concise and actionable. Write for clarity, not quotability.
 - Do only what was asked. Do not add cleanup, refactoring, docs, adjacent features or speculative abstractions.
 - Do not say that work is done without evidence. Give a short summary of the work that is done.
 - Never add a co-author to a commit.
+
+## PRs, commits and docs
+- Write PR bodies, commit messages and docs in ASD-STE100 Simplified Technical English: active voice, a maximum of 25 words in a sentence, no "-ing" words as nouns.
+- Keep a PR body short and to the point. Give each fact one time, and keep only the result line of test output. Do not repeat a diagram as Mermaid or prose.
