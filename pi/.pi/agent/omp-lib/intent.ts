@@ -3,8 +3,6 @@
 
 const FIELD = "i";
 const INTENT_PROP = { type: "string", description: "concise intent" };
-// Built-ins: in HTML export they have no renderCall and are drawn natively, so leave them alone.
-const BUILT_INS = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
 
 type Schema = { properties?: Record<string, unknown>; required?: string[]; additionalProperties?: unknown };
 
@@ -55,17 +53,14 @@ export function extractIntent(args: Record<string, unknown> | undefined): { inte
 type UI = { Text: new (text: string, x: number, y: number) => any; Container: new () => any };
 
 /** Wrap a tool definition's renderCall: intent header above the tool's own render. */
-export function intentRenderer(toolName: string, def: any, ui: UI): any {
-	if (def?.renderShell === "self") return def; // shortcut: edit gets no header, pad it if missed
-	if (!def?.renderCall && BUILT_INS.has(toolName)) return def;
+export function intentRenderer(def: any, ui: UI): any {
+	if (!def?.renderCall) return def; // HTML export draws built-ins natively
 	const inners = new WeakMap<object, unknown>(); // keyed by row state; state is shared with the tool's renderers
 	return {
 		...def,
 		renderCall(rawArgs: any, theme: any, context: any) {
 			const { intent, args } = extractIntent(rawArgs);
-			const inner = def?.renderCall
-				? def.renderCall(args, theme, { ...context, args, lastComponent: inners.get(context.state) })
-				: new ui.Text(`${theme.fg("toolTitle", theme.bold(toolName))} ${theme.fg("muted", JSON.stringify(args))}`, 0, 0);
+			const inner = def.renderCall(args, theme, { ...context, args, lastComponent: inners.get(context.state) });
 			inners.set(context.state, inner);
 			if (!intent) return inner;
 			const box = new ui.Container();
@@ -74,4 +69,32 @@ export function intentRenderer(toolName: string, def: any, ui: UI): any {
 			return box;
 		},
 	};
+}
+
+/** Working-line text: the intent of the newest call still running; the last one stays until clear(). */
+export class IntentTracker {
+	#running = new Map<string, string>();
+	#last: string | undefined;
+
+	set(id: string, raw: unknown): string | undefined {
+		const { intent } = extractIntent({ i: raw });
+		if (intent) this.#running.set(id, intent); // Map.set keeps insertion order for known ids
+		return this.current();
+	}
+
+	end(id: string): string | undefined {
+		this.#running.delete(id);
+		return this.current();
+	}
+
+	clear(): void {
+		this.#running.clear();
+		this.#last = undefined;
+	}
+
+	current(): string | undefined {
+		const newest = [...this.#running.values()].pop();
+		if (newest !== undefined) this.#last = newest;
+		return this.#last;
+	}
 }

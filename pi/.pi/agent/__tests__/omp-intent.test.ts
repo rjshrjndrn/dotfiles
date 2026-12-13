@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { injectIntent, extractIntent, skipTools, intentRenderer } from "../omp-lib/intent.ts";
+import { injectIntent, extractIntent, skipTools, intentRenderer, IntentTracker } from "../omp-lib/intent.ts";
 
 /**
  * OMP intent module (port of oh-my-pi "intent tracing").
@@ -122,7 +122,7 @@ describe("intentRenderer", () => {
 	it("puts the intent header above the inner render; inner sees args without i", () => {
 		let seen: any;
 		const def = { renderCall: (args: any) => { seen = args; return new Text(`bash ${args.command}`); } };
-		const out = intentRenderer("bash", def, ui)!.renderCall!({ i: "List files", command: "ls" }, theme, ctx({})) as any;
+		const out = intentRenderer(def, ui)!.renderCall!({ i: "List files", command: "ls" }, theme, ctx({})) as any;
 		expect(seen).toEqual({ command: "ls" });
 		expect(out.children.map((c: any) => c.text)).toEqual(["List files", "bash ls"]);
 	});
@@ -130,13 +130,13 @@ describe("intentRenderer", () => {
 	it("returns the inner render alone when there is no intent", () => {
 		const inner = new Text("x");
 		const def = { renderCall: () => inner };
-		expect(intentRenderer("bash", def, ui)!.renderCall!({ command: "ls" }, theme, ctx({}))).toBe(inner);
+		expect(intentRenderer(def, ui)!.renderCall!({ command: "ls" }, theme, ctx({}))).toBe(inner);
 	});
 
 	it("gives the inner renderer its own last component, not the wrapper", () => {
 		const lasts: unknown[] = [];
 		const def = { renderCall: (_a: any, _t: any, c: any) => { lasts.push(c.lastComponent); return new Text("x"); } };
-		const r = intentRenderer("t", def, ui)!.renderCall!;
+		const r = intentRenderer(def, ui)!.renderCall!;
 		const state = {};
 		const first = r({ i: "go" }, theme, ctx(state));
 		r({ i: "go" }, theme, ctx(state, first));
@@ -147,30 +147,50 @@ describe("intentRenderer", () => {
 
 	it("does not touch the shared state object", () => {
 		const state = {};
-		intentRenderer("t", { renderCall: () => new Text("x") }, ui)!.renderCall!({ i: "go" }, theme, ctx(state));
+		intentRenderer({ renderCall: () => new Text("x") }, ui)!.renderCall!({ i: "go" }, theme, ctx(state));
 		expect(Object.keys(state)).toEqual([]);
 	});
 
 	it("keeps other definition slots (renderResult, label)", () => {
 		const renderResult = () => new Text("r");
-		const out = intentRenderer("t", { label: "T", renderCall: () => new Text("x"), renderResult }, ui) as any;
+		const out = intentRenderer({ label: "T", renderCall: () => new Text("x"), renderResult }, ui) as any;
 		expect(out.renderResult).toBe(renderResult);
 		expect(out.label).toBe("T");
 	});
 
-	it("leaves self-shell tools (edit) unchanged", () => {
-		const def = { renderShell: "self", renderCall: () => new Text("x") };
-		expect(intentRenderer("edit", def, ui)).toBe(def);
-	});
-
-	it("leaves built-ins without renderCall unchanged (HTML export draws them natively)", () => {
-		expect(intentRenderer("read", undefined, ui)).toBeUndefined();
+	it("leaves definitions without renderCall unchanged (HTML export draws them natively)", () => {
+		expect(intentRenderer(undefined, ui)).toBeUndefined();
 		const def = { label: "Read" };
-		expect(intentRenderer("read", def, ui)).toBe(def);
+		expect(intentRenderer(def, ui)).toBe(def);
+	});
+});
+
+describe("IntentTracker (working line = intent of newest running call)", () => {
+	it("shows the newest call's intent and updates it while it streams", () => {
+		const t = new IntentTracker();
+		expect(t.set("a", "read con")).toBe("read con");
+		expect(t.set("a", "read config")).toBe("read config");
+		expect(t.set("b", "list files")).toBe("list files");
+		expect(t.set("a", "read config file")).toBe("list files");
 	});
 
-	it("renders a fallback (name + args without i) for other tools without renderCall", () => {
-		const out = intentRenderer("acm_status", undefined, ui)!.renderCall!({ i: "Check context", x: 1 }, theme, ctx({})) as any;
-		expect(out.children.map((c: any) => c.text)).toEqual(["Check context", 'acm_status {"x":1}']);
+	it("hands the line to the newest call still running when one ends", () => {
+		const t = new IntentTracker();
+		t.set("a", "A"); t.set("b", "B"); t.set("c", "C");
+		expect(t.end("c")).toBe("B");
+		expect(t.end("a")).toBe("B");
+	});
+
+	it("keeps the last intent when no call is left, until clear", () => {
+		const t = new IntentTracker();
+		t.set("a", "A");
+		expect(t.end("a")).toBe("A");
+		t.clear();
+		expect(t.end("x")).toBeUndefined();
+	});
+
+	it("ignores empty intents", () => {
+		const t = new IntentTracker();
+		expect(t.set("a", "  . ")).toBeUndefined();
 	});
 });
