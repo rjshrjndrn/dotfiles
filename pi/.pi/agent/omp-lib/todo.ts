@@ -98,7 +98,7 @@ const ROMAN: [number, string][] = [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1
 const roman = (n: number) => ROMAN.reduce((s, [v, r]) => { for (; n >= v; n -= v) s += r; return s; }, "");
 const more = (n: number, what: string) => `… ${n} more ${what}${n === 1 ? "" : "s"}`;
 
-type Measure = { truncateToWidth(s: string, w: number): string; visibleWidth(s: string): number };
+export type Measure = { truncateToWidth(s: string, w: number): string; visibleWidth(s: string): number };
 
 /** The active phase's rows in task order: all when they fit, else its last closed task and at most 5 open tasks. */
 function activeTasks(tasks: Task[]): { tasks: Task[]; hidden: number } {
@@ -149,4 +149,14 @@ export function renderTodo(all: Phase[], width: number, theme: any, ui: Measure)
 		if (end < phases.length) rows.push({ text: theme.fg("muted", more(phases.length - end, "stage")) });
 	}
 	return [head, ...tree(rows, " ")].map((l) => ui.truncateToWidth(l, width));
+}
+
+const MARK: Record<Status, string> = { pending: "[ ]", in_progress: "[>]", completed: "[x]", abandoned: "[-]" };
+
+/** The list as the model reads it in the tool result. */
+export function listText(phases: Phase[]): string {
+	const tasks = phases.flatMap((p) => p.tasks);
+	if (!tasks.length) return "Todo: empty";
+	const body = phases.filter((p) => p.tasks.length).flatMap((p) => [p.name, ...p.tasks.map((t) => `  ${MARK[t.status]} ${t.content}`)]);
+	return [`Todo ${tasks.filter(isClosed).length}/${tasks.length}`, ...body].join("\n");
 }

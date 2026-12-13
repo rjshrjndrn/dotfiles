@@ -6,15 +6,19 @@
  * children (for the parent's tree); off in other headless runs. PI_NO_INTENT=1 disables.
  *
  * compactRows: one line per tool call ("19:45:55 ✓ read <intent> 5ms"); Ctrl+O shows full cards.
+ *
+ * todo: the model's step list for the session, drawn above the input bar (omp-lib/todo-module.ts).
  */
 import { type ExtensionAPI, sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
 import { Box, Container, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { CallStore, compactRow } from "../omp-lib/compact-row.ts";
 import { IntentTracker, injectIntent, intentOn, skipTools } from "../omp-lib/intent.ts";
+import { todoModule } from "../omp-lib/todo-module.ts";
 
 export default function omp(pi: ExtensionAPI) {
 	intent(pi);
 	compactRows(pi);
+	todoModule(pi, { truncateToWidth, visibleWidth });
 }
 
 function compactRows(pi: ExtensionAPI) {
