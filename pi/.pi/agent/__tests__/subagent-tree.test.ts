@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatTree } from "../subagent-lib/tree.ts";
+import { formatTree, resultLine } from "../subagent-lib/tree.ts";
 
 /**
  * Subagent tree above the input bar. A running child shows a header and its
@@ -72,5 +72,35 @@ describe("formatTree", () => {
 			" └─ 19:45:55 ✓ bash count 1.0s",
 			" +2 more subagents",
 		]);
+	});
+});
+
+/**
+ * A background result message, collapsed: one line in the row format, cost last.
+ *   19:46:07 ✓ subagent sub-1 "count to 10" 1m12s $0.04
+ * Old messages only have { id }: the message time and the id.
+ */
+describe("resultLine", () => {
+	const done = { id: "sub-1-mx1-ab12", state: "done", task: "count\nto 10", startedAt: T, endedAt: T + 72000, cost: 0.04 };
+	const line = (d: object, width = 200) => resultLine(d as any, T + 99000, width, theme, ui);
+
+	it("a finished child: end time, glyph, id, task, duration, cost", () => {
+		expect(line(done)).toBe(' 19:47:07 ✓ subagent sub-1 "count to 10" 1m12s $0.04');
+	});
+
+	it("a failed child shows the state as the error, and no cost when there is none", () => {
+		expect(line({ ...done, state: "failed", cost: undefined, endedAt: T + 5000 })).toBe(
+			' 19:46:00 ✗ subagent sub-1 "count to 10" — failed 5.0s',
+		);
+	});
+
+	it("an old message with only an id uses the message time", () => {
+		expect(line({ id: "sub-3-mx1-ab12" })).toBe(" 19:47:34 ✓ subagent sub-3");
+	});
+
+	it("a narrow line cuts the task, not the duration or the cost", () => {
+		const l = line({ ...done, task: "a very long task ".repeat(10) }, 50);
+		expect(l.length).toBeLessThanOrEqual(50);
+		expect(l.endsWith(" 1m12s $0.04")).toBe(true);
 	});
 });

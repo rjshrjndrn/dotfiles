@@ -17,11 +17,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { buildArgs, formatEntry, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
-import { formatTree } from "../subagent-lib/tree.ts";
+import { formatTree, type ResultDetails, resultLine } from "../subagent-lib/tree.ts";
 
 // Same runtime + script as the parent, so the child runs the same pi version.
 // Copied from pi's examples/extensions/subagent.
@@ -61,6 +61,13 @@ export default function (pi: ExtensionAPI) {
       const shown = () => runner.list().filter((e) => !dismissed.has(e.id));
       return { render: (width: number) => formatTree(shown(), Date.now(), width, theme, measure), invalidate() {} };
     });
+  });
+  // A background result: one line, Ctrl+O shows the full text. The model always gets the full text.
+  pi.registerMessageRenderer<ResultDetails>("subagent-result", (message, { expanded, outputPad }, theme) => {
+    const text = typeof message.content === "string" ? message.content : message.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+    if (expanded || !message.details) return new Markdown(text, outputPad, 0, getMarkdownTheme());
+    const d = message.details;
+    return { render: (width: number) => [resultLine(d, message.timestamp, width, theme, { truncateToWidth, visibleWidth })], invalidate() {} };
   });
   pi.on("input", () => {
     for (const e of runner.list()) if (e.state !== "running") dismissed.add(e.id);
@@ -110,8 +117,10 @@ export default function (pi: ExtensionAPI) {
       done.then((e) => {
         if (e.killed) return;
         const r = toText(id, e);
+        const { state, model, task, startedAt, endedAt, cost } = runner.get(id) ?? {};
+        const details: ResultDetails = { id, state, model, task, startedAt, endedAt, cost };
         pi.sendMessage(
-          { customType: "subagent-result", content: `Subagent ${id} finished:\n\n${r.text}`, display: true, details: { id } },
+          { customType: "subagent-result", content: `Subagent ${id} finished:\n\n${r.text}`, display: true, details },
           { deliverAs: "followUp", triggerTurn: true },
         );
       }).catch((err) => ui?.notify(`subagent ${id}: result lost: ${err}`, "error")); // an unhandled rejection would stop pi

@@ -34,3 +34,22 @@ export function formatTree(entries: Entry[], now: number, width: number, theme: 
 	out.push(` ${theme.fg("muted", `+${blocks.length - shown} more subagents`)}`);
 	return out;
 }
+
+/** Saved with a background result message, so resume draws the same line. Old messages have only the id. */
+export type ResultDetails = Partial<Pick<Entry, "state" | "model" | "task" | "startedAt" | "endedAt" | "cost">> & { id: string };
+
+/** A collapsed result message: one row line, the cost after the duration. */
+export function resultLine(d: ResultDetails, timestamp: number, width: number, theme: any, ui: Measure): string {
+	const failed = d.state === "failed" || d.state === "killed";
+	const task = d.task ? ` "${d.task.replace(/\s+/g, " ")}"` : "";
+	const cost = d.cost === undefined ? "" : ` ${theme.fg("muted", `$${d.cost.toFixed(2)}`)}`;
+	const line = {
+		tool: "subagent",
+		label: shortId(d.id) + task,
+		time: d.endedAt ?? timestamp,
+		status: failed ? "error" : "ok",
+		error: failed ? d.state : undefined,
+		durationMs: d.startedAt !== undefined && d.endedAt !== undefined ? d.endedAt - d.startedAt : undefined,
+	} as const;
+	return formatLine(line, theme, " ", width - ui.visibleWidth(cost), ui) + cost;
+}
