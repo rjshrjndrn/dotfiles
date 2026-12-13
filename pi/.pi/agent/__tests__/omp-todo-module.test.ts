@@ -25,7 +25,7 @@ function load(branch: object[] = [], env: Record<string, string> = {}) {
 		registerCommand: (n: string, c: any) => (commands[n] = c),
 	};
 	todoModule(pi as any, measure, env);
-	const tui = { requestRender: vi.fn() };
+	const tui = { requestRender: vi.fn(), terminal: { rows: 40 } };
 	const ctx = {
 		hasUI: true,
 		ui: { setWidget: (_k: string, f: any) => (widget = f(tui, theme)), notify: vi.fn() },
@@ -36,6 +36,7 @@ function load(branch: object[] = [], env: Record<string, string> = {}) {
 		tools, commands, handlers, ctx, tui, call,
 		start: () => handlers.session_start({}, ctx),
 		lines: () => widget?.render(80) ?? [],
+		mouse: (e: object) => widget.handleMouse({ type: "click", button: "left", x: 0, y: 0, ...e }),
 	};
 }
 
@@ -104,6 +105,69 @@ describe("todo module", () => {
 		expect(m.lines()).toEqual([]);
 		await m.call({ op: "append", items: ["c"] });
 		expect(m.lines()).toHaveLength(4);
+	});
+
+	/**
+	 * Expand: a left click on the widget, or /todo expand, switches between the
+	 * collapsed and the expanded view. Other mouse events stay with pi, so the
+	 * wheel scrolls and a drag selects text. A new list starts collapsed.
+	 */
+	describe("expand", () => {
+		const eight = async () => {
+			const m = load();
+			m.start();
+			await m.call({ op: "init", items: ["a", "b", "c", "d", "e", "f", "g", "h"] });
+			return m;
+		};
+
+		it("a left click switches the view and is handled", async () => {
+			const m = await eight();
+			expect(m.lines()).toHaveLength(7); // collapsed: 5 tasks + "… 3 more tasks"
+			expect(m.mouse({})).toEqual({ handled: true });
+			expect(m.lines()).toHaveLength(9);
+			m.mouse({});
+			expect(m.lines()).toHaveLength(7);
+		});
+
+		it("press, drag, wheel and other buttons are not handled and change nothing", async () => {
+			const m = await eight();
+			for (const e of [{ type: "press" }, { type: "release" }, { type: "drag" }, { type: "wheel", button: "none" }, { button: "right" }])
+				expect(m.mouse(e)).toBeUndefined();
+			expect(m.lines()).toHaveLength(7);
+		});
+
+		it("the expanded view is capped at half the terminal rows", async () => {
+			const m = await eight();
+			(m.tui as any).terminal.rows = 10;
+			m.mouse({});
+			expect(m.lines()).toHaveLength(5);
+		});
+
+		it("/todo expand switches the view, shows a hidden list, and says which view", async () => {
+			const m = await eight();
+			await m.commands.todo.handler("", m.ctx);
+			await m.commands.todo.handler("expand", m.ctx);
+			expect(m.lines()).toHaveLength(9);
+			expect(m.ctx.ui.notify).toHaveBeenLastCalledWith("Todo list expanded", "info");
+			await m.commands.todo.handler(" expand ", m.ctx);
+			expect(m.lines()).toHaveLength(7);
+			expect(m.ctx.ui.notify).toHaveBeenLastCalledWith("Todo list collapsed", "info");
+		});
+
+		it("a new list (init) starts collapsed; done keeps the view (Fable F3)", async () => {
+			const m = await eight();
+			m.mouse({});
+			await m.call({ op: "done", task: "a" });
+			expect(m.lines()).toHaveLength(9);
+			await m.call({ op: "init", items: ["a", "b", "c", "d", "e", "f", "g", "h"] });
+			expect(m.lines()).toHaveLength(7);
+		});
+
+		it("a hidden list ignores clicks", async () => {
+			const m = await eight();
+			await m.commands.todo.handler("", m.ctx);
+			expect(m.mouse({})).toBeUndefined();
+		});
 	});
 
 	it("/todo shows or hides the list", async () => {

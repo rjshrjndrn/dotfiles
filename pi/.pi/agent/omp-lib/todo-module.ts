@@ -18,16 +18,18 @@ export function todoModule(pi: ExtensionAPI, measure: Measure, env: Record<strin
 	if (env.PI_SUBAGENT) return; // a child's list would show nowhere
 	let phases: Phase[] = [];
 	let hidden = false;
+	let expanded = false; // a click on the widget or /todo expand; a new or auto-hidden list starts collapsed
 	// Reminders: count per user prompt; progress = tool work since the prompt or the last reminder (Fable F2).
 	let reminders = 0;
 	let progress = false;
 	// Dropped on each session_start: a captured tui belongs to the old session.
-	let tui: { requestRender(): void } | undefined;
+	let tui: { requestRender(): void; terminal?: { rows: number } } | undefined;
 	const redraw = () => tui?.requestRender();
 	const allClosed = () => phases.flatMap((p) => p.tasks).every(isClosed);
 	const rebuildFrom = (ctx: any) => {
 		phases = rebuild(ctx.sessionManager.getBranch());
 		hidden = allClosed();
+		expanded = false;
 		redraw();
 	};
 
@@ -35,7 +37,17 @@ export function todoModule(pi: ExtensionAPI, measure: Measure, env: Record<strin
 		tui = undefined;
 		if (ctx.hasUI) ctx.ui.setWidget("todo", (t: any, theme: any) => {
 			tui = t;
-			return { render: (width: number) => (hidden ? [] : renderTodo(phases, width, theme, measure)), invalidate() {} };
+			const maxRows = () => Math.max(4, Math.floor((t.terminal?.rows ?? 40) / 2)); // Fable F1: the chat keeps half
+			return {
+				render: (width: number) => (hidden ? [] : renderTodo(phases, width, theme, measure, { expanded, maxRows: maxRows() })),
+				// Only a left click: press, drag and wheel stay with pi for text selection and scrolling.
+				handleMouse: (e: any) => {
+					if (hidden || e.type !== "click" || e.button !== "left") return undefined;
+					expanded = !expanded;
+					return { handled: true };
+				},
+				invalidate() {},
+			};
 		});
 		rebuildFrom(ctx);
 	});
@@ -47,6 +59,7 @@ export function todoModule(pi: ExtensionAPI, measure: Measure, env: Record<strin
 		}
 		if (allClosed() && !hidden) {
 			hidden = true;
+			expanded = false;
 			redraw();
 		}
 	});
@@ -66,8 +79,15 @@ export function todoModule(pi: ExtensionAPI, measure: Measure, env: Record<strin
 		return { entries: [...event.entries, { type: "custom_message", customType: "todo-reminder", content, display: false }], continue: true };
 	});
 	pi.registerCommand("todo", {
-		description: "Show or hide the todo list",
-		handler: async (_args, ctx) => {
+		description: "Show or hide the todo list; /todo expand shows all tasks (or click the list)",
+		handler: async (args, ctx) => {
+			if (args.trim() === "expand") {
+				expanded = !expanded;
+				hidden = false;
+				redraw();
+				ctx.ui.notify(expanded ? "Todo list expanded" : "Todo list collapsed", "info");
+				return;
+			}
 			hidden = !hidden;
 			redraw();
 			ctx.ui.notify(hidden ? "Todo list hidden" : "Todo list shown", "info");
@@ -93,6 +113,7 @@ export function todoModule(pi: ExtensionAPI, measure: Measure, env: Record<strin
 			if (params.op !== "view") {
 				phases = r.phases;
 				hidden = false;
+				if (params.op === "init") expanded = false;
 				redraw();
 			}
 			return { content: [{ type: "text", text: listText(r.phases) }], details: { op: params.op, phases: r.phases } };
