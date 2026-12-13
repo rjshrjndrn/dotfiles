@@ -3,46 +3,11 @@
 // (tool-execution.js:182), so the first call of a message draws the lines of all its calls.
 // Expanded (Ctrl+O): each row draws its own card.
 import { extractIntent } from "./intent.ts";
+import { type Activity, type Measure, type Status, callLabel, errorSummary, formatLine } from "./line.ts";
 
-export type Status = "pending" | "ok" | "error";
-export type Line = { tool: string; label: string; time?: number; status: Status; durationMs?: number; error?: string; expanded?: boolean };
+export type Line = Activity & { expanded?: boolean };
 
 const BG: Record<Status, string> = { pending: "toolPendingBg", ok: "toolSuccessBg", error: "toolErrorBg" };
-const GLYPH: Record<Status, [string, string]> = { pending: ["muted", "…"], ok: ["success", "✓"], error: ["error", "✗"] };
-
-const clean = (s: string) =>
-	s.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").trim().split("\n")[0].replace(/[\t\r ]+/g, " ").trim();
-
-/** The intent, else the first string arg (not "i"): one clean line. */
-export function callLabel(args: Record<string, unknown> | undefined, useIntent: boolean): string {
-	if (useIntent) {
-		const { intent } = extractIntent(args);
-		if (intent) return clean(intent);
-	}
-	const first = Object.entries(args ?? {}).find(([k, v]) => k !== "i" && typeof v === "string");
-	return first ? clean(first[1] as string) : "";
-}
-
-/** "[exit code N]" for bash, else the first non-empty line. */
-export function errorSummary(text: string): string | undefined {
-	const exit = /Command exited with code (\d+)\s*$/.exec(text);
-	if (exit) return `[exit code ${exit[1]}]`;
-	const first = text.split("\n").map(clean).find(Boolean);
-	return first || undefined;
-}
-
-export function formatDuration(ms: number | undefined): string {
-	if (ms === undefined) return "";
-	if (ms < 1000) return `${Math.round(ms)}ms`;
-	if (ms < 59950) return `${(ms / 1000).toFixed(1)}s`;
-	const s = Math.round(ms / 1000);
-	return `${Math.floor(s / 60)}m${s % 60}s`;
-}
-
-const clock = (t: number) => {
-	const d = new Date(t);
-	return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
-};
 
 // shortcut: lines live for the whole process (a few short strings per call), prune them if sessions get huge.
 export class CallStore {
@@ -92,12 +57,10 @@ export class CallStore {
 	}
 }
 
-type UI = {
+type UI = Measure & {
 	Text: new (text: string, x: number, y: number) => any;
 	Container: new () => any;
 	Box: new (paddingX: number, paddingY: number, bgFn: (text: string) => string) => any;
-	truncateToWidth: (text: string, width: number) => string;
-	visibleWidth: (text: string) => number;
 };
 
 // Row data lives in pi's per-row state: renderer resolution may create a new wrapper per render.
@@ -111,22 +74,8 @@ const resultText = (result: any) =>
 export function compactRow(toolName: string, def: any, store: CallStore, ui: UI, useIntent: boolean): any {
 	const statusOf = (c: any): Status => (c.isError ? "error" : c.isPartial ? "pending" : "ok");
 
-	/** One line; only the label is cut, so error and duration stay visible. */
-	const format = (line: Line, theme: any, pad: string, width: number) => {
-		const [color, glyph] = GLYPH[line.status];
-		const head = pad + [
-			line.time === undefined ? "" : theme.fg("muted", clock(line.time)),
-			theme.fg(color, glyph),
-			theme.fg("accent", line.tool),
-		].filter(Boolean).join(" ");
-		const tail = [line.error ? theme.fg("error", `— ${line.error}`) : "", theme.fg("muted", formatDuration(line.durationMs))]
-			.filter(Boolean).join(" ");
-		const room = width - ui.visibleWidth(head) - ui.visibleWidth(tail) - 2;
-		const label = room > 0 && line.label ? ui.truncateToWidth(line.label, room) : "";
-		return ui.truncateToWidth([head, label, tail].filter(Boolean).join(" "), width);
-	};
 	const linesOf = (ids: string[], theme: any, pad: string) => ({
-		render: (width: number) => ids.map((m) => store.line(m)).filter((l) => !l.expanded).map((l) => format(l, theme, pad, width)),
+		render: (width: number) => ids.map((m) => store.line(m)).filter((l) => !l.expanded).map((l) => formatLine(l, theme, pad, width, ui)),
 		invalidate() {},
 	});
 

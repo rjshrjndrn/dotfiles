@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { callLabel, errorSummary, formatDuration, CallStore, compactRow } from "../omp-lib/compact-row.ts";
+import { CallStore, compactRow } from "../omp-lib/compact-row.ts";
 
 /**
  * OMP compact rows (port of oh-my-pi display.toolActivity "concise").
@@ -15,38 +15,6 @@ import { callLabel, errorSummary, formatDuration, CallStore, compactRow } from "
 
 const call = (id: string, name = "read", args: object = { path: `/${id}` }) => ({ type: "toolCall", id, name, arguments: args });
 const msg = (content: any[], timestamp = new Date(2026, 0, 1, 19, 45, 55).getTime()) => ({ role: "assistant", timestamp, content });
-
-describe("callLabel", () => {
-	it("uses the intent when allowed", () => {
-		expect(callLabel({ i: "Reading preset.", path: "/a" }, true)).toBe("Reading preset");
-	});
-	it("else uses the first string arg's first line, cleaned", () => {
-		expect(callLabel({ i: "x", timeout: 5, command: "  echo a\necho b" }, false)).toBe("echo a");
-		expect(callLabel({ path: "a\tb\u001b[31m" }, true)).toBe("a b");
-		expect(callLabel({ n: 1 }, true)).toBe("");
-	});
-});
-
-describe("errorSummary", () => {
-	it("bash exit code from the last line", () => {
-		expect(errorSummary("bash: cfg: command not found\n\nCommand exited with code 127")).toBe("[exit code 127]");
-	});
-	it("else the first non-empty line", () => {
-		expect(errorSummary("\n  ENOENT: no\tsuch \u001b[31mfile\nstack")).toBe("ENOENT: no such file");
-		expect(errorSummary("")).toBeUndefined();
-	});
-});
-
-describe("formatDuration", () => {
-	it("ms, seconds, minutes", () => {
-		expect(formatDuration(5)).toBe("5ms");
-		expect(formatDuration(6500)).toBe("6.5s");
-		expect(formatDuration(125000)).toBe("2m5s");
-		expect(formatDuration(59999)).toBe("1m0s");
-		expect(formatDuration(119999)).toBe("2m0s");
-		expect(formatDuration(undefined)).toBe("");
-	});
-});
 
 describe("CallStore", () => {
 	it("ingest learns group, tool and time; returns ids whose group changed", () => {
