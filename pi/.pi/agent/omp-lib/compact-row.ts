@@ -133,7 +133,7 @@ export function compactRow(toolName: string, def: any, store: CallStore, ui: UI,
 		renderShell: "self",
 		renderCall(args: any, theme: any, c: any) {
 			const id = c.toolCallId;
-			const expanded = c.expanded ? true : undefined; // undefined = default, so it is no change
+			const expanded = c.expanded ? true : undefined; // undefined = collapsed, same as a line never set
 			// A partial pass (HTML export) must not reset a finished line.
 			const done = c.isPartial ? {} : { status: statusOf(c), durationMs: c.durationMs };
 			record(id, { tool: toolName, label: callLabel(args, useIntent), expanded, ...done });

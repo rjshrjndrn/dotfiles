@@ -62,7 +62,6 @@ describe("CallStore", () => {
 		expect(s.ingest(msg([call("a"), call("b")])).sort()).toEqual(["a", "b"]);
 		expect(s.ingest(msg([call("a"), call("b")]))).toEqual([]);
 		expect(s.line("b")).toEqual({ tool: "read", label: "", status: "pending", time: new Date(2026, 0, 1, 19, 45, 55).getTime() });
-		expect(s.line("b").time).toBe(new Date(2026, 0, 1, 19, 45, 55).getTime());
 		expect(s.ingest({ role: "user", content: [call("z")] })).toEqual([]);
 	});
 
