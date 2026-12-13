@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { injectIntent, extractIntent, skipTools, intentRenderer, IntentTracker } from "../omp-lib/intent.ts";
+import { injectIntent, extractIntent, skipTools, IntentTracker } from "../omp-lib/intent.ts";
 
 /**
  * OMP intent module (port of oh-my-pi "intent tracing").
@@ -10,7 +10,6 @@ import { injectIntent, extractIntent, skipTools, intentRenderer, IntentTracker }
  * - Tools whose pi-side schema rejects unknown fields, or that already own
  *   an `i` field, are left alone (pi validates before tool_call can strip it).
  * - Before execution `i` is stripped; the tool sees its normal args.
- * - The TUI row shows the intent as a header above the tool's own render.
  */
 
 const I = { type: "string", description: "concise intent" };
@@ -103,65 +102,6 @@ describe("extractIntent", () => {
 
 	it("handles missing args", () => {
 		expect(extractIntent(undefined)).toEqual({ intent: undefined, args: {} });
-	});
-});
-
-describe("intentRenderer", () => {
-	class Text {
-		constructor(public text: string) {}
-		setText(t: string) { this.text = t; }
-	}
-	class Container {
-		children: unknown[] = [];
-		addChild(c: unknown) { this.children.push(c); }
-	}
-	const ui = { Text, Container } as any;
-	const theme = { fg: (_c: string, s: string) => s, bold: (s: string) => s } as any;
-	const ctx = (state: object, lastComponent?: unknown) => ({ state, lastComponent, args: {} }) as any;
-
-	it("puts the intent header above the inner render; inner sees args without i", () => {
-		let seen: any;
-		const def = { renderCall: (args: any) => { seen = args; return new Text(`bash ${args.command}`); } };
-		const out = intentRenderer(def, ui)!.renderCall!({ i: "List files", command: "ls" }, theme, ctx({})) as any;
-		expect(seen).toEqual({ command: "ls" });
-		expect(out.children.map((c: any) => c.text)).toEqual(["List files", "bash ls"]);
-	});
-
-	it("returns the inner render alone when there is no intent", () => {
-		const inner = new Text("x");
-		const def = { renderCall: () => inner };
-		expect(intentRenderer(def, ui)!.renderCall!({ command: "ls" }, theme, ctx({}))).toBe(inner);
-	});
-
-	it("gives the inner renderer its own last component, not the wrapper", () => {
-		const lasts: unknown[] = [];
-		const def = { renderCall: (_a: any, _t: any, c: any) => { lasts.push(c.lastComponent); return new Text("x"); } };
-		const r = intentRenderer(def, ui)!.renderCall!;
-		const state = {};
-		const first = r({ i: "go" }, theme, ctx(state));
-		r({ i: "go" }, theme, ctx(state, first));
-		expect(lasts[0]).toBeUndefined();
-		expect(lasts[1]).toBeInstanceOf(Text);
-		expect(lasts[1]).not.toBe(first);
-	});
-
-	it("does not touch the shared state object", () => {
-		const state = {};
-		intentRenderer({ renderCall: () => new Text("x") }, ui)!.renderCall!({ i: "go" }, theme, ctx(state));
-		expect(Object.keys(state)).toEqual([]);
-	});
-
-	it("keeps other definition slots (renderResult, label)", () => {
-		const renderResult = () => new Text("r");
-		const out = intentRenderer({ label: "T", renderCall: () => new Text("x"), renderResult }, ui) as any;
-		expect(out.renderResult).toBe(renderResult);
-		expect(out.label).toBe("T");
-	});
-
-	it("leaves definitions without renderCall unchanged (HTML export draws them natively)", () => {
-		expect(intentRenderer(undefined, ui)).toBeUndefined();
-		const def = { label: "Read" };
-		expect(intentRenderer(def, ui)).toBe(def);
 	});
 });
 

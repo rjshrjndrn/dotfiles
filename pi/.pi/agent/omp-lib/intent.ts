@@ -50,27 +50,6 @@ export function extractIntent(args: Record<string, unknown> | undefined): { inte
 	return { intent: intent || undefined, args: rest };
 }
 
-type UI = { Text: new (text: string, x: number, y: number) => any; Container: new () => any };
-
-/** Wrap a tool definition's renderCall: intent header above the tool's own render. */
-export function intentRenderer(def: any, ui: UI): any {
-	if (!def?.renderCall) return def; // HTML export draws built-ins natively
-	const inners = new WeakMap<object, unknown>(); // keyed by row state; state is shared with the tool's renderers
-	return {
-		...def,
-		renderCall(rawArgs: any, theme: any, context: any) {
-			const { intent, args } = extractIntent(rawArgs);
-			const inner = def.renderCall(args, theme, { ...context, args, lastComponent: inners.get(context.state) });
-			inners.set(context.state, inner);
-			if (!intent) return inner;
-			const box = new ui.Container();
-			box.addChild(new ui.Text(theme.fg("accent", intent), 0, 0));
-			box.addChild(inner);
-			return box;
-		},
-	};
-}
-
 /** Working-line text: the intent of the newest call still running; the last one stays until clear(). */
 export class IntentTracker {
 	#running = new Map<string, string>();
