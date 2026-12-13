@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apply, type Phase, rebuild } from "../omp-lib/todo.ts";
+import { apply, type Phase, rebuild, renderTodo } from "../omp-lib/todo.ts";
 
 /**
  * The todo list of one session. `apply` takes the old phases and one tool call,
@@ -120,5 +120,61 @@ describe("todo rebuild", () => {
 
 	it("is empty when the branch has no todo result", () => {
 		expect(rebuild([])).toEqual([]);
+	});
+});
+
+/**
+ * The widget above the input bar (OMP's collapsed view). Progress counts all
+ * phases; the window starts at the active phase (the first with open tasks).
+ * The active phase shows all its tasks when they are 6 or fewer, else its last
+ * closed task and at most 5 open tasks, in task order; up to
+ * 4 later phases show only their title. One phase: tasks hang off TODO.
+ *   TODO 1/4
+ *   ├─ II. Fix · 0/2
+ *   │  ├─ ☐ c
+ *   │  └─ ☐ d
+ *   └─ III. Verify · 0/1
+ */
+describe("renderTodo", () => {
+	const theme = { fg: (_c: string, s: string) => s, bold: (s: string) => s, strikethrough: (s: string) => `~${s}~` } as any;
+	const ui = { truncateToWidth: (s: string, w: number) => s.slice(0, w), visibleWidth: (s: string) => s.length };
+	const render = (p: Phase[], width = 80) => renderTodo(p, width, theme, ui);
+	const init = (list: [string, string[]][]) => ok([], { op: "init", list: list.map(([phase, items]) => ({ phase, items })) });
+
+	it("no tasks, no lines", () => {
+		expect(render([])).toEqual([]);
+	});
+
+	it("one phase of at most 6 tasks: all tasks in order, closed ones struck", () => {
+		const p = ok(ok(ok([], { op: "init", items: ["a", "b", "c"] }), { op: "done", task: "a" }), { op: "drop", task: "c" });
+		expect(render(p)).toEqual([" TODO 2/3", " ├─ ☑ ~a~", " ├─ ☐ b", " └─ ☒ ~c~"]);
+	});
+
+	it("many phases: the window starts at the active phase", () => {
+		const p = ok(init([["Investigate", ["a"]], ["Fix", ["c", "d"]], ["Verify", ["e"]]]), { op: "done", task: "a" });
+		expect(render(p)).toEqual([" TODO 1/4", " ├─ II. Fix · 0/2", " │  ├─ ☐ c", " │  └─ ☐ d", " └─ III. Verify · 0/1"]);
+	});
+
+	it("the active phase shows its last closed task and at most 5 open tasks", () => {
+		const p = ok(ok([], { op: "init", items: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }), { op: "done", task: ["a", "b"] });
+		expect(render(p)).toEqual([" TODO 2/9", " ├─ ☑ ~b~", " ├─ ☐ c", " ├─ ☐ d", " ├─ ☐ e", " ├─ ☐ f", " ├─ ☐ g", " └─ … 2 more tasks"]);
+	});
+
+	it("6 open tasks show all 6, because a summary line would hide only 1", () => {
+		expect(render(ok([], { op: "init", items: ["a", "b", "c", "d", "e", "f"] }))).toHaveLength(7);
+	});
+
+	it("up to 4 later phases, then a summary", () => {
+		const p = init(["A", "B", "C", "D", "E", "F", "G"].map((n) => [n, [n.toLowerCase()]] as [string, string[]]));
+		expect(render(p).slice(-3)).toEqual([" ├─ IV. D · 0/1", " ├─ V. E · 0/1", " └─ … 2 more stages"]);
+	});
+
+	it("all closed: the last phase stays in view", () => {
+		const p = ok(init([["A", ["a"]], ["B", ["b"]]]), { op: "done", task: ["a", "b"] });
+		expect(render(p)).toEqual([" TODO 2/2", " └─ II. B · 1/1", "    └─ ☑ ~b~"]);
+	});
+
+	it("cuts lines to the width", () => {
+		expect(render(ok([], { op: "init", items: ["a very long task name"] }), 12)).toEqual([" TODO 0/1", " └─ ☐ a very"]);
 	});
 });

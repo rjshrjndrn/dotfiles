@@ -91,3 +91,62 @@ export function rebuild(entries: { type: string; message?: any }[]): Phase[] {
 	}
 	return [];
 }
+
+const ACTIVE_TASKS = 5;
+const LATER_PHASES = 4;
+const ROMAN: [number, string][] = [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
+const roman = (n: number) => ROMAN.reduce((s, [v, r]) => { for (; n >= v; n -= v) s += r; return s; }, "");
+const more = (n: number, what: string) => `… ${n} more ${what}${n === 1 ? "" : "s"}`;
+
+type Measure = { truncateToWidth(s: string, w: number): string; visibleWidth(s: string): number };
+
+/** The active phase's rows in task order: all when they fit, else its last closed task and at most 5 open tasks. */
+function activeTasks(tasks: Task[]): { tasks: Task[]; hidden: number } {
+	if (tasks.length <= ACTIVE_TASKS + 1) return { tasks, hidden: 0 };
+	const open = tasks.filter((t) => !isClosed(t));
+	if (!open.length) return { tasks: tasks.slice(-ACTIVE_TASKS - 1), hidden: 0 };
+	const start = Math.max(0, open.findIndex((t) => t.status === "in_progress"));
+	// A summary line that hides only 1 task costs the same as that task.
+	const shown = open.length <= ACTIVE_TASKS + 1 ? open : open.slice(start, start + ACTIVE_TASKS);
+	const keep = new Set([...tasks.filter(isClosed).slice(-1), ...shown]);
+	return { tasks: tasks.filter((t) => keep.has(t)), hidden: open.length - shown.length };
+}
+
+/** The widget lines: TODO done/total, then the window from the active phase. */
+export function renderTodo(all: Phase[], width: number, theme: any, ui: Measure): string[] {
+	const phases = all.filter((p) => p.tasks.length);
+	if (!phases.length) return [];
+	const tasks = phases.flatMap((p) => p.tasks);
+	const branch = (s: string) => theme.fg("dim", s);
+	const task = (t: Task) => {
+		const [color, box] = { pending: ["dim", "☐"], in_progress: ["accent", "☐"], completed: ["success", "☑"], abandoned: ["error", "☒"] }[t.status];
+		return theme.fg(color, `${box} ${isClosed(t) ? theme.strikethrough(t.content) : t.content}`);
+	};
+	/** Rows under one parent: ├─ for each but the last, └─ for the last; children under a row get │ or blank. */
+	const tree = (rows: { text: string; children?: string[] }[], pad: string): string[] =>
+		rows.flatMap((r, i) => {
+			const last = i === rows.length - 1;
+			return [pad + branch(last ? "└─ " : "├─ ") + r.text, ...(r.children ?? []).map((c) => pad + branch(last ? "   " : "│  ") + c)];
+		});
+	const taskRows = (p: Phase) => {
+		const { tasks, hidden } = activeTasks(p.tasks);
+		return [...tasks.map((t) => ({ text: task(t) })), ...(hidden ? [{ text: theme.fg("muted", more(hidden, "task")) }] : [])];
+	};
+
+	const head = ` ${theme.bold(theme.fg("accent", "TODO"))} ${theme.fg("muted", `${tasks.filter(isClosed).length}/${tasks.length}`)}`;
+	let rows;
+	if (phases.length === 1) rows = taskRows(phases[0]);
+	else {
+		const first = phases.findIndex((p) => p.tasks.some((t) => !isClosed(t)));
+		const active = first < 0 ? phases.length - 1 : first;
+		const end = Math.min(phases.length, active + 1 + LATER_PHASES);
+		rows = phases.slice(active, end).map((p, k) => {
+			const name = `${roman(active + k + 1)}. ${p.name}`;
+			const title = k === 0 ? theme.bold(theme.fg("accent", name)) : theme.fg("muted", name);
+			const text = `${title}${theme.fg("dim", ` · ${p.tasks.filter(isClosed).length}/${p.tasks.length}`)}`;
+			return k === 0 ? { text, children: tree(taskRows(p), "") } : { text };
+		});
+		if (end < phases.length) rows.push({ text: theme.fg("muted", more(phases.length - end, "stage")) });
+	}
+	return [head, ...tree(rows, " ")].map((l) => ui.truncateToWidth(l, width));
+}
