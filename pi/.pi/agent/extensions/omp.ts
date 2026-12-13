@@ -4,13 +4,34 @@
  * intent: the model writes a short "i" field in each tool call. The working line
  * shows the intent of the newest running call; bash rows show it as a header.
  * TUI only (headless/subagent runs skip it). PI_NO_INTENT=1 disables.
+ *
+ * readGroup: consecutive read calls in one message draw as one "read (N)" tree row.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Container, Text } from "@earendil-works/pi-tui";
+import { Box, Container, Text } from "@earendil-works/pi-tui";
 import { IntentTracker, injectIntent, intentRenderer, skipTools } from "../omp-lib/intent.ts";
+import { ReadGroupStore, groupedRead } from "../omp-lib/read-group.ts";
 
 export default function omp(pi: ExtensionAPI) {
 	intent(pi);
+	readGroup(pi);
+}
+
+function readGroup(pi: ExtensionAPI) {
+	const store = new ReadGroupStore();
+	const learn = (message: any) => {
+		if (message?.role !== "assistant") return;
+		for (const id of store.ingest(message.content)) store.invalidators.get(id)?.();
+	};
+	// message_end too: providers that do not stream create rows at tool_execution_start.
+	pi.on("message_update", (event) => learn(event.message));
+	pi.on("message_end", (event) => learn(event.message));
+	// /reload and resume draw rows before session_start: scan all branches, then redraw.
+	pi.on("session_start", (_event, ctx) => {
+		for (const e of ctx.sessionManager.getEntries() as any[]) if (e.type === "message") learn(e.message);
+		for (const redraw of store.invalidators.values()) redraw();
+	});
+	pi.registerToolRenderer((toolName, next) => (toolName === "read" ? groupedRead(next(), store, { Text, Container, Box }) : next()));
 }
 
 function intent(pi: ExtensionAPI) {
