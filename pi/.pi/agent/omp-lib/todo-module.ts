@@ -43,9 +43,10 @@ export function todoModule(pi: ExtensionAPI, measure: Measure, env: Record<strin
 	});
 	pi.registerCommand("todo", {
 		description: "Show or hide the todo list",
-		handler: async () => {
+		handler: async (_args, ctx) => {
 			hidden = !hidden;
 			redraw();
+			ctx.ui.notify(hidden ? "Todo list hidden" : "Todo list shown", "info");
 		},
 	});
 	pi.registerTool({

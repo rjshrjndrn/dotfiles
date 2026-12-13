@@ -28,7 +28,7 @@ function load(branch: object[] = [], env: Record<string, string> = {}) {
 	const tui = { requestRender: vi.fn() };
 	const ctx = {
 		hasUI: true,
-		ui: { setWidget: (_k: string, f: any) => (widget = f(tui, theme)) },
+		ui: { setWidget: (_k: string, f: any) => (widget = f(tui, theme)), notify: vi.fn() },
 		sessionManager: { getBranch: () => branch },
 	};
 	const call = (params: object) => tools.todo.execute("id", params, undefined, undefined, ctx);
@@ -112,7 +112,9 @@ describe("todo module", () => {
 		await m.call({ op: "init", items: ["a"] });
 		await m.commands.todo.handler("", m.ctx);
 		expect(m.lines()).toEqual([]);
+		expect(m.ctx.ui.notify).toHaveBeenLastCalledWith("Todo list hidden", "info");
 		await m.commands.todo.handler("", m.ctx);
 		expect(m.lines()).toHaveLength(2);
+		expect(m.ctx.ui.notify).toHaveBeenLastCalledWith("Todo list shown", "info");
 	});
 });
