@@ -12,6 +12,8 @@ import { Type } from "typebox";
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
+  // A subagent child has no saved session, so a name is a wasted call.
+  if (process.env.PI_SUBAGENT) return;
   // Register the tool
   pi.registerTool({
     name: "name_session",
