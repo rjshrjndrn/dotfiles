@@ -10,6 +10,7 @@
  *        ├─ wait: true  ──▶ await child ──▶ tool result (Esc: move to background)
  *        └─ wait: false ──▶ return id now ──▶ on close: sendMessage(followUp, triggerTurn)
  *   subagent_ctl {action: list|status|kill, id?}
+ *   tree above the input bar: running children with their last calls; finished ones until the next prompt
  *   session_shutdown ──▶ kill running children
  */
 
@@ -18,7 +19,9 @@ import * as path from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
-import { buildArgs, formatEntry, formatStatus, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { buildArgs, formatEntry, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
+import { formatTree } from "../subagent-lib/tree.ts";
 
 // Same runtime + script as the parent, so the child runs the same pi version.
 // Copied from pi's examples/extensions/subagent.
@@ -37,11 +40,31 @@ export default function (pi: ExtensionAPI) {
   // A child's background grandchild would die when the child exits; only the main agent spawns.
   if (process.env.PI_SUBAGENT) return;
   const runner = new Runner();
-  // Footer status. Dropped on shutdown: a captured ctx throws after session replacement.
-  let ui: { setStatus(key: string, text: string | undefined): void; notify(msg: string, type?: "error"): void } | undefined;
-  runner.onChange = () => ui?.setStatus("subagent", formatStatus(runner.list()));
+  // Dropped on shutdown: a captured ctx throws after session replacement.
+  let ui: { notify(msg: string, type?: "error"): void } | undefined;
+  let tui: { requestRender(): void } | undefined;
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  const dismissed = new Set<string>(); // finished children hidden since the next prompt
+  const redraw = () => {
+    tui?.requestRender();
+    const running = runner.running() > 0;
+    if (running && !ticker) ticker = setInterval(() => tui?.requestRender(), 1000); // the age counts up
+    if (!running && ticker) ticker = void clearInterval(ticker);
+  };
+  runner.onChange = redraw;
   pi.on("session_start", (_e, ctx) => {
-    if (ctx.hasUI) ui = ctx.ui;
+    if (!ctx.hasUI) return;
+    ui = ctx.ui;
+    const measure = { truncateToWidth, visibleWidth };
+    ctx.ui.setWidget("subagents", (t, theme) => {
+      tui = t;
+      const shown = () => runner.list().filter((e) => !dismissed.has(e.id));
+      return { render: (width: number) => formatTree(shown(), Date.now(), width, theme, measure), invalidate() {} };
+    });
+  });
+  pi.on("input", () => {
+    for (const e of runner.list()) if (e.state !== "running") dismissed.add(e.id);
+    redraw();
   });
 
   pi.registerTool({
@@ -130,7 +153,8 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", async () => {
-    ui = undefined;
+    ui = tui = undefined;
+    if (ticker) ticker = void clearInterval(ticker);
     await runner.shutdown(2000);
   });
 }

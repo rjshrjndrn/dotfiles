@@ -163,15 +163,6 @@ export function formatEntry(e: Entry, now: number): string {
   return s;
 }
 
-/** Footer text for running children, undefined when none run. */
-export function formatStatus(entries: Entry[]): string | undefined {
-  const run = entries.filter((e) => e.state === "running");
-  if (!run.length) return undefined;
-  const shown = run.slice(0, 3).map((e) => `${e.id} ${short(e.model)}`);
-  if (run.length > 3) shown.push(`+${run.length - 3} more`);
-  return `⧗ ${run.length} subagent${run.length > 1 ? "s" : ""}: ${shown.join(", ")}`;
-}
-
 export class Runner {
   private seq = 0;
   private children = new Map<string, { kill: (graceMs?: number) => void; done: Promise<Exit> }>();
