@@ -112,8 +112,30 @@ function activeTasks(tasks: Task[]): { tasks: Task[]; hidden: number } {
 	return { tasks: tasks.filter((t) => keep.has(t)), hidden: open.length - shown.length };
 }
 
-/** The widget lines: TODO done/total, then the window from the active phase. */
-export function renderTodo(all: Phase[], width: number, theme: any, ui: Measure): string[] {
+/** At most `max` lines that keep line `focus`, with a count line for those cut above and below. */
+function fit(lines: string[], max: number, focus: number, note: (n: number) => string): string[] {
+	if (lines.length <= max) return lines;
+	for (let k = max - 1; k > 0; k--) {
+		const start = Math.max(0, Math.min(focus - 1, lines.length - k));
+		const above = start;
+		const below = lines.length - start - k;
+		if (k + (above ? 1 : 0) + (below ? 1 : 0) <= max)
+			return [...(above ? [note(above)] : []), ...lines.slice(start, start + k), ...(below ? [note(below)] : [])];
+	}
+	return lines.slice(0, max);
+}
+
+/**
+ * The widget lines: TODO done/total, then the window from the active phase.
+ * Expanded: every phase and task, at most maxRows lines around the task in progress.
+ */
+export function renderTodo(
+	all: Phase[],
+	width: number,
+	theme: any,
+	ui: Measure,
+	{ expanded = false, maxRows = Infinity }: { expanded?: boolean; maxRows?: number } = {},
+): string[] {
 	const phases = all.filter((p) => p.tasks.length);
 	if (!phases.length) return [];
 	const tasks = phases.flatMap((p) => p.tasks);
@@ -129,7 +151,7 @@ export function renderTodo(all: Phase[], width: number, theme: any, ui: Measure)
 			return [pad + branch(last ? "└─ " : "├─ ") + r.text, ...(r.children ?? []).map((c) => pad + branch(last ? "   " : "│  ") + c)];
 		});
 	const taskRows = (p: Phase) => {
-		const { tasks, hidden } = activeTasks(p.tasks);
+		const { tasks, hidden } = expanded ? { tasks: p.tasks, hidden: 0 } : activeTasks(p.tasks);
 		return [...tasks.map((t) => ({ text: task(t) })), ...(hidden ? [{ text: theme.fg("muted", more(hidden, "task")) }] : [])];
 	};
 
@@ -139,22 +161,30 @@ export function renderTodo(all: Phase[], width: number, theme: any, ui: Measure)
 	else {
 		const first = phases.findIndex((p) => p.tasks.some((t) => !isClosed(t)));
 		const active = first < 0 ? phases.length - 1 : first;
-		const end = Math.min(phases.length, active + 1 + LATER_PHASES);
-		rows = phases.slice(active, end).map((p, k) => {
-			const name = `${roman(active + k + 1)}. ${p.name}`;
-			const title = k === 0 ? theme.bold(theme.fg("accent", name)) : theme.fg("muted", name);
+		const start = expanded ? 0 : active;
+		const end = expanded ? phases.length : Math.min(phases.length, active + 1 + LATER_PHASES);
+		rows = phases.slice(start, end).map((p, k) => {
+			const i = start + k;
+			const name = `${roman(i + 1)}. ${p.name}`;
+			const title = i === active ? theme.bold(theme.fg("accent", name)) : theme.fg("muted", name);
 			const text = `${title}${theme.fg("dim", ` · ${p.tasks.filter(isClosed).length}/${p.tasks.length}`)}`;
-			return k === 0 ? { text, children: tree(taskRows(p), "") } : { text };
+			return expanded || i === active ? { text, children: tree(taskRows(p), "") } : { text };
 		});
 		if (end < phases.length) rows.push({ text: theme.fg("muted", more(phases.length - end, "stage")) });
-		if (active > 0) {
+		if (start > 0) {
 			// One row so the closed tasks that TODO n/m counts are not invisible.
 			const n = phases.slice(0, active).reduce((sum, p) => sum + p.tasks.length, 0);
 			const range = active === 1 ? "I" : `I–${roman(active)}`;
 			rows.unshift({ text: theme.fg("dim", `✓ ${range} done · ${n}/${n}`) });
 		}
 	}
-	return [head, ...tree(rows, " ")].map((l) => ui.truncateToWidth(l, width));
+	let body = tree(rows, " ");
+	if (expanded) {
+		const current = tasks.find((t) => t.status === "in_progress");
+		const focus = current ? body.findIndex((l) => l.includes(task(current))) : 0;
+		body = fit(body, maxRows - 1, focus, (n) => " " + theme.fg("muted", more(n, "row")));
+	}
+	return [head, ...body].map((l) => ui.truncateToWidth(l, width));
 }
 
 const MARK: Record<Status, string> = { pending: "[ ]", in_progress: "[>]", completed: "[x]", abandoned: "[-]" };

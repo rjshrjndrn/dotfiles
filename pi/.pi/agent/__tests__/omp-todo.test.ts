@@ -179,6 +179,39 @@ describe("renderTodo", () => {
 		expect(render(p)).toEqual([" TODO 2/2", " ├─ ✓ I done · 1/1", " └─ II. B · 1/1", "    └─ ☑ ~b~"]);
 	});
 
+	/** Expanded (click on the widget): every phase and task, capped at maxRows lines around the task in progress (Fable F1). */
+	const wide = (p: Phase[], maxRows = 40) => renderTodo(p, 80, theme, ui, { expanded: true, maxRows });
+
+	it("expanded: every phase with all its tasks, no summary rows", () => {
+		const p = ok(init([["A", ["a1", "a2"]], ["B", ["b"]], ["C", ["c"]]]), { op: "done", task: ["a1", "a2"] });
+		expect(wide(p)).toEqual([
+			" TODO 2/4",
+			" ├─ I. A · 2/2",
+			" │  ├─ ☑ ~a1~",
+			" │  └─ ☑ ~a2~",
+			" ├─ II. B · 0/1",
+			" │  └─ ☐ b",
+			" └─ III. C · 0/1",
+			"    └─ ☐ c",
+		]);
+	});
+
+	it("expanded: one phase shows all its tasks, more than the collapsed 6", () => {
+		const p = ok([], { op: "init", items: ["a", "b", "c", "d", "e", "f", "g", "h"] });
+		expect(wide(p)).toHaveLength(9);
+	});
+
+	it("expanded: over maxRows, a window keeps the task in progress, with a count above and below", () => {
+		const items = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+		const p = ok(ok([], { op: "init", items }), { op: "done", task: ["a", "b", "c", "d", "e"] });
+		expect(wide(p, 6)).toEqual([" TODO 5/10", " … 4 more rows", " ├─ ☑ ~e~", " ├─ ☐ f", " ├─ ☐ g", " … 3 more rows"]);
+	});
+
+	it("expanded: the window at the top has only a count below", () => {
+		const p = ok([], { op: "init", items: ["a", "b", "c", "d", "e", "f"] });
+		expect(wide(p, 4)).toEqual([" TODO 0/6", " ├─ ☐ a", " ├─ ☐ b", " … 4 more rows"]);
+	});
+
 	it("cuts lines to the width", () => {
 		expect(render(ok([], { op: "init", items: ["a very long task name"] }), 12)).toEqual([" TODO 0/1", " └─ ☐ a very"]);
 	});
