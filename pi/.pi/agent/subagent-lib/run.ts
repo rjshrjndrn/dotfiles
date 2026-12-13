@@ -145,9 +145,9 @@ export type Entry = {
   callCount: number;
 };
 
-const short = (model?: string) => model?.split("/").pop() ?? "default";
+export const short = (model?: string) => model?.split("/").pop() ?? "default";
 
-const age = (ms: number) => {
+export const age = (ms: number) => {
   const s = Math.floor(ms / 1000);
   return s >= 60 ? `${Math.floor(s / 60)}m${s % 60}s` : `${s}s`;
 };
