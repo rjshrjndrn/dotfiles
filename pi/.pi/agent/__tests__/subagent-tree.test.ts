@@ -104,3 +104,11 @@ describe("resultLine", () => {
 		expect(l.endsWith(" 1m12s $0.04")).toBe(true);
 	});
 });
+
+describe("session name", () => {
+	it("the tree and the result line show a named session", () => {
+		const e = { id: "sub-3-mx1-ab12", model: "anthropic/claude-fable-5-2", task: "t", cwd: "/", startedAt: T, state: "running", calls: [], callCount: 0, session: "review" };
+		expect(formatTree([e] as any, T + 5000, 200, theme, ui)[0]).toContain("sub-3 [review] ");
+		expect(resultLine({ id: "sub-3-mx1-ab12", session: "review" } as any, T, 200, theme, ui)).toBe(" 19:45:55 ✓ subagent sub-3 [review]");
+	});
+});

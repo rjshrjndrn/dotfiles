@@ -7,7 +7,7 @@ const shortId = (id: string) => id.split("-").slice(0, 2).join("-"); // sub-1-<t
 function block(e: Entry, now: number, width: number, theme: any, ui: Measure): string[] {
 	const running = e.state === "running";
 	const glyph = running ? theme.fg("accent", "⧗") : e.state === "done" ? theme.fg("success", "✓") : theme.fg("error", "✗");
-	const head = ` ${glyph} ${shortId(e.id)} ${short(e.model)} ${theme.fg("muted", age((e.endedAt ?? now) - e.startedAt))}`;
+	const head = ` ${glyph} ${shortId(e.id)}${e.session ? ` [${e.session}]` : ""} ${short(e.model)} ${theme.fg("muted", age((e.endedAt ?? now) - e.startedAt))}`;
 	if (!running) {
 		const cost = e.cost === undefined ? "" : ` ${theme.fg("muted", `$${e.cost.toFixed(2)}`)}`;
 		return [ui.truncateToWidth(head + cost, width)];
@@ -36,7 +36,7 @@ export function formatTree(entries: Entry[], now: number, width: number, theme: 
 }
 
 /** Saved with a background result message, so resume draws the same line. Old messages have only the id. */
-export type ResultDetails = Partial<Pick<Entry, "state" | "model" | "task" | "startedAt" | "endedAt" | "cost">> & { id: string };
+export type ResultDetails = Partial<Pick<Entry, "state" | "model" | "task" | "startedAt" | "endedAt" | "cost" | "session">> & { id: string };
 
 /** A collapsed result message: one row line, the cost after the duration. */
 export function resultLine(d: ResultDetails, timestamp: number, width: number, theme: any, ui: Measure): string {
@@ -45,7 +45,7 @@ export function resultLine(d: ResultDetails, timestamp: number, width: number, t
 	const cost = d.cost === undefined ? "" : ` ${theme.fg("muted", `$${d.cost.toFixed(2)}`)}`;
 	const line = {
 		tool: "subagent",
-		label: shortId(d.id) + task,
+		label: shortId(d.id) + (d.session ? ` [${d.session}]` : "") + task,
 		time: d.endedAt ?? timestamp,
 		status: failed ? "error" : "ok",
 		error: failed ? d.state : undefined,

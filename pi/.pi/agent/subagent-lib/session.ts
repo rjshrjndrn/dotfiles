@@ -3,7 +3,7 @@
  * so a reviewer keeps its earlier rounds. Outside pi's session dir, so /resume
  * does not list the children.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 export type SessionInfo = { cwd: string; rounds: number; contextTokens: number };
@@ -40,4 +40,35 @@ export function readSession(file: string): SessionInfo | undefined {
 export function sessionMarker(name: string, s: SessionInfo): string {
 	const marker = `[${name}: ${s.rounds <= 1 ? "new" : `round ${s.rounds}`} · ctx ${Math.round(s.contextTokens / 1000)}k]`;
 	return s.contextTokens >= LARGE ? `${marker} Large context: for a new topic, use a new session name.` : marker;
+}
+
+const real = (p: string) => {
+	try {
+		return realpathSync(p);
+	} catch {
+		return p;
+	}
+};
+
+/** The checks before a named child starts; an error means nothing runs. */
+export function prepare(
+	name: string,
+	o: { parentId: string; parentFile: string | undefined; root: string; cwd: string; busy: (file: string) => string | undefined },
+): { file: string } | { error: string } {
+	const bad = checkName(name);
+	if (bad) return { error: bad };
+	if (!o.parentFile) return { error: "A named session needs a saved parent session (this one runs with --no-session)." };
+	const file = sessionPath(o.root, o.parentId, name);
+	const running = o.busy(file);
+	if (running) return { error: `Session "${name}" is busy: ${running} still runs on it. Wait for it, or use another name.` };
+	const first = readSession(file)?.cwd;
+	// pi pins the start directory of a session; a different cwd would be ignored without a word.
+	if (first && real(first) !== real(o.cwd)) return { error: `Session "${name}" started in ${first}, not ${o.cwd}. Use another name for another directory.` };
+	return { file };
+}
+
+/** The marker for a finished round. */
+export function markerFor(name: string, file: string): string {
+	const s = readSession(file);
+	return s ? sessionMarker(name, s) : `[${name}: no session file]`;
 }

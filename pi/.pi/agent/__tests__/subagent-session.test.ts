@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkName, readSession, sessionMarker, sessionPath } from "../subagent-lib/session.ts";
+import { checkName, markerFor, prepare, readSession, sessionMarker, sessionPath } from "../subagent-lib/session.ts";
 
 /**
  * A named subagent keeps its pi session across calls, scoped to the parent
@@ -73,5 +73,37 @@ describe("sessionMarker", () => {
 		expect(sessionMarker("review", { cwd: "/w", rounds: 4, contextTokens: 183_000 })).toBe(
 			"[review: round 4 · ctx 183k] Large context: for a new topic, use a new session name.",
 		);
+	});
+});
+
+/** The checks before a named child starts. Each failure is an error result, nothing runs. */
+describe("prepare", () => {
+	const root = mkdtempSync(path.join(tmpdir(), "subroot-"));
+	const work = mkdtempSync(path.join(tmpdir(), "subwork-")); // macOS: /var/… is a link to /private/var/…
+	const base = { parentId: "p1", parentFile: "/sessions/p1.jsonl", root, cwd: work, busy: () => undefined };
+
+	it("a valid first call gives the file under root/parentId", () => {
+		expect(prepare("review", base)).toEqual({ file: path.join(root, "p1", "review.jsonl") });
+	});
+	it("a bad name is an error", () => {
+		expect(prepare("../x", base)).toEqual({ error: expect.stringMatching(/session name/) });
+	});
+	it("a parent without a session file is an error", () => {
+		expect(prepare("review", { ...base, parentFile: undefined })).toEqual({ error: expect.stringMatching(/saved parent session/) });
+	});
+	it("a running child on the same file is an error that names it", () => {
+		expect(prepare("review", { ...base, busy: () => "sub-3-x-y" })).toEqual({ error: expect.stringMatching(/sub-3-x-y/) });
+	});
+	it("a later call from another directory is an error; the same directory by its real path is not", () => {
+		mkdirSync(path.join(root, "p1"), { recursive: true });
+		writeFileSync(path.join(root, "p1", "review.jsonl"), JSON.stringify({ type: "session", cwd: realpathSync(work) }) + "\n");
+		expect(prepare("review", base)).toEqual({ file: path.join(root, "p1", "review.jsonl") });
+		expect(prepare("review", { ...base, cwd: tmpdir() })).toEqual({ error: expect.stringMatching(/started in/) });
+	});
+});
+
+describe("markerFor", () => {
+	it("a child that wrote no session file says so", () => {
+		expect(markerFor("review", "/nope/review.jsonl")).toBe("[review: no session file]");
 	});
 });

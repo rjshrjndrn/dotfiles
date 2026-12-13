@@ -5,8 +5,8 @@
  * "review the arch with fable". No roles, no session: the main agent
  * writes the full instruction and picks model, tools and cwd.
  *
- *   subagent {task, model?, tools?, cwd?, wait?}
- *        │ spawn pi --mode json -p --no-session
+ *   subagent {task, model?, tools?, cwd?, wait?, session?}
+ *        │ spawn pi --mode json -p --no-session  (session: --session ~/.pi/agent/subagent-sessions/<parent>/<name>.jsonl)
  *        ├─ wait: true  ──▶ await child ──▶ tool result (Esc: move to background)
  *        └─ wait: false ──▶ return id now ──▶ on close: sendMessage(followUp, triggerTurn)
  *   subagent_ctl {action: list|status|kill, id?}
@@ -15,6 +15,7 @@
  */
 
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { Type } from "typebox";
 import { type ExtensionAPI, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
@@ -22,6 +23,9 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { buildArgs, formatEntry, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 import { formatTree, type ResultDetails, resultLine } from "../subagent-lib/tree.ts";
+import { markerFor, prepare } from "../subagent-lib/session.ts";
+
+const SESSION_ROOT = path.join(os.homedir(), ".pi", "agent", "subagent-sessions");
 
 // Same runtime + script as the parent, so the child runs the same pi version.
 // Copied from pi's examples/extensions/subagent.
@@ -78,7 +82,7 @@ export default function (pi: ExtensionAPI) {
     name: "subagent",
     label: "Subagent",
     description:
-      "Run a task in an ephemeral child pi with its own fresh context, e.g. a review with another model. " +
+      "Run a task in a child pi with its own context (fresh, unless you give a session name), e.g. a review with another model. " +
       "The child sees nothing of this conversation. Write `task` like a reference paper: " +
       "(1) known facts with exact file paths, line numbers, values and decisions already made, " +
       "marked 'verify, do not trust' where unproven, so the child does not spend turns finding them again; " +
@@ -88,6 +92,9 @@ export default function (pi: ExtensionAPI) {
       "tools: comma list, e.g. read,grep,find,ls for read-only (default: all tools). " +
       "cwd: run dir, e.g. another worktree (default: current). " +
       "wait: true if your next step needs the result (returns it here). " +
+      "session: a name (e.g. review) to keep the child's context across calls in this session, for review rounds on one topic. " +
+      "The result starts with [name: new | round N · ctx Nk]; 'new' means the child has no earlier rounds. " +
+      "Use a new name for a new topic. In a later round, say which files changed since the last one. " +
       "false to run in background: you get an id now and the result arrives later as a message, " +
       "so end your turn if you have nothing else to do.",
     parameters: Type.Object({
@@ -96,31 +103,43 @@ export default function (pi: ExtensionAPI) {
       tools: Type.Optional(Type.String({ description: "Comma-separated tool allowlist" })),
       cwd: Type.Optional(Type.String({ description: "Working directory for the child" })),
       wait: Type.Optional(Type.Boolean({ description: "Wait for the result (default false)" })),
+      session: Type.Optional(Type.String({ description: "Name of a session to keep across calls, e.g. review" })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const parent = {
         model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
         thinking: ctx.thinkingLevel,
       };
-      const inv = getPiInvocation(buildArgs(params, parent));
       const cwd = path.resolve(ctx.cwd, params.cwd ?? ".");
-      const { id, done } = runner.start({ ...inv, cwd, meta: { model: params.model ?? parent.model, task: params.task } });
+      const name = params.session;
+      let sessionFile: string | undefined;
+      if (name !== undefined) {
+        const sm = ctx.sessionManager;
+        // No await from here to runner.start: parallel calls on one name see each other as busy.
+        const p = prepare(name, { parentId: sm.getSessionId(), parentFile: sm.getSessionFile(), root: SESSION_ROOT, cwd, busy: (f) => runner.busy(f) });
+        if ("error" in p) return { content: [{ type: "text", text: p.error }], details: {}, isError: true };
+        sessionFile = p.file;
+        fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
+      }
+      const inv = getPiInvocation(buildArgs({ ...params, sessionFile }, parent));
+      const { id, done } = runner.start({ ...inv, cwd, meta: { model: params.model ?? parent.model, task: params.task, session: name, sessionFile } });
+      const withMarker = (text: string) => (name !== undefined && sessionFile ? `${markerFor(name, sessionFile)}\n\n${text}` : text);
 
       if (params.wait) {
         const e = await waitOrDetach(done, signal);
         if (e !== "detached") {
           const r = toText(id, e);
-          return { content: [{ type: "text", text: r.text }], details: { id }, isError: r.isError };
+          return { content: [{ type: "text", text: withMarker(r.text) }], details: { id }, isError: r.isError };
         }
       }
 
       done.then((e) => {
         if (e.killed) return;
         const r = toText(id, e);
-        const { state, model, task, startedAt, endedAt, cost } = runner.get(id) ?? {};
-        const details: ResultDetails = { id, state, model, task, startedAt, endedAt, cost };
+        const { state, model, task, startedAt, endedAt, cost, session } = runner.get(id) ?? {};
+        const details: ResultDetails = { id, state, model, task, startedAt, endedAt, cost, session };
         pi.sendMessage(
-          { customType: "subagent-result", content: `Subagent ${id} finished:\n\n${r.text}`, display: true, details },
+          { customType: "subagent-result", content: `Subagent ${id} finished:\n\n${withMarker(r.text)}`, display: true, details },
           { deliverAs: "followUp", triggerTurn: true },
         );
       }).catch((err) => ui?.notify(`subagent ${id}: result lost: ${err}`, "error")); // an unhandled rejection would stop pi
