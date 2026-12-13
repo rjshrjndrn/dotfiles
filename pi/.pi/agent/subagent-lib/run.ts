@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
+import { type Activity, callLabel, errorSummary } from "../omp-lib/line.ts";
 
 export type Task = { task: string; model?: string; tools?: string };
 export type Parent = { model?: string; thinking?: string };
@@ -25,14 +26,16 @@ export function buildArgs(t: Task, parent: Parent): string[] {
 
 const newParsed = (): Parsed => ({ text: "", usage: { input: 0, output: 0, cost: 0, turns: 0 } });
 
-/** Fold one JSON-mode line into r. Only assistant message_end events count. */
-function parseLine(r: Parsed, line: string): void {
-  let ev: any;
+const parseJson = (line: string): any => {
   try {
-    ev = JSON.parse(line);
+    return JSON.parse(line);
   } catch {
-    return;
+    return undefined;
   }
+};
+
+/** Fold one JSON-mode event into r. Only assistant message_end events count. */
+function foldUsage(r: Parsed, ev: any): void {
   const m = ev?.type === "message_end" ? ev.message : undefined;
   if (m?.role !== "assistant") return;
   r.usage.turns++;
@@ -48,7 +51,7 @@ function parseLine(r: Parsed, line: string): void {
 
 export function parseOutput(stdout: string): Parsed {
   const r = newParsed();
-  for (const line of stdout.split("\n")) parseLine(r, line);
+  for (const line of stdout.split("\n")) foldUsage(r, parseJson(line));
   return r;
 }
 
@@ -98,6 +101,33 @@ export function waitOrDetach(done: Promise<Exit>, signal?: AbortSignal): Promise
   });
 }
 
+export type Call = Activity & { id: string };
+const KEEP_CALLS = 3;
+
+/** Fold one tool event into a child's last calls; true when they changed. */
+export function foldCall(e: { calls: Call[]; callCount: number }, ev: any, now: number): boolean {
+  if (!ev?.toolCallId) return false;
+  if (ev.type === "tool_execution_start") {
+    e.calls.push({ id: ev.toolCallId, tool: ev.toolName ?? "?", label: callLabel(ev.args, true), time: now, status: "pending" });
+    e.callCount++;
+    if (e.calls.length > KEEP_CALLS) {
+      // A call that still runs must stay visible, so the oldest finished call goes first.
+      const done = e.calls.findIndex((c) => c.status !== "pending");
+      e.calls.splice(done === -1 ? 0 : done, 1);
+    }
+    return true;
+  }
+  const c = ev.type === "tool_execution_end" ? e.calls.find((x) => x.id === ev.toolCallId) : undefined;
+  if (!c) return false;
+  c.status = ev.isError ? "error" : "ok";
+  c.durationMs = ev.durationMs ?? now - (c.time ?? now); // absent when the tool did not run
+  if (ev.isError) {
+    const text = (ev.result?.content ?? []).filter((p: any) => p?.type === "text").map((p: any) => p.text).join("\n");
+    c.error = errorSummary(text);
+  }
+  return true;
+}
+
 export type State = "running" | "done" | "failed" | "killed";
 export type Entry = {
   id: string;
@@ -110,6 +140,9 @@ export type Entry = {
   exitCode?: number | null;
   cost?: number;
   log?: string;
+  /** Last calls while running (empty when finished), and the total. */
+  calls: Call[];
+  callCount: number;
 };
 
 const short = (model?: string) => model?.split("/").pop() ?? "default";
@@ -172,7 +205,7 @@ export class Runner {
   } {
     // Unique across sessions: per-process seq + ms timestamp + random.
     const id = `sub-${++this.seq}-${Date.now().toString(36)}-${randomBytes(2).toString("hex")}`;
-    const entry: Entry = { id, model: o.meta?.model, task: o.meta?.task ?? "", cwd: o.cwd, startedAt: Date.now(), state: "running" };
+    const entry: Entry = { id, model: o.meta?.model, task: o.meta?.task ?? "", cwd: o.cwd, startedAt: Date.now(), state: "running", calls: [], callCount: 0 };
     this.entries.set(id, entry);
     if (!existsSync(o.cwd)) {
       // spawn would report ENOENT for the binary, which hides the real cause
@@ -188,8 +221,7 @@ export class Runner {
         appendFileSync(entry.log!, `${line}\n`);
       } catch {}
     };
-    // These repeat data already in message_end / tool_execution_end and made up ~80% of the file.
-    const logOut = (line: string) => line && !REPEATS.test(line) && log(line);
+    // REPEATS repeat data already in message_end / tool_execution_end and made up ~80% of the log.
     try {
       mkdirSync(logDir, { recursive: true });
     } catch {}
@@ -200,6 +232,13 @@ export class Runner {
     });
     // Parse lines as they arrive so the full JSON stream is never held in memory.
     const parsed = newParsed();
+    const onLine = (line: string) => {
+      if (!line || REPEATS.test(line)) return; // no fold needs them; tool_execution_update can be large
+      log(line);
+      const ev = parseJson(line);
+      foldUsage(parsed, ev);
+      if (foldCall(entry, ev, Date.now())) this.onChange?.();
+    };
     let partial = "";
     let stderr = "";
     let killed = false;
@@ -208,10 +247,7 @@ export class Runner {
     child.stdout!.on("data", (d: string) => {
       const lines = (partial + d).split("\n");
       partial = lines.pop()!;
-      for (const line of lines) {
-        parseLine(parsed, line);
-        logOut(line);
-      }
+      for (const line of lines) onLine(line);
     });
     child.stderr!.on("data", (d: string) => {
       stderr = (stderr + d).slice(-STDERR_TAIL);
@@ -225,14 +261,14 @@ export class Runner {
     const done = new Promise<Exit>((resolve) => {
       const finish = (exitCode: number | null, signal: string | null = null) => {
         if (!this.children.delete(id)) return; // "error" and "close" can both fire
-        parseLine(parsed, partial);
-        logOut(partial);
+        onLine(partial);
         const cost = parsed.usage.cost;
         Object.assign(entry, {
           state: killed ? "killed" : exitCode === 0 ? "done" : "failed",
           endedAt: Date.now(),
           exitCode,
           cost: cost || undefined,
+          calls: [],
         });
         resolve({ exitCode, signal, parsed, stderr, killed });
         this.onChange?.();

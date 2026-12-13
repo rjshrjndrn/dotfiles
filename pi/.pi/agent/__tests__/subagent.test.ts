@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
+import { buildArgs, parseOutput, formatResult, formatEntry, formatStatus, toText, Runner, waitOrDetach, foldCall } from "../subagent-lib/run.ts";
 
 /**
  * Subagent Behavior
@@ -418,5 +418,89 @@ describe("waitOrDetach", () => {
     const { done } = runner.start({ command: node, args: ["-e", "setTimeout(()=>{},200)"], cwd: process.cwd() });
     expect(await waitOrDetach(done, ac.signal)).toBe("detached");
     await done;
+  });
+});
+
+/**
+ * Calls of each child, for the tree above the input bar: the last 3 calls
+ * (a call that still runs stays before a finished one) and a total count.
+ */
+describe("foldCall", () => {
+  const start = (id: string, args: object = { i: "read the config", path: "/a" }, toolName = "read") =>
+    ({ type: "tool_execution_start", toolCallId: id, toolName, args });
+  const end = (id: string, o: object = {}) => ({ type: "tool_execution_end", toolCallId: id, isError: false, durationMs: 8, ...o });
+  const fresh = () => ({ calls: [] as any[], callCount: 0 });
+
+  it("start adds a pending call with the intent as label, else the first string arg", () => {
+    const e = fresh();
+    expect(foldCall(e, start("a"), 1000)).toBe(true);
+    expect(foldCall(e, start("b", { command: "ls -la", timeout: 5 }, "bash"), 1001)).toBe(true);
+    expect(e.calls).toEqual([
+      { id: "a", tool: "read", label: "read the config", time: 1000, status: "pending" },
+      { id: "b", tool: "bash", label: "ls -la", time: 1001, status: "pending" },
+    ]);
+    expect(e.callCount).toBe(2);
+  });
+
+  it("end sets ok and the duration; without durationMs it uses now - start", () => {
+    const e = fresh();
+    foldCall(e, start("a"), 1000);
+    foldCall(e, start("b"), 1000);
+    expect(foldCall(e, end("b", { durationMs: undefined }), 1500)).toBe(true);
+    expect(foldCall(e, end("a"), 1600)).toBe(true);
+    expect(e.calls.map((c) => [c.id, c.status, c.durationMs])).toEqual([["a", "ok", 8], ["b", "ok", 500]]);
+  });
+
+  it("an error end keeps a short error text", () => {
+    const e = fresh();
+    foldCall(e, start("a", { command: "cfg" }, "bash"), 0);
+    const result = { content: [{ type: "text", text: "cfg: not found\n\nCommand exited with code 127" }] };
+    foldCall(e, end("a", { isError: true, result }), 5);
+    expect(e.calls[0]).toMatchObject({ status: "error", error: "[exit code 127]" });
+  });
+
+  it("ignores unknown ids, other events and events without an id", () => {
+    const e = fresh();
+    expect(foldCall(e, end("zz"), 0)).toBe(false);
+    expect(foldCall(e, { type: "message_end" }, 0)).toBe(false);
+    expect(foldCall(e, { type: "tool_execution_start", toolName: "bash" }, 0)).toBe(false);
+    expect(foldCall(e, undefined, 0)).toBe(false);
+    expect(e).toEqual(fresh());
+  });
+
+  it("keeps 3 calls: the oldest finished call goes first, a running call stays", () => {
+    const e = fresh();
+    foldCall(e, start("slow"), 0);
+    for (const id of ["b", "c", "d"]) {
+      foldCall(e, start(id), 1);
+      foldCall(e, end(id), 2);
+    }
+    expect(e.calls.map((c) => c.id)).toEqual(["slow", "c", "d"]);
+    expect(e.callCount).toBe(4);
+  });
+
+  it("with 4 running calls, the oldest goes", () => {
+    const e = fresh();
+    for (const id of ["a", "b", "c", "d"]) foldCall(e, start(id), 0);
+    expect(e.calls.map((c) => c.id)).toEqual(["b", "c", "d"]);
+  });
+});
+
+describe("Runner calls", () => {
+  const line = (o: object) => JSON.stringify(o);
+  it("shows calls in onChange while the child runs, and clears them when it ends", async () => {
+    const runner = new Runner();
+    const seen: string[][] = [];
+    runner.onChange = () => seen.push(runner.list()[0].calls.map((c) => `${c.id}:${c.status}`));
+    const script = [
+      `console.log(${JSON.stringify(line({ type: "tool_execution_start", toolCallId: "a", toolName: "bash", args: { i: "count" } }))})`,
+      `console.log(${JSON.stringify(line({ type: "tool_execution_update", toolCallId: "a" }))})`,
+      `setTimeout(() => console.log(${JSON.stringify(line({ type: "tool_execution_end", toolCallId: "a", isError: false, durationMs: 3 }))}), 100)`,
+      `setTimeout(() => {}, 200)`,
+    ].join(";");
+    const { done } = runner.start({ command: node, args: ["-e", script], cwd: "/tmp" });
+    await done;
+    expect(seen).toEqual([[], ["a:pending"], ["a:ok"], []]);
+    expect(runner.list()[0].callCount).toBe(1);
   });
 });
