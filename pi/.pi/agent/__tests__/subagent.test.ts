@@ -63,6 +63,12 @@ describe("buildArgs", () => {
     expect(buildArgs({ task: "@src/a.ts review" }, {}).at(-1)).toBe("Task: @src/a.ts review");
   });
 
+  it("a named session resumes its file instead of --no-session", () => {
+    expect(buildArgs({ task: "t", sessionFile: "/s/abc/review.jsonl" }, {})).toEqual([
+      "--mode", "json", "-p", "--session", "/s/abc/review.jsonl", "Task: t",
+    ]);
+  });
+
   it("omits --tools when tools are left out", () => {
     expect(buildArgs({ task: "t" }, {})).not.toContain("--tools");
   });
@@ -152,6 +158,19 @@ describe("toText", () => {
 });
 
 describe("Runner", () => {
+  it("busy(file) names the running child on a session file, until the child closes", async () => {
+    const runner = new Runner();
+    const { id, done } = runner.start({
+      command: node, args: ["-e", "setTimeout(()=>{},150)"], cwd: process.cwd(),
+      meta: { task: "t", session: "review", sessionFile: "/s/review.jsonl" },
+    });
+    expect(runner.busy("/s/review.jsonl")).toBe(id);
+    expect(runner.busy("/s/other.jsonl")).toBeUndefined();
+    expect(runner.get(id)?.session).toBe("review");
+    await done;
+    expect(runner.busy("/s/review.jsonl")).toBeUndefined();
+  });
+
   it("resolves with the child's output", async () => {
     const runner = new Runner();
     const script = `console.log(${JSON.stringify(ev("done"))})`;

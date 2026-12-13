@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { type Activity, callLabel, errorSummary } from "../omp-lib/line.ts";
 
-export type Task = { task: string; model?: string; tools?: string };
+export type Task = { task: string; model?: string; tools?: string; sessionFile?: string };
 export type Parent = { model?: string; thinking?: string };
 export type Usage = { input: number; output: number; cost: number; turns: number };
 export type Parsed = { text: string; model?: string; usage: Usage; error?: string; stopReason?: string };
@@ -15,7 +15,7 @@ const REPEATS = /^\{"type":"(message_update|message_start|tool_execution_update|
 const STDERR_TAIL = 4000;
 
 export function buildArgs(t: Task, parent: Parent): string[] {
-  const args = ["--mode", "json", "-p", "--no-session"];
+  const args = ["--mode", "json", "-p", ...(t.sessionFile ? ["--session", t.sessionFile] : ["--no-session"])];
   const model = t.model ?? parent.model;
   if (model) args.push("--model", model);
   if (!t.model && parent.thinking) args.push("--thinking", parent.thinking);
@@ -140,6 +140,9 @@ export type Entry = {
   exitCode?: number | null;
   cost?: number;
   log?: string;
+  /** A named session keeps its file across calls. */
+  session?: string;
+  sessionFile?: string;
   /** Last calls while running (empty when finished), and the total. */
   calls: Call[];
   callCount: number;
@@ -183,6 +186,11 @@ export class Runner {
     return this.entries.get(id);
   }
 
+  /** The running child on this session file: two writers would break it. */
+  busy(sessionFile: string): string | undefined {
+    return this.list().find((e) => e.state === "running" && e.sessionFile === sessionFile)?.id;
+  }
+
   /** Kill one running child. False if unknown or already finished. */
   kill(id: string): boolean {
     const c = this.children.get(id);
@@ -190,13 +198,13 @@ export class Runner {
     return !!c;
   }
 
-  start(o: { command: string; args: string[]; cwd: string; meta?: { model?: string; task: string } }): {
+  start(o: { command: string; args: string[]; cwd: string; meta?: { model?: string; task: string; session?: string; sessionFile?: string } }): {
     id: string;
     done: Promise<Exit>;
   } {
     // Unique across sessions: per-process seq + ms timestamp + random.
     const id = `sub-${++this.seq}-${Date.now().toString(36)}-${randomBytes(2).toString("hex")}`;
-    const entry: Entry = { id, model: o.meta?.model, task: o.meta?.task ?? "", cwd: o.cwd, startedAt: Date.now(), state: "running", calls: [], callCount: 0 };
+    const entry: Entry = { id, model: o.meta?.model, task: o.meta?.task ?? "", session: o.meta?.session, sessionFile: o.meta?.sessionFile, cwd: o.cwd, startedAt: Date.now(), state: "running", calls: [], callCount: 0 };
     this.entries.set(id, entry);
     if (!existsSync(o.cwd)) {
       // spawn would report ENOENT for the binary, which hides the real cause
