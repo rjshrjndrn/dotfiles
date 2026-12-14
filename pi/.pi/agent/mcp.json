@@ -47,23 +47,13 @@
       }
     },
     "notion": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote",
-        "https://mcp.notion.com/mcp"
-      ]
+      "url": "https://mcp.notion.com/mcp"
     },
     "cc": {
       "url": "https://mcp.context7.com/mcp"
     },
     "linear": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote",
-        "https://mcp.linear.app/mcp"
-      ]
+      "url": "https://mcp.linear.app/mcp"
     },
     "tinyfish": {
       "url": "https://agent.tinyfish.ai/mcp",
