@@ -5,6 +5,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { lastReply, PredictionController, shouldRequest, textOf } from "./prediction.ts";
+import { type GhostDeps, withGhost } from "./prediction-ghost.ts";
 
 export const PREDICTION_MODEL = { provider: "anthropic", id: "claude-haiku-5-5" };
 const TIMEOUT_MS = 15_000;
@@ -14,16 +15,24 @@ const CLEAR_ON = ["agent_start", "session_start", "session_tree", "session_compa
 export interface PredictionView {
 	/** The prediction for the current turn, or undefined. */
 	text(): string | undefined;
-	/** Called when the prediction changes (the input box repaints). */
-	onChange(fn: () => void): void;
+}
+
+/** pi's default editor class and the pi-tui helpers (passed in, so the tests need no terminal). */
+export interface PredictionDeps extends GhostDeps {
+	CustomEditor: new (tui: any, theme: any, keybindings: any) => any;
 }
 
 const lastMessageId = (entries: readonly any[]): string | undefined => entries.findLast((e) => e?.type === "message")?.id;
 
-export function predictionModule(pi: ExtensionAPI, env: Record<string, string | undefined> = process.env): PredictionView | undefined {
+export function predictionModule(
+	pi: ExtensionAPI,
+	deps: PredictionDeps,
+	env: Record<string, string | undefined> = process.env,
+): PredictionView | undefined {
 	if (env.PI_SUBAGENT) return undefined; // a child has no input box
 	let key: string | undefined;
 	let repaint = () => {};
+	const text = () => (key ? controller.text(key) : undefined);
 	// Set at each request: the registry and model of the session that asked.
 	let call: { registry: any; model: any } | undefined;
 	const controller = new PredictionController({
@@ -33,8 +42,28 @@ export function predictionModule(pi: ExtensionAPI, env: Record<string, string | 
 		onChange: () => repaint(),
 	});
 
+	// Wrap the editor another extension set (omarchy footer today), not replace it (Fable F7).
+	// Checked again after each turn: an extension that sets its editor later drops the ghost.
+	let ours: unknown;
+	const installGhost = (ctx: any) => {
+		const prev = ctx.ui.getEditorComponent();
+		if (prev && prev === ours) return;
+		const factory = (tui: any, theme: any, keybindings: any) => {
+			repaint = () => tui.requestRender();
+			const editor = prev ? prev(tui, theme, keybindings) : new deps.CustomEditor(tui, theme, keybindings);
+			return withGhost(editor, text, deps);
+		};
+		ours = factory;
+		ctx.ui.setEditorComponent(factory);
+	};
+	const inTui = (ctx: any) => ctx.mode === "tui" && ctx.hasUI;
+	pi.on("session_start", (_event, ctx) => {
+		if (inTui(ctx)) installGhost(ctx);
+	});
+
 	pi.on("agent_settled", (event, ctx) => {
-		if (ctx.mode !== "tui" || !ctx.hasUI) return;
+		if (!inTui(ctx)) return;
+		installGhost(ctx);
 		const state = { aborted: event.aborted, editorText: ctx.ui.getEditorText(), idle: ctx.isIdle(), hasPending: ctx.hasPendingMessages() };
 		if (!shouldRequest(state)) return;
 		const entries = ctx.sessionManager.getBranch() as any[];
@@ -48,10 +77,5 @@ export function predictionModule(pi: ExtensionAPI, env: Record<string, string | 
 	});
 	for (const event of CLEAR_ON) pi.on(event as any, () => controller.cancel());
 
-	return {
-		text: () => (key ? controller.text(key) : undefined),
-		onChange: (fn) => {
-			repaint = fn;
-		},
-	};
+	return { text };
 }

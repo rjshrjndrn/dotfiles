@@ -18,14 +18,42 @@ function fakePi() {
 	};
 }
 
+/** Plain-text fakes for pi-tui; CustomEditor stands in for pi's default editor. */
+class FakeEditor {
+	text = "";
+	constructor(public args: any[]) {}
+	getText() { return this.text; }
+	getCursor() { return { line: 0, col: this.text.length }; }
+	isShowingAutocomplete() { return false; }
+	insertTextAtCursor(t: string) { this.text += t; }
+	render(_w: number) { return [`${this.text}[ ]          `]; }
+	handleInput(_d: string) {}
+}
+const deps = {
+	CustomEditor: class extends FakeEditor { constructor(...args: any[]) { super(args); } },
+	renderFakeCursor: (t: string) => `[${t}]`,
+	visibleWidth: (s: string) => s.length,
+	truncateToWidth: (s: string, w: number) => s.slice(0, w),
+	matchesKey: (d: string, k: string) => k === "tab" && d === "\t",
+	dim: (s: string) => `<${s}>`,
+};
+
 const entry = (id: string, message: any) => ({ type: "message", id, message });
 const branch = [
 	entry("u1", { role: "user", content: [{ type: "text", text: "plan it" }] }),
 	entry("a1", { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "O1 or O2? I recommend O1." }] }),
 ];
 
-function fakeCtx(over: Partial<{ mode: string; editorText: string; idle: boolean; pending: boolean; branch: any[]; model: any; reply: string }> = {}) {
-	const o = { mode: "tui", editorText: "", idle: true, pending: false, branch, model: { id: "haiku" }, reply: "go with O1", ...over };
+function fakeCtx(over: Partial<{ mode: string; editorText: string; idle: boolean; pending: boolean; branch: any[]; model: any; reply: string; factory: any }> = {}) {
+	const o = { mode: "tui", editorText: "", idle: true, pending: false, branch, model: { id: "haiku" }, reply: "go with O1", factory: undefined as any, ...over };
+	const ui = {
+		factory: o.factory,
+		getEditorText: () => o.editorText,
+		getEditorComponent: () => ui.factory,
+		setEditorComponent: vi.fn((f: any) => {
+			ui.factory = f;
+		}),
+	};
 	const streamSimple = vi.fn((_model: any, _req: any, _opts: any) => ({
 		result: async () => ({ role: "assistant", stopReason: "stop", content: [{ type: "text", text: o.reply }] }),
 	}));
@@ -33,10 +61,11 @@ function fakeCtx(over: Partial<{ mode: string; editorText: string; idle: boolean
 	return {
 		streamSimple,
 		find,
+		ui,
 		ctx: {
 			mode: o.mode,
 			hasUI: o.mode === "tui",
-			ui: { getEditorText: () => o.editorText },
+			ui,
 			isIdle: () => o.idle,
 			hasPendingMessages: () => o.pending,
 			sessionManager: { getBranch: () => o.branch },
@@ -49,15 +78,13 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe("predictionModule", () => {
 	it("registers nothing in a subagent child", () => {
 		const pi = fakePi();
-		expect(predictionModule(pi as any, { PI_SUBAGENT: "1" })).toBeUndefined();
+		expect(predictionModule(pi as any, deps, { PI_SUBAGENT: "1" })).toBeUndefined();
 		expect(pi.handlers.size).toBe(0);
 	});
 
 	it("asks the small model after a normal turn and shows the reply", async () => {
 		const pi = fakePi();
-		const mod = predictionModule(pi as any, {})!;
-		const onChange = vi.fn();
-		mod.onChange(onChange);
+		const mod = predictionModule(pi as any, deps, {})!;
 		const f = fakeCtx();
 		pi.emit("agent_settled", { aborted: false }, f.ctx);
 		expect(f.find).toHaveBeenCalledWith(PREDICTION_MODEL.provider, PREDICTION_MODEL.id);
@@ -71,7 +98,6 @@ describe("predictionModule", () => {
 		expect(opts.reasoning).toBeUndefined(); // F30: thinking on eats the token cap
 		await flush();
 		expect(mod.text()).toBe("go with O1");
-		expect(onChange).toHaveBeenCalled();
 	});
 
 	it.each([
@@ -82,7 +108,7 @@ describe("predictionModule", () => {
 		["model not available", { model: undefined }, false],
 	])("makes no call: %s", async (_label, over, aborted) => {
 		const pi = fakePi();
-		const mod = predictionModule(pi as any, {})!;
+		const mod = predictionModule(pi as any, deps, {})!;
 		const f = fakeCtx(over as any);
 		pi.emit("agent_settled", { aborted }, f.ctx);
 		expect(f.streamSimple).not.toHaveBeenCalled();
@@ -92,12 +118,81 @@ describe("predictionModule", () => {
 
 	it.each(["agent_start", "session_start", "session_tree", "session_compact", "session_shutdown"])("%s clears the prediction", async (event) => {
 		const pi = fakePi();
-		const mod = predictionModule(pi as any, {})!;
+		const mod = predictionModule(pi as any, deps, {})!;
 		const f = fakeCtx();
 		pi.emit("agent_settled", { aborted: false }, f.ctx);
 		await flush();
 		expect(mod.text()).toBe("go with O1");
 		pi.emit(event, { type: event }, f.ctx);
 		expect(mod.text()).toBeUndefined();
+	});
+
+	describe("ghost editor", () => {
+		const tui = { requestRender: vi.fn() };
+		const theme = { name: "theme" };
+		const kb = { name: "kb" };
+
+		it("session_start wraps the previous editor factory and keeps its editor object", async () => {
+			const pi = fakePi();
+			predictionModule(pi as any, deps, {});
+			const made: FakeEditor[] = [];
+			const prev = vi.fn((...args: any[]) => {
+				const e = new FakeEditor(args);
+				made.push(e);
+				return e;
+			});
+			const f = fakeCtx({ factory: prev });
+			pi.emit("session_start", {}, f.ctx);
+			expect(f.ui.setEditorComponent).toHaveBeenCalledTimes(1);
+			const editor = f.ui.factory(tui, theme, kb);
+			expect(prev).toHaveBeenCalledWith(tui, theme, kb);
+			expect(editor).toBe(made[0]);
+			expect(editor.render(10)).toEqual(["[ ]          "]);
+			pi.emit("agent_settled", { aborted: false }, f.ctx);
+			await flush();
+			expect(tui.requestRender).toHaveBeenCalled();
+			expect(editor.render(10)).toEqual(["[g]<o with O1> "]); // 10 free cells, 9 used
+		});
+
+		it("uses CustomEditor when no factory is set", () => {
+			const pi = fakePi();
+			predictionModule(pi as any, deps, {});
+			const f = fakeCtx();
+			pi.emit("session_start", {}, f.ctx);
+			const editor = f.ui.factory(tui, theme, kb);
+			expect(editor).toBeInstanceOf(deps.CustomEditor);
+			expect(editor.args).toEqual([tui, theme, kb]);
+		});
+
+		it("does not wrap its own factory again", () => {
+			const pi = fakePi();
+			predictionModule(pi as any, deps, {});
+			const f = fakeCtx();
+			pi.emit("session_start", {}, f.ctx);
+			pi.emit("agent_settled", { aborted: false }, f.ctx);
+			expect(f.ui.setEditorComponent).toHaveBeenCalledTimes(1);
+		});
+
+		it("agent_settled wraps again when another extension replaced the editor", () => {
+			const pi = fakePi();
+			predictionModule(pi as any, deps, {});
+			const f = fakeCtx();
+			pi.emit("session_start", {}, f.ctx);
+			const other = vi.fn((...args: any[]) => new FakeEditor(args));
+			f.ui.factory = other;
+			pi.emit("agent_settled", { aborted: false }, f.ctx);
+			expect(f.ui.setEditorComponent).toHaveBeenCalledTimes(2);
+			f.ui.factory(tui, theme, kb);
+			expect(other).toHaveBeenCalledWith(tui, theme, kb);
+		});
+
+		it("installs nothing outside the TUI", () => {
+			const pi = fakePi();
+			predictionModule(pi as any, deps, {});
+			const f = fakeCtx({ mode: "print" });
+			pi.emit("session_start", {}, f.ctx);
+			pi.emit("agent_settled", { aborted: false }, f.ctx);
+			expect(f.ui.setEditorComponent).not.toHaveBeenCalled();
+		});
 	});
 });
