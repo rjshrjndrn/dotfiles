@@ -35,23 +35,50 @@ export function ghostSuffix(text: string, cursor: { line: number; col: number },
 	return text.length < prediction.length && prediction.startsWith(text) ? prediction.slice(text.length) : undefined;
 }
 
+const isSpace = (g: string) => /\s/.test(g);
+// Same as pi-tui cjkBreakRegex (utils.js): a line can break before or after these.
+const CJK = /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}\p{Script_Extensions=Bopomofo}]/u;
+/** pi-tui wordWrapLine: a break may follow a space before a word, or sit next to a CJK character. */
+const canBreak = (g: string, next: string) => (isSpace(g) ? !isSpace(next) : !isSpace(next) && (CJK.test(g) || CJK.test(next)));
+
 /**
- * Greedy word wrap: the first line is `first` cells wide, the others `width`.
- * A word that does not fit goes to the next line; a word longer than a line is cut.
- * Over `maxLines`, the last line ends with an ellipsis.
+ * Word wrap with the rules of pi-tui wordWrapLine, so the ghost does not move when Tab
+ * inserts it (F38). The first line has `first` free cells, the others `width`; `prev` is
+ * the character before the text on the first line. Over `maxLines`, the last line ends
+ * with an ellipsis.
  */
-export function wrapGhost(text: string, first: number, width: number, maxLines: number, w: (s: string) => number): string[] {
-	const lines = [""];
-	const cap = () => (lines.length === 1 ? first : width);
-	const fits = (s: string) => w(lines[lines.length - 1] + s) <= cap();
-	for (const word of text.split(/(?<= )/)) {
-		const bare = word.trimEnd();
-		if (!fits(bare) && (lines[lines.length - 1] !== "" || w(bare) <= width)) lines.push("");
-		for (const g of graphemes(word)) {
-			if (fits(g)) lines[lines.length - 1] += g;
-			else if (g !== " ") lines.push(g); // a space at a line end is dropped
+export function wrapGhost(text: string, first: number, width: number, maxLines: number, w: (s: string) => number, prev = ""): string[] {
+	const gs = graphemes(text);
+	const lines: string[] = [];
+	let cur = "";
+	let curW = 0;
+	let cap = first;
+	let opp = prev && gs.length && canBreak(prev, gs[0]) ? 0 : -1; // index in cur
+	let oppW = 0;
+	for (let i = 0; i < gs.length; i++) {
+		const g = gs[i];
+		const gw = w(g);
+		if (curW + gw > cap) {
+			if (opp >= 0 && curW - oppW + gw <= width) {
+				lines.push(cur.slice(0, opp));
+				cur = cur.slice(opp);
+				curW -= oppW;
+			} else if (cur || lines.length === 0) {
+				lines.push(cur); // on the first line, the typed text is before cur
+				cur = "";
+				curW = 0;
+			}
+			opp = -1;
+			cap = width;
+		}
+		cur += g;
+		curW += gw;
+		if (i + 1 < gs.length && canBreak(g, gs[i + 1])) {
+			opp = cur.length;
+			oppW = curW;
 		}
 	}
+	lines.push(cur);
 	const out = lines.map((l) => l.trimEnd());
 	if (out.length <= maxLines) return out;
 	const last = graphemes(out[maxLines - 1]);
@@ -59,6 +86,8 @@ export function wrapGhost(text: string, first: number, width: number, maxLines: 
 	while (last.length && w(last.join("") + ELLIPSIS) > lastCap) last.pop();
 	return [...out.slice(0, maxLines - 1), last.join("") + ELLIPSIS];
 }
+
+const ANSI = /\x1b\[[0-9;]*m|\x1b_[^\x07]*\x07/g;
 
 /**
  * Paint the ghost on the editor lines: the cursor line gets the first part, and the
@@ -73,15 +102,18 @@ export function paintGhost(lines: string[], suffix: string, width: number, paddi
 	const before = line.slice(0, line.indexOf(blank));
 	const pad = Math.min(paddingX, Math.max(0, Math.floor((width - 1) / 2)));
 	const layoutWidth = Math.max(1, width - pad * 2 - (pad ? 0 : 1));
-	const room = Math.max(0, width - pad - d.visibleWidth(before) - 1);
-	// Only a 1-cell grapheme fits the cursor cell (a wide one made the line too wide: Fable B1).
+	const typed = d.visibleWidth(before) - pad; // text cells before the cursor on this line
+	// The first grapheme goes under the cursor with its real width (a wide one counted as 1 made the line too wide: Fable B1).
 	const head = graphemes(suffix)[0];
-	const inCursor = d.visibleWidth(head) === 1;
+	const headW = d.visibleWidth(head);
+	const inCursor = headW > 0 && typed + headW <= layoutWidth;
 	const cursor = inCursor ? d.renderFakeCursor(head) : blank;
-	const parts = wrapGhost(inCursor ? suffix.slice(head.length) : suffix, room, layoutWidth, MAX_GHOST_LINES, d.visibleWidth);
+	const prev = inCursor ? head : (graphemes(before.replace(ANSI, "").slice(pad)).at(-1) ?? "");
+	const rest = inCursor ? suffix.slice(head.length) : suffix;
+	const parts = wrapGhost(rest, layoutWidth - typed - (inCursor ? headW : 0), layoutWidth, MAX_GHOST_LINES, d.visibleWidth, prev);
 	const fill = (used: number) => " ".repeat(Math.max(0, width - used));
 	const ghost = (s: string) => (s ? d.dim(s) : "");
-	const cursorLine = before + cursor + ghost(parts[0]) + fill(d.visibleWidth(before) + 1 + d.visibleWidth(parts[0]));
+	const cursorLine = before + cursor + ghost(parts[0]) + fill(d.visibleWidth(before) + (inCursor ? headW : 1) + d.visibleWidth(parts[0]));
 	const more = parts.slice(1).map((p) => " ".repeat(pad) + ghost(p) + fill(pad + d.visibleWidth(p)));
 	return [...lines.slice(0, row), cursorLine, ...more, ...lines.slice(row + 1)];
 }

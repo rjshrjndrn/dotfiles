@@ -165,7 +165,7 @@ describe("predictionModule", () => {
 			pi.emit("agent_settled", { aborted: false }, f.ctx);
 			await flush();
 			expect(tui.requestRender).toHaveBeenCalled();
-			expect(editor.render(10)[0]).toContain("[g]<o with O1>"); // geometry: omp-prediction-ghost.test.ts
+			expect(editor.render(20)[0]).toContain("[g]<o with O1>"); // geometry: omp-prediction-ghost.test.ts
 		});
 
 		it("uses CustomEditor when no factory is set", () => {

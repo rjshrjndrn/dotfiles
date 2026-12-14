@@ -40,14 +40,21 @@ describe("wrapGhost", () => {
 	it("fills the first line, then wraps at word ends", () => {
 		expect(wrapGhost("ith the fix and run tests", 8, 10, 3, w)).toEqual(["ith the", "fix and", "run tests"]);
 	});
-	it("moves a word that does not fit the first line to the next line", () => {
-		expect(wrapGhost("commit now", 3, 10, 3, w)).toEqual(["", "commit now"]);
+	it("moves a word that does not fit the first line to the next line, after a typed space", () => {
+		expect(wrapGhost("commit now", 3, 10, 3, w, " ")).toEqual(["", "commit now"]);
+	});
+	it("cuts a word that is joined to the typed text, like pi-tui does", () => {
+		expect(wrapGhost("commit now", 3, 10, 3, w)).toEqual(["com", "mit now"]);
+	});
+	// F38: pi-tui moves a word down when the space after it does not fit.
+	it("moves a word down when the space after it does not fit", () => {
+		expect(wrapGhost("ab cd ef", 5, 5, 3, w)).toEqual(["ab", "cd ef"]);
 	});
 	it("cuts a word that is longer than a line", () => {
 		expect(wrapGhost("abcdefghijkl", 4, 5, 4, w)).toEqual(["abcd", "efghi", "jkl"]);
 	});
 	it(`stops at the line limit and ends with an ellipsis`, () => {
-		expect(wrapGhost("aa bb cc dd ee ff", 5, 5, 2, w)).toEqual(["aa bb", "cc d\u2026"]);
+		expect(wrapGhost("aa bb cc dd ee ff", 5, 5, 2, w)).toEqual(["aa", "bb\u2026"]);
 	});
 	it("keeps the text when it fits", () => {
 		expect(wrapGhost("go", 10, 10, 3, w)).toEqual(["go"]);
@@ -96,6 +103,22 @@ describe("ghost on the real editor", () => {
 		expect(guess.startsWith(lines.join(" ").replace(/ +/g, " ").trim().slice(0, -1))).toBe(true);
 	});
 
+	// F38: the ghost must not jump when Tab inserts it.
+	const sameCases = ["yes, go ahead and start the check", "go with O1", "ab cd ef gh ij kl mn", "\u597D\u7684\uFF0C\u63D0\u4EA4\u5427\u597D\u7684\uFF0C\u63D0\u4EA4\u5427", "Yes, run the registry check now and report back.", "\u{1F44D} go ahead with the plan", "abcdefghij\u597D\u7684", "abcdefghij klm"];
+	for (const width of [12, 20, 24, 40]) {
+		for (const paddingX of [0, 1]) {
+			for (const typed of ["", "y", "g", "abcdefghij"]) {
+				it.each(sameCases.filter((c) => c.startsWith(typed)))(`ghost lines match the inserted text (width ${width}, padding ${paddingX}, typed ${JSON.stringify(typed)}): %j`, (guess) => {
+					const after = new tui.Editor({ terminal: { rows: 40 }, requestRender() {} }, { borderColor: (s: string) => s, selectList: {} }, { paddingX });
+					after.setText(guess);
+					const want = content(after.render(width)).map((l: string) => l.trimEnd());
+					if (want.length > 3) return; // longer guesses are cut with an ellipsis
+					expect(content(realEditor(typed, guess, paddingX).render(width)).map((l: string) => l.trimEnd())).toEqual(want);
+				});
+			}
+		}
+	}
+
 	it("shows a short guess on the cursor line only", () => {
 		const lines = content(realEditor("go w", "go with O1").render(40));
 		expect(lines).toHaveLength(1);
@@ -108,10 +131,18 @@ describe("ghost on the real editor", () => {
 		for (const l of lines) expect(l.startsWith(" ")).toBe(true);
 	});
 
-	it("a wide first character stays out of the cursor cell; the full guess is dim after it", () => {
+	// Fable B1 + F40: a wide first character goes under the cursor with its 2 cells counted.
+	it("a wide first character sits under the cursor when it fits", () => {
 		const [line] = realEditor("", "\u{1F44D} go", 0).render(20).slice(1, 2);
-		expect(line).toContain(tui.renderFakeCursor(" "));
-		expect(line).toContain(real.dim("\u{1F44D} go"));
+		expect(line).toContain(tui.renderFakeCursor("\u{1F44D}"));
+		expect(line).toContain(real.dim(" go"));
+		expect(real.visibleWidth(line)).toBe(20);
+	});
+
+	it("a wide first character that does not fit the line goes to the next line", () => {
+		const lines = realEditor("abcdefghij", "abcdefghij\u597D\u7684", 0).render(12);
+		expect(lines[1]).toContain(tui.renderFakeCursor(" "));
+		expect(content(lines).map((l: string) => l.trimEnd())).toEqual(["abcdefghij", "\u597D\u7684"]);
 	});
 
 	it("renders as before with no prediction", () => {
