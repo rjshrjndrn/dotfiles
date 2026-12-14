@@ -108,12 +108,33 @@ describe("extractNext", () => {
 		expect(extractNext("Done.\n<next></next>")).toEqual({ clean: "Done.", next: undefined });
 	});
 
-	it("removes a tag in the middle of the text", () => {
-		expect(extractNext("Pick O1 <next>O1</next> or O2.")).toEqual({ clean: "Pick O1 or O2.", next: "O1" });
+	it("keeps a tag in the middle of the text (only the end counts)", () => {
+		const text = "Pick O1 <next>O1</next> or O2.";
+		expect(extractNext(text)).toEqual({ clean: text, next: undefined });
 	});
 
-	it("removes all tags and the last one wins", () => {
-		expect(extractNext("a <next>first</next>\nb\n<next>second</next>")).toEqual({ clean: "a\nb", next: "second" });
+	it("removes only the end tag; an earlier tag stays in the text", () => {
+		expect(extractNext("a <next>first</next>\nb\n<next>second</next>")).toEqual({ clean: "a <next>first</next>\nb", next: "second" });
+	});
+
+	it("allows white space after the end tag", () => {
+		expect(extractNext("Ok.\n<next>go</next>\n  \n")).toEqual({ clean: "Ok.", next: "go" });
+	});
+
+	// F70: a mention of the tag in prose opened the match and cut the reply.
+	it("keeps a prose mention of the tag and reads the real end tag", () => {
+		const prose = "This reply ends with a `<next>` tag. Look for 3 things.";
+		expect(extractNext(`${prose}\n<next>looks good</next>`)).toEqual({ clean: prose, next: "looks good" });
+	});
+
+	it("keeps a prose mention when there is no end tag", () => {
+		const text = "The regex /<next>([\\s\\S]*?)<\\/next>/ matched too early.";
+		expect(extractNext(text)).toEqual({ clean: text, next: undefined });
+	});
+
+	it("regression F72: the cut reply keeps its full text", () => {
+		const prose = "I can see `NEXT_RULE`. This reply ends with a `<next>` tag. Look for 3 things: 1. **During streaming:** the tag can show. The work is done when you confirm it.";
+		expect(extractNext(`${prose} <next>ghost shows, Tab works, done</next>`)).toEqual({ clean: prose, next: "ghost shows, Tab works, done" });
 	});
 
 	it("cleans the tag text like a model reply", () => {

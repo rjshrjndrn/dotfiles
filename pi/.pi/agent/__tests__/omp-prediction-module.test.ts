@@ -104,6 +104,16 @@ describe("predictionModule", () => {
 		expect(out.message).toEqual({ ...msg, content: [{ type: "text", text: "O1 or O2? I recommend O1." }, tool] });
 	});
 
+	it("reads only the last text block", async () => {
+		const pi = fakePi();
+		const mod = predictionModule(pi as any, deps, {})!;
+		const f = fakeCtx();
+		const message = { role: "assistant", stopReason: "stop", content: [{ type: "text", text: TAGGED }, { type: "text", text: "Last block." }] };
+		expect(await pi.call("message_end", { message }, f.ctx)).toBeUndefined();
+		pi.emit("agent_settled", { aborted: false }, f.ctx);
+		expect(mod.text()).toBeUndefined();
+	});
+
 	it("removes the tag outside the TUI too (clean history)", async () => {
 		const pi = fakePi();
 		predictionModule(pi as any, deps, {});

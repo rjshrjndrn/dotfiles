@@ -66,16 +66,13 @@ export function predictionModule(
 		const m: any = event.message;
 		if (m.role !== "assistant" || !Array.isArray(m.content)) return;
 		held = undefined; // the last reply of the turn decides
-		let found = false;
-		const content = m.content.map((block: any) => {
-			if (block?.type !== "text") return block;
-			const { clean, next } = extractNext(block.text);
-			if (clean === block.text) return block;
-			found = true;
-			held = next;
-			return { ...block, text: clean };
-		});
-		return found ? { message: { ...m, content } } : undefined;
+		const at = m.content.findLastIndex((block: any) => block?.type === "text");
+		if (at < 0) return;
+		const { clean, next } = extractNext(m.content[at].text);
+		if (clean === m.content[at].text) return;
+		held = next;
+		const content = m.content.map((block: any, i: number) => (i === at ? { ...block, text: clean } : block));
+		return { message: { ...m, content } };
 	});
 
 	pi.on("agent_settled", (event, ctx) => {

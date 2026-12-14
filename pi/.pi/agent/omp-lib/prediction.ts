@@ -29,13 +29,14 @@ At the very end of your FINAL reply of a turn (a reply with no tool calls), add 
 <next>MESSAGE</next>
 MESSAGE is the message the user will most likely send next, written as the user (their voice, under 20 words). If you recommended an option, MESSAGE picks it (for example "go with O1"). If you have no confident guess, write <next></next>. Never add this line to a reply that contains tool calls.`;
 
-const NEXT_TAG = /[ \t]*<next>([\s\S]*?)<\/next>/g;
+// One tag at the very end only; its text cannot hold another open tag (F70: a prose mention cut the reply).
+const NEXT_TAG = /\s*<next>((?:(?!<next>)[\s\S])*?)<\/next>\s*$/;
 
-/** The reply without its <next> tags, and the ghost line from the last tag (O17). */
+/** The reply without its end <next> tag, and the ghost line from that tag (O17). Other text never changes. */
 export function extractNext(text: string): { clean: string; next: string | undefined } {
-	const tags = [...text.matchAll(NEXT_TAG)];
-	if (tags.length === 0) return { clean: text, next: undefined };
-	return { clean: text.replace(NEXT_TAG, "").trimEnd(), next: parsePrediction(tags.at(-1)![1]) };
+	const tag = NEXT_TAG.exec(text);
+	if (!tag) return { clean: text, next: undefined };
+	return { clean: text.slice(0, tag.index), next: parsePrediction(tag[1]) };
 }
 
 export interface RequestState {
