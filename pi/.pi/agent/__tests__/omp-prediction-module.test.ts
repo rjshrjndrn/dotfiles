@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PREDICTION_MODEL, predictionModule } from "../omp-lib/prediction-module.ts";
+import { PREDICTION_MODEL, predictionModule, TIMEOUT_MS } from "../omp-lib/prediction-module.ts";
 
 /**
  * OMP prediction module glue: pi events -> PredictionController -> small model.
@@ -75,6 +75,11 @@ function fakeCtx(over: Partial<{ mode: string; editorText: string; idle: boolean
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("predictionModule", () => {
+	// Fable N4: p50 is 0.6 s, p90 0.8 s; a guess after 5 s comes too late to help.
+	it("gives up after 5 s", () => {
+		expect(TIMEOUT_MS).toBe(5000);
+	});
+
 	it("registers nothing in a subagent child", () => {
 		const pi = fakePi();
 		expect(predictionModule(pi as any, deps, { PI_SUBAGENT: "1" })).toBeUndefined();

@@ -72,18 +72,14 @@ export interface RequestState {
 export type Predictor = (request: ReturnType<typeof buildRequest>, signal: AbortSignal) => Promise<string>;
 
 export interface ControllerOptions {
-	predict: Predictor;
 	timeoutMs: number;
 	/** Called when the shown text changes (the input box repaints). */
 	onChange?: () => void;
 }
 
-/**
- * One prediction at a time. The key is the id of the last message: a reply that
- * arrives for an older key, after cancel(), or after a timeout shows nothing.
- */
+/** One prediction at a time: a reply that arrives after a newer request, cancel() or a timeout shows nothing. */
 export class PredictionController {
-	#shown: { key: string; text: string } | undefined;
+	#shown: string | undefined;
 	#running: AbortController | undefined;
 
 	private readonly opts: ControllerOptions;
@@ -92,17 +88,16 @@ export class PredictionController {
 		this.opts = opts;
 	}
 
-	request(key: string, reply: string): void {
+	request(reply: string, predict: Predictor): void {
 		this.cancel();
 		const run = new AbortController();
 		this.#running = run;
 		const timer = setTimeout(() => run.abort(), this.opts.timeoutMs);
-		this.opts
-			.predict(buildRequest(reply), run.signal)
+		predict(buildRequest(reply), run.signal)
 			.then((raw) => {
 				if (run.signal.aborted || this.#running !== run) return;
 				const text = parsePrediction(raw);
-				if (text) this.#set({ key, text });
+				if (text) this.#set(text);
 			})
 			.catch(() => {}) // no ghost is the failure mode
 			.finally(() => {
@@ -117,12 +112,12 @@ export class PredictionController {
 		if (this.#shown) this.#set(undefined);
 	}
 
-	/** The prediction for this key, or undefined. */
-	text(key: string): string | undefined {
-		return this.#shown?.key === key ? this.#shown.text : undefined;
+	/** The shown prediction, or undefined. */
+	text(): string | undefined {
+		return this.#shown;
 	}
 
-	#set(shown: { key: string; text: string } | undefined): void {
+	#set(shown: string | undefined): void {
 		this.#shown = shown;
 		this.opts.onChange?.();
 	}

@@ -5,7 +5,7 @@ import { buildRequest, lastReply, parsePrediction, PredictionController, REPLY_T
  * OMP prediction module (port of oh-my-pi "composer predictions").
  *
  * After a turn, a small model guesses the user's next message. The input box
- * shows it as ghost text; Tab or Right inserts it, Enter sends it.
+ * shows it as ghost text; Tab or Right inserts it. Enter sends only typed text.
  *
  * parsePrediction turns the model reply into the one line to show, or
  * undefined when there is nothing to show (rules from OMP parseComposerPrediction,
@@ -162,77 +162,75 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe("PredictionController", () => {
 	afterEach(() => vi.useRealTimers());
 
-	it("shows the parsed reply for the same key and calls onChange", async () => {
+	it("shows the parsed reply and calls onChange", async () => {
 		const p = fakePredictor();
 		const onChange = vi.fn();
-		const c = new PredictionController({ predict: p.predict, timeoutMs: 1000, onChange });
-		c.request("m1", "Pick O1 or O2.");
+		const c = new PredictionController({ timeoutMs: 1000, onChange });
+		c.request("Pick O1 or O2.", p.predict);
 		expect(p.calls).toHaveLength(1);
 		expect(p.calls[0].request.messages[0].content[0].text).toContain("Pick O1 or O2.");
 		p.calls[0].resolve('"go with O1"');
 		await flush();
-		expect(c.text("m1")).toBe("go with O1");
-		expect(c.text("m2")).toBeUndefined();
+		expect(c.text()).toBe("go with O1");
 		expect(onChange).toHaveBeenCalledTimes(1);
 	});
 
 	it("shows nothing for a skip reply", async () => {
 		const p = fakePredictor();
-		const c = new PredictionController({ predict: p.predict, timeoutMs: 1000 });
-		c.request("m1", "done");
+		const c = new PredictionController({ timeoutMs: 1000 });
+		c.request("done", p.predict);
 		p.calls[0].resolve("NO_PREDICTION");
 		await flush();
-		expect(c.text("m1")).toBeUndefined();
+		expect(c.text()).toBeUndefined();
 	});
 
 	it("a new request aborts the old one; the old reply is dropped", async () => {
 		const p = fakePredictor();
-		const c = new PredictionController({ predict: p.predict, timeoutMs: 1000 });
-		c.request("m1", "a");
-		c.request("m2", "b");
+		const c = new PredictionController({ timeoutMs: 1000 });
+		c.request("a", p.predict);
+		c.request("b", p.predict);
 		expect(p.calls[0].signal.aborted).toBe(true);
 		p.calls[0].resolve("old");
 		p.calls[1].resolve("new");
 		await flush();
-		expect(c.text("m1")).toBeUndefined();
-		expect(c.text("m2")).toBe("new");
+		expect(c.text()).toBe("new");
 	});
 
 	it("cancel aborts, clears the shown text, and drops a late reply", async () => {
 		const p = fakePredictor();
 		const onChange = vi.fn();
-		const c = new PredictionController({ predict: p.predict, timeoutMs: 1000, onChange });
-		c.request("m1", "a");
+		const c = new PredictionController({ timeoutMs: 1000, onChange });
+		c.request("a", p.predict);
 		p.calls[0].resolve("go");
 		await flush();
-		c.request("m2", "b");
+		c.request("b", p.predict);
 		c.cancel();
 		expect(p.calls[1].signal.aborted).toBe(true);
-		expect(c.text("m1")).toBeUndefined();
+		expect(c.text()).toBeUndefined();
 		p.calls[1].resolve("late");
 		await flush();
-		expect(c.text("m2")).toBeUndefined();
+		expect(c.text()).toBeUndefined();
 		expect(onChange).toHaveBeenCalledTimes(2); // shown, then cleared
 	});
 
 	it("a timeout aborts the request and shows nothing", async () => {
 		vi.useFakeTimers();
 		const p = fakePredictor();
-		const c = new PredictionController({ predict: p.predict, timeoutMs: 1000 });
-		c.request("m1", "a");
+		const c = new PredictionController({ timeoutMs: 1000 });
+		c.request("a", p.predict);
 		vi.advanceTimersByTime(1000);
 		expect(p.calls[0].signal.aborted).toBe(true);
 		p.calls[0].resolve("too late");
 		await vi.runAllTimersAsync();
-		expect(c.text("m1")).toBeUndefined();
+		expect(c.text()).toBeUndefined();
 	});
 
 	it("a predictor error shows nothing and does not throw", async () => {
 		const p = fakePredictor();
-		const c = new PredictionController({ predict: p.predict, timeoutMs: 1000 });
-		c.request("m1", "a");
+		const c = new PredictionController({ timeoutMs: 1000 });
+		c.request("a", p.predict);
 		p.calls[0].reject(new Error("rate limit"));
 		await flush();
-		expect(c.text("m1")).toBeUndefined();
+		expect(c.text()).toBeUndefined();
 	});
 });

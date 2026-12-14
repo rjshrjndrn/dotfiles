@@ -4,11 +4,11 @@
  * session's prompt cache is not touched. The logic is in prediction.ts.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { lastReply, PredictionController, shouldRequest, textOf } from "./prediction.ts";
+import { lastReply, PredictionController, type Predictor, shouldRequest, textOf } from "./prediction.ts";
 import { type GhostDeps, withGhost } from "./prediction-ghost.ts";
 
 export const PREDICTION_MODEL = { provider: "anthropic", id: "claude-haiku-5-5" };
-const TIMEOUT_MS = 15_000;
+export const TIMEOUT_MS = 5000;
 const MAX_TOKENS = 100;
 const CLEAR_ON = ["agent_start", "session_start", "session_tree", "session_compact", "session_shutdown"] as const;
 
@@ -22,28 +22,22 @@ export interface PredictionDeps extends GhostDeps {
 	CustomEditor: new (tui: any, theme: any, keybindings: any) => any;
 }
 
-const lastMessageId = (entries: readonly any[]): string | undefined => entries.findLast((e) => e?.type === "message")?.id;
-
 export function predictionModule(
 	pi: ExtensionAPI,
 	deps: PredictionDeps,
 	env: Record<string, string | undefined> = process.env,
 ): PredictionView | undefined {
 	if (env.PI_SUBAGENT) return undefined; // a child has no input box
-	let key: string | undefined;
 	let repaint = () => {};
-	const text = () => (key ? controller.text(key) : undefined);
-	// Set at each request: the registry and model of the session that asked.
-	let call: { registry: any; model: any } | undefined;
-	const controller = new PredictionController({
-		timeoutMs: TIMEOUT_MS,
-		// No reasoning option: a thinking model spends the token cap on thinking (F30).
-		predict: async (request, signal) => {
-			const result = await call!.registry.streamSimple(call!.model, request, { maxTokens: MAX_TOKENS, signal }).result();
+	const controller = new PredictionController({ timeoutMs: TIMEOUT_MS, onChange: () => repaint() });
+	const text = () => controller.text();
+	// No reasoning option: a thinking model spends the token cap on thinking (F30).
+	const predictor =
+		(registry: any, model: any): Predictor =>
+		async (request, signal) => {
+			const result = await registry.streamSimple(model, request, { maxTokens: MAX_TOKENS, signal }).result();
 			return result.stopReason === "stop" ? textOf(result) : ""; // a cut or failed result holds partial text (R11)
-		},
-		onChange: () => repaint(),
-	});
+		};
 
 	// Wrap the editor another extension set (omarchy footer today), not replace it (Fable F7).
 	// Checked again after each turn: an extension that sets its editor later drops the ghost.
@@ -69,14 +63,10 @@ export function predictionModule(
 		installGhost(ctx);
 		const state = { aborted: event.aborted, editorText: ctx.ui.getEditorText(), idle: ctx.isIdle(), hasPending: ctx.hasPendingMessages() };
 		if (!shouldRequest(state)) return;
-		const entries = ctx.sessionManager.getBranch() as any[];
-		const reply = lastReply(entries);
-		const id = lastMessageId(entries);
+		const reply = lastReply(ctx.sessionManager.getBranch() as any[]);
 		const model = ctx.modelRegistry.find(PREDICTION_MODEL.provider, PREDICTION_MODEL.id);
-		if (!reply || !id || !model) return;
-		call = { registry: ctx.modelRegistry, model };
-		key = id;
-		controller.request(id, reply); // not awaited: pi awaits this handler
+		if (!reply || !model) return;
+		controller.request(reply, predictor(ctx.modelRegistry, model)); // not awaited: pi awaits this handler
 	});
 	for (const event of CLEAR_ON) pi.on(event as any, () => controller.cancel());
 
