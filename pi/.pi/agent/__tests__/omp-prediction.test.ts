@@ -100,10 +100,18 @@ describe("buildRequest", () => {
 	it("sends the OMP prompt as system prompt and the reply as one user message", () => {
 		const req = buildRequest("Pick O1 or O2.");
 		expect(req.systemPrompt).toContain("Predict the user's next message");
-		expect(req.systemPrompt).toContain("NO_PREDICTION");
 		expect(req.messages).toHaveLength(1);
 		expect(req.messages[0].role).toBe("user");
 		expect(req.messages[0].content).toEqual([{ type: "text", text: expect.stringContaining("Pick O1 or O2.") }]);
+	});
+
+	// F35: with a skip rule, haiku skipped 101 of 200 backtest turns; without it, 0 (and more hits).
+	it("always asks for a guess: no skip rule, yes to a yes/no question, accept the recommended option", () => {
+		const { systemPrompt } = buildRequest("x");
+		expect(systemPrompt).not.toContain("NO_PREDICTION");
+		expect(systemPrompt).toContain("Always give your best guess.");
+		expect(systemPrompt).toContain("If the reply asks a yes/no question, answer yes.");
+		expect(systemPrompt).toContain("If it recommends an option, accept it.");
 	});
 });
 

@@ -4,15 +4,15 @@ export const SKIP_REPLY = "NO_PREDICTION";
 /** Characters of the last reply sent to the model: the options and the recommendation are at its end. */
 export const REPLY_TAIL = 2000;
 
-// OMP prompt (composer-prediction-user.md, one-line variant).
+// OMP prompt (composer-prediction-user.md, one-line variant) without its skip rule:
+// haiku skipped half of the backtest turns with it (F35). A wrong guess costs nothing.
 const SYSTEM_PROMPT = `<composer-prediction>
 Predict the user's next message in this conversation. Reply with that message only, exactly as the user would type it.
 - Follow up on the latest assistant reply: approve, redirect, ask for the next step, or report a result.
-- If the reply offers options and recommends one, pick the recommended one.
 - One line. No quotes, preamble, or markdown.
 - Keep it short; usually under 20 words.
 - The user is the person at the keyboard. Messages attributed to another agent, session, or tool are relayed, not theirs.
-- No confident guess: reply exactly ${SKIP_REPLY}
+- Always give your best guess. If the reply asks a yes/no question, answer yes. If it recommends an option, accept it.
 </composer-prediction>`;
 const MAX_LENGTH = 500;
 const TAGS = /<\/?composer-prediction>/g;
