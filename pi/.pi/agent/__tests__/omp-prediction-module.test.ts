@@ -3,7 +3,7 @@ import { predictionModule } from "../omp-lib/prediction-module.ts";
 import { NEXT_RULE } from "../omp-lib/prediction.ts";
 
 /**
- * OMP prediction module glue: pi events -> PredictionController -> small model.
+ * OMP prediction module glue: pi events -> <next> tag -> ghost text.
  * A fake pi records the handlers; a fake ctx stands in for the session.
  */
 function fakePi() {
@@ -79,7 +79,6 @@ function fakeCtx(over: Partial<{ mode: string; editorText: string; idle: boolean
 		},
 	};
 }
-const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("predictionModule", () => {
 	const TAGGED = "O1 or O2? I recommend O1.\n\n<next>go with O1</next>";
