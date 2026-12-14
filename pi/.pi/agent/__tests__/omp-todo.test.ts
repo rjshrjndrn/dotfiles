@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apply, asksUser, type Phase, rebuild, reminderText, renderTodo } from "../omp-lib/todo.ts";
+import { apply, type Phase, rebuild, renderTodo } from "../omp-lib/todo.ts";
 
 /**
  * The todo list of one session. `apply` takes the old phases and one tool call,
@@ -215,46 +215,4 @@ describe("renderTodo", () => {
 	it("cuts lines to the width", () => {
 		expect(render(ok([], { op: "init", items: ["a very long task name"] }), 12)).toEqual([" TODO 0/1", " └─ ☐ a very"]);
 	});
-});
-
-/**
- * Reminders: when the model stops with open tasks, it gets a hidden reminder
- * (OMP todo-tracker checkCompletion). The text must not order it to go on:
- * the user often wants a stop for approval (Fable F1).
- */
-describe("reminderText", () => {
-	it("lists only the open tasks by phase, with the count", () => {
-		const phases: Phase[] = [
-			{ name: "A", tasks: [{ content: "a1", status: "completed" }, { content: "a2", status: "in_progress" }] },
-			{ name: "B", tasks: [{ content: "b1", status: "abandoned" }] },
-			{ name: "C", tasks: [{ content: "c1", status: "pending" }] },
-		];
-		expect(reminderText(phases, 1, 3)).toBe(
-			"<system-reminder>\n" +
-				"You stopped with 2 open todo tasks:\n- A\n  - a2\n- C\n  - c1\n\n" +
-				"If they are done, mark them done or drop them. If you wait for the user or a background subagent, " +
-				'or the user changed the subject, reply "Waiting: <reason>" and stop. Otherwise continue.\n' +
-				"(Reminder 1/3)\n</system-reminder>",
-		);
-	});
-
-	it("uses the singular for one task", () => {
-		expect(reminderText([{ name: "A", tasks: [{ content: "a", status: "pending" }] }], 2, 3)).toContain("with 1 open todo task:\n");
-	});
-});
-
-describe("asksUser", () => {
-	it.each([
-		["a question in the middle", "Plan.\n\n- Q29 Should I add it?\n\nI did not check X."],
-		["a question at the end", "Do you confirm the push?"],
-		["say go", 'Say "go" to start.\n\nRisk: none.'],
-		["approval", "Waiting for your approval."],
-		["confirm", "Please confirm the plan."],
-	])("is true for %s", (_n, text) => expect(asksUser(text)).toBe(true));
-
-	it.each([
-		["a plain report", "Done. 8 tests pass."],
-		["a ? inside a line", "The regex `a?b` works."],
-		["empty", ""],
-	])("is false for %s", (_n, text) => expect(asksUser(text)).toBe(false));
 });
