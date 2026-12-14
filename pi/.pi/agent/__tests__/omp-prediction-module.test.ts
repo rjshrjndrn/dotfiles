@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PREDICTION_MODEL, predictionModule, TIMEOUT_MS } from "../omp-lib/prediction-module.ts";
+import { predictionModule } from "../omp-lib/prediction-module.ts";
 import { NEXT_RULE } from "../omp-lib/prediction.ts";
 
 /**
@@ -82,10 +82,13 @@ function fakeCtx(over: Partial<{ mode: string; editorText: string; idle: boolean
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("predictionModule", () => {
-	// Fable N4: p50 is 0.6 s, p90 0.8 s; a guess after 5 s comes too late to help.
-	it("gives up after 5 s", () => {
-		expect(TIMEOUT_MS).toBe(5000);
-	});
+	const TAGGED = "O1 or O2? I recommend O1.\n\n<next>go with O1</next>";
+	const reply = (text: string, extra: any[] = []) => ({ role: "assistant", stopReason: "stop", content: [{ type: "text", text }, ...extra] });
+	/** One turn: the reply ends (message_end), then pi settles. */
+	async function turn(pi: ReturnType<typeof fakePi>, ctx: any, text = TAGGED, aborted = false) {
+		await pi.call("message_end", { message: reply(text) }, ctx);
+		pi.emit("agent_settled", { aborted }, ctx);
+	}
 
 	it("registers nothing in a subagent child", () => {
 		const pi = fakePi();
@@ -93,47 +96,78 @@ describe("predictionModule", () => {
 		expect(pi.handlers.size).toBe(0);
 	});
 
-	it("asks the small model after a normal turn and shows the reply", async () => {
+	it("removes the tag from the reply and keeps the rest of the message", async () => {
+		const pi = fakePi();
+		predictionModule(pi as any, deps, {});
+		const tool = { type: "toolCall", id: "t1", name: "read", arguments: {} };
+		const msg = { ...reply(TAGGED, [tool]), usage: { output: 9 } };
+		const out: any = await pi.call("message_end", { message: msg }, fakeCtx().ctx);
+		expect(out.message).toEqual({ ...msg, content: [{ type: "text", text: "O1 or O2? I recommend O1." }, tool] });
+	});
+
+	it("removes the tag outside the TUI too (clean history)", async () => {
+		const pi = fakePi();
+		predictionModule(pi as any, deps, {});
+		const out: any = await pi.call("message_end", { message: reply(TAGGED) }, fakeCtx({ mode: "print" }).ctx);
+		expect(out.message.content[0].text).toBe("O1 or O2? I recommend O1.");
+	});
+
+	it.each([
+		["a reply without a tag", reply("No tag.")],
+		["a user message", { role: "user", content: [{ type: "text", text: "<next>x</next>" }] }],
+	])("does not change %s", async (_label, message) => {
+		const pi = fakePi();
+		predictionModule(pi as any, deps, {});
+		expect(await pi.call("message_end", { message }, fakeCtx().ctx)).toBeUndefined();
+	});
+
+	it("shows the tag text after a normal turn, with no model call", async () => {
 		const pi = fakePi();
 		const mod = predictionModule(pi as any, deps, {})!;
 		const f = fakeCtx();
-		pi.emit("agent_settled", { aborted: false }, f.ctx);
-		expect(f.find).toHaveBeenCalledWith(PREDICTION_MODEL.provider, PREDICTION_MODEL.id);
-		expect(PREDICTION_MODEL).toEqual({ provider: "anthropic", id: "claude-haiku-5-5" });
-		expect(f.streamSimple).toHaveBeenCalledTimes(1);
-		const [model, req, opts] = f.streamSimple.mock.calls[0];
-		expect(model).toEqual({ id: "haiku" });
-		expect(req.messages[0].content[0].text).toContain("I recommend O1.");
-		expect(opts.maxTokens).toBe(100);
-		expect(opts.signal).toBeInstanceOf(AbortSignal);
-		expect(opts.reasoning).toBeUndefined(); // F30: thinking on eats the token cap
-		await flush();
+		await turn(pi, f.ctx);
 		expect(mod.text()).toBe("go with O1");
+		expect(f.streamSimple).not.toHaveBeenCalled();
 	});
 
 	it.each([
 		["not the TUI", { mode: "print" }, false],
 		["stopped with Esc", {}, true],
 		["text in the input box", { editorText: "x" }, false],
-		["no finished reply", { branch: branch.slice(0, 1) }, false],
-		["model not available", { model: undefined }, false],
-	])("makes no call: %s", async (_label, over, aborted) => {
+		["a queued message", { pending: true }, false],
+		["not idle", { idle: false }, false],
+	])("shows nothing: %s", async (_label, over, aborted) => {
 		const pi = fakePi();
 		const mod = predictionModule(pi as any, deps, {})!;
-		const f = fakeCtx(over as any);
-		pi.emit("agent_settled", { aborted }, f.ctx);
-		expect(f.streamSimple).not.toHaveBeenCalled();
-		await flush();
+		await turn(pi, fakeCtx(over as any).ctx, TAGGED, aborted);
 		expect(mod.text()).toBeUndefined();
 	});
 
-	// Fable R11: a cut or failed result can hold partial text.
-	it.each(["length", "error", "aborted"])("shows nothing when the result stops with %s", async (stopReason) => {
+	it("shows nothing when the reply has no tag (Q16: no fallback)", async () => {
 		const pi = fakePi();
 		const mod = predictionModule(pi as any, deps, {})!;
-		const f = fakeCtx({ stopReason, reply: "go with O" });
-		pi.emit("agent_settled", { aborted: false }, f.ctx);
-		await flush();
+		const f = fakeCtx();
+		await turn(pi, f.ctx, "No tag.");
+		expect(mod.text()).toBeUndefined();
+		expect(f.streamSimple).not.toHaveBeenCalled();
+	});
+
+	it("the last reply decides: a final reply without a tag hides an earlier tag", async () => {
+		const pi = fakePi();
+		const mod = predictionModule(pi as any, deps, {})!;
+		const f = fakeCtx();
+		await pi.call("message_end", { message: reply(TAGGED) }, f.ctx);
+		await turn(pi, f.ctx, "Final, no tag.");
+		expect(mod.text()).toBeUndefined();
+	});
+
+	it("does not show a tag from an earlier turn", async () => {
+		const pi = fakePi();
+		const mod = predictionModule(pi as any, deps, {})!;
+		const f = fakeCtx();
+		await pi.call("message_end", { message: reply(TAGGED) }, f.ctx);
+		pi.emit("agent_start", {}, f.ctx);
+		await turn(pi, f.ctx, "No tag.");
 		expect(mod.text()).toBeUndefined();
 	});
 
@@ -141,8 +175,7 @@ describe("predictionModule", () => {
 		const pi = fakePi();
 		const mod = predictionModule(pi as any, deps, {})!;
 		const f = fakeCtx();
-		pi.emit("agent_settled", { aborted: false }, f.ctx);
-		await flush();
+		await turn(pi, f.ctx);
 		expect(mod.text()).toBe("go with O1");
 		pi.emit(event, { type: event }, f.ctx);
 		expect(mod.text()).toBeUndefined();
@@ -169,8 +202,8 @@ describe("predictionModule", () => {
 			expect(prev).toHaveBeenCalledWith(tui, theme, kb);
 			expect(editor).toBe(made[0]);
 			expect(editor.render(10)).toEqual(["[ ]          "]);
+			await pi.call("message_end", { message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Ok.\n<next>go with O1</next>" }] } }, f.ctx);
 			pi.emit("agent_settled", { aborted: false }, f.ctx);
-			await flush();
 			expect(tui.requestRender).toHaveBeenCalled();
 			expect(editor.render(20)[0]).toContain("[g]<o with O1>"); // geometry: omp-prediction-ghost.test.ts
 		});
