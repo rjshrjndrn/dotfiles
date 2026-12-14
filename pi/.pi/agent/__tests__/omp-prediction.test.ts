@@ -63,13 +63,14 @@ describe("parsePrediction", () => {
 		["NO_PREDICTION", "skip reply"],
 		["<composer-prediction>NO_PREDICTION</composer-prediction>", "skip reply in tags"],
 		['"NO_PREDICTION"', "quoted skip reply"],
-		["x".repeat(501), "longer than 500 characters"],
+		["x".repeat(121), "longer than 120 characters"],
 	])("returns undefined for %j (%s)", (reply) => {
 		expect(parsePrediction(reply)).toBeUndefined();
 	});
 
-	it("keeps a reply of exactly 500 characters", () => {
-		expect(parsePrediction("x".repeat(500))).toBe("x".repeat(500));
+	// The rule asks for max 80; 120 lets a small overshoot show (Q19).
+	it("keeps a reply of exactly 120 characters", () => {
+		expect(parsePrediction("x".repeat(120))).toBe("x".repeat(120));
 	});
 });
 
@@ -139,6 +140,10 @@ describe("extractNext", () => {
 
 	it("cleans the tag text like a model reply", () => {
 		expect(extractNext('Ok.\n<next>\n  "go with\n O1"  \n</next>')).toEqual({ clean: "Ok.", next: "go with O1" });
+	});
+
+	it("removes a too-long tag and shows nothing", () => {
+		expect(extractNext(`Ok.\n<next>${"x".repeat(121)}</next>`)).toEqual({ clean: "Ok.", next: undefined });
 	});
 
 	it("leaves an unclosed tag in the text", () => {

@@ -1,7 +1,7 @@
 /** OMP prediction: pure logic for the next-message ghost text (no SDK, no terminal). */
 
 export const SKIP_REPLY = "NO_PREDICTION";
-const MAX_LENGTH = 500;
+const MAX_LENGTH = 120; // rule asks for 80; a longer text is almost always a parse error
 const TAGS = /<\/?composer-prediction>/g;
 const QUOTE_PAIRS: Record<string, string> = { '"': '"', "'": "'", "`": "`", "\u201c": "\u201d" };
 const CONTROL = /[\x00-\x1f\x7f-\x9f]/g;
