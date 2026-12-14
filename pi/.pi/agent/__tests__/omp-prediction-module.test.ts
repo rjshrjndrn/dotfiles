@@ -269,9 +269,20 @@ describe("next rule in the system prompt", () => {
 	const base = "You are pi.";
 
 	it("asks for one <next> line at the end of the final reply", () => {
-		expect(NEXT_RULE).toContain("<next>");
+		expect(NEXT_RULE).toContain("<next>X</next>");
 		expect(NEXT_RULE).toMatch(/final reply/i);
-		expect(NEXT_RULE).toMatch(/tool calls/i);
+		expect(NEXT_RULE).toMatch(/no tool calls/i);
+		expect(NEXT_RULE).toMatch(/recommended an option/i);
+		expect(NEXT_RULE).toMatch(/empty tag/i);
+	});
+
+	it("asks for max 80 chars", () => {
+		expect(NEXT_RULE).toContain("max 80 chars");
+	});
+
+	// The rule rides in every request: keep it short (about 30 words, was about 75).
+	it("stays under 40 words", () => {
+		expect(NEXT_RULE.trim().split(/\s+/).length).toBeLessThanOrEqual(40);
 	});
 
 	it("adds the rule in the TUI", async () => {
