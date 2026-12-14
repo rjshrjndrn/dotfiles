@@ -16,13 +16,20 @@ Predict the user's next message in this conversation. Reply with that message on
 </composer-prediction>`;
 const MAX_LENGTH = 500;
 const TAGS = /<\/?composer-prediction>/g;
-const WRAPPING_QUOTES = /^(["'`\u201c])(.*)(["'`\u201d])$/;
+const QUOTE_PAIRS: Record<string, string> = { '"': '"', "'": "'", "`": "`", "\u201c": "\u201d" };
+const CONTROL = /[\x00-\x1f\x7f-\x9f]/g;
+
+/** Remove one wrapping quote pair; not when the inner text has the same quotes (`"yes" or "no"`). */
+function unquote(text: string): string {
+	const close = QUOTE_PAIRS[text[0]];
+	if (!close || text.length < 2 || text.at(-1) !== close) return text;
+	const inner = text.slice(1, -1);
+	return inner.includes(text[0]) || inner.includes(close) ? text : inner.trim();
+}
 
 /** The one line the input box shows for a model reply, or undefined when there is nothing to show. */
 export function parsePrediction(reply: string): string | undefined {
-	let text = reply.replace(TAGS, " ").replace(/\s+/g, " ").trim();
-	const quoted = WRAPPING_QUOTES.exec(text);
-	if (quoted) text = quoted[2].trim();
+	const text = unquote(reply.replace(CONTROL, " ").replace(TAGS, " ").replace(/\s+/g, " ").trim());
 	if (!text || text.includes(SKIP_REPLY) || text.length > MAX_LENGTH) return undefined;
 	return text;
 }

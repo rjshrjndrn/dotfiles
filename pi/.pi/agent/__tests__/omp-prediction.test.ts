@@ -37,6 +37,25 @@ describe("parsePrediction", () => {
 		expect(parsePrediction('rename it to "prediction"')).toBe('rename it to "prediction"');
 	});
 
+	// Fable B2: the outer pair is not one quote when the inner text has the same quote.
+	it.each([
+		['"yes" or "no"', '"yes" or "no"'],
+		["`a` and `b`", "`a` and `b`"],
+		['"go\'', '"go\''],
+	])("keeps quotes that are not one wrapping pair: %s", (reply, want) => {
+		expect(parsePrediction(reply)).toBe(want);
+	});
+
+	// Fable R9: control characters would go to the terminal and into the input box.
+	it.each([
+		["go \x1b[31mred", "go [31mred"],
+		["go\tnow", "go now"],
+		["go\x07\x9bnow", "go now"],
+		["\x1b", undefined],
+	])("removes control characters: %j", (reply, want) => {
+		expect(parsePrediction(reply)).toBe(want);
+	});
+
 	it.each([
 		["", "empty"],
 		["   \n ", "only space"],
