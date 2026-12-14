@@ -8,17 +8,21 @@
  * compactRows: one line per tool call ("19:45:55 ✓ read <intent> 5ms"); Ctrl+O shows full cards.
  *
  * todo: the model's step list for the session, drawn above the input bar (omp-lib/todo-module.ts).
+ *
+ * prediction: after each turn, a small model guesses the user's next message (omp-lib/prediction-module.ts).
  */
 import { type ExtensionAPI, sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
 import { Box, Container, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { CallStore, compactRow } from "../omp-lib/compact-row.ts";
 import { IntentTracker, injectIntent, intentOn, skipTools } from "../omp-lib/intent.ts";
+import { predictionModule } from "../omp-lib/prediction-module.ts";
 import { todoModule } from "../omp-lib/todo-module.ts";
 
 export default function omp(pi: ExtensionAPI) {
 	intent(pi);
 	compactRows(pi);
 	todoModule(pi, { truncateToWidth, visibleWidth });
+	predictionModule(pi);
 }
 
 function compactRows(pi: ExtensionAPI) {

@@ -27,7 +27,8 @@ export function parsePrediction(reply: string): string | undefined {
 	return text;
 }
 
-const textOf = (message: any): string =>
+/** The text blocks of a message, joined. */
+export const textOf = (message: any): string =>
 	Array.isArray(message.content) ? message.content.filter((c: any) => c?.type === "text").map((c: any) => c.text).join("\n") : "";
 
 /**
