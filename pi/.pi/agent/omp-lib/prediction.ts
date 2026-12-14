@@ -1,6 +1,19 @@
 /** OMP prediction: pure logic for the next-message ghost text (no SDK, no terminal). */
 
 export const SKIP_REPLY = "NO_PREDICTION";
+/** Characters of the last reply sent to the model: the options and the recommendation are at its end. */
+export const REPLY_TAIL = 2000;
+
+// OMP prompt (composer-prediction-user.md, one-line variant).
+const SYSTEM_PROMPT = `<composer-prediction>
+Predict the user's next message in this conversation. Reply with that message only, exactly as the user would type it.
+- Follow up on the latest assistant reply: approve, redirect, ask for the next step, or report a result.
+- If the reply offers options and recommends one, pick the recommended one.
+- One line. No quotes, preamble, or markdown.
+- Keep it short; usually under 20 words.
+- The user is the person at the keyboard. Messages attributed to another agent, session, or tool are relayed, not theirs.
+- No confident guess: reply exactly ${SKIP_REPLY}
+</composer-prediction>`;
 const MAX_LENGTH = 500;
 const TAGS = /<\/?composer-prediction>/g;
 const WRAPPING_QUOTES = /^(["'`\u201c])(.*)(["'`\u201d])$/;
@@ -12,4 +25,43 @@ export function parsePrediction(reply: string): string | undefined {
 	if (quoted) text = quoted[2].trim();
 	if (!text || text.includes(SKIP_REPLY) || text.length > MAX_LENGTH) return undefined;
 	return text;
+}
+
+const textOf = (message: any): string =>
+	Array.isArray(message.content) ? message.content.filter((c: any) => c?.type === "text").map((c: any) => c.text).join("\n") : "";
+
+/**
+ * The tail of the assistant text since the user's last message, or undefined when the
+ * last message is not a finished reply (Esc, error, tool use, user message) or has no text.
+ */
+export function lastReply(entries: readonly any[]): string | undefined {
+	const messages = entries.filter((e) => e?.type === "message" && e.message).map((e) => e.message);
+	const last = messages.at(-1);
+	if (last?.role !== "assistant" || last.stopReason !== "stop") return undefined;
+	const texts: string[] = [];
+	for (let i = messages.length - 1; i >= 0 && messages[i].role !== "user"; i--) {
+		if (messages[i].role === "assistant") texts.unshift(textOf(messages[i]).trim());
+	}
+	const text = texts.filter(Boolean).join("\n\n");
+	return text ? text.slice(-REPLY_TAIL) : undefined;
+}
+
+/** The small-model request: the OMP prompt and the last reply only (O8). */
+export function buildRequest(reply: string) {
+	return {
+		systemPrompt: SYSTEM_PROMPT,
+		messages: [{ role: "user" as const, content: [{ type: "text" as const, text: `Latest assistant reply:\n${reply}` }], timestamp: Date.now() }],
+	};
+}
+
+export interface RequestState {
+	aborted: boolean;
+	editorText: string;
+	idle: boolean;
+	hasPending: boolean;
+}
+
+/** Ask for a prediction only after a normal turn, with an empty input box (a space counts as text). */
+export function shouldRequest(s: RequestState): boolean {
+	return !s.aborted && s.editorText === "" && s.idle && !s.hasPending;
 }
