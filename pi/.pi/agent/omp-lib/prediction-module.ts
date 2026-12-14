@@ -38,7 +38,10 @@ export function predictionModule(
 	const controller = new PredictionController({
 		timeoutMs: TIMEOUT_MS,
 		// No reasoning option: a thinking model spends the token cap on thinking (F30).
-		predict: async (request, signal) => textOf(await call!.registry.streamSimple(call!.model, request, { maxTokens: MAX_TOKENS, signal }).result()),
+		predict: async (request, signal) => {
+			const result = await call!.registry.streamSimple(call!.model, request, { maxTokens: MAX_TOKENS, signal }).result();
+			return result.stopReason === "stop" ? textOf(result) : ""; // a cut or failed result holds partial text (R11)
+		},
 		onChange: () => repaint(),
 	});
 

@@ -43,8 +43,8 @@ const branch = [
 	entry("a1", { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "O1 or O2? I recommend O1." }] }),
 ];
 
-function fakeCtx(over: Partial<{ mode: string; editorText: string; idle: boolean; pending: boolean; branch: any[]; model: any; reply: string; factory: any }> = {}) {
-	const o = { mode: "tui", editorText: "", idle: true, pending: false, branch, model: { id: "haiku" }, reply: "go with O1", factory: undefined as any, ...over };
+function fakeCtx(over: Partial<{ mode: string; editorText: string; idle: boolean; pending: boolean; branch: any[]; model: any; reply: string; stopReason: string; factory: any }> = {}) {
+	const o = { mode: "tui", editorText: "", idle: true, pending: false, branch, model: { id: "haiku" }, reply: "go with O1", stopReason: "stop", factory: undefined as any, ...over };
 	const ui = {
 		factory: o.factory,
 		getEditorText: () => o.editorText,
@@ -54,7 +54,7 @@ function fakeCtx(over: Partial<{ mode: string; editorText: string; idle: boolean
 		}),
 	};
 	const streamSimple = vi.fn((_model: any, _req: any, _opts: any) => ({
-		result: async () => ({ role: "assistant", stopReason: "stop", content: [{ type: "text", text: o.reply }] }),
+		result: async () => ({ role: "assistant", stopReason: o.stopReason, content: [{ type: "text", text: o.reply }] }),
 	}));
 	const find = vi.fn(() => o.model);
 	return {
@@ -111,6 +111,16 @@ describe("predictionModule", () => {
 		const f = fakeCtx(over as any);
 		pi.emit("agent_settled", { aborted }, f.ctx);
 		expect(f.streamSimple).not.toHaveBeenCalled();
+		await flush();
+		expect(mod.text()).toBeUndefined();
+	});
+
+	// Fable R11: a cut or failed result can hold partial text.
+	it.each(["length", "error", "aborted"])("shows nothing when the result stops with %s", async (stopReason) => {
+		const pi = fakePi();
+		const mod = predictionModule(pi as any, deps, {})!;
+		const f = fakeCtx({ stopReason, reply: "go with O" });
+		pi.emit("agent_settled", { aborted: false }, f.ctx);
 		await flush();
 		expect(mod.text()).toBeUndefined();
 	});
