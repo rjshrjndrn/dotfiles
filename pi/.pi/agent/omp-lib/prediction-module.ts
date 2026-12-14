@@ -4,7 +4,7 @@
  * session's prompt cache is not touched. The logic is in prediction.ts.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { lastReply, PredictionController, type Predictor, shouldRequest, textOf } from "./prediction.ts";
+import { lastReply, NEXT_RULE, PredictionController, type Predictor, shouldRequest, textOf } from "./prediction.ts";
 import { type GhostDeps, withGhost } from "./prediction-ghost.ts";
 
 export const PREDICTION_MODEL = { provider: "anthropic", id: "claude-haiku-5-5" };
@@ -56,6 +56,12 @@ export function predictionModule(
 	const inTui = (ctx: any) => ctx.mode === "tui" && ctx.hasUI;
 	pi.on("session_start", (_event, ctx) => {
 		if (inTui(ctx)) installGhost(ctx);
+	});
+
+	// O17: the main agent writes the guess in a <next> tag. The rule text is fixed (cache).
+	pi.on("before_agent_start", (event, ctx) => {
+		if (!inTui(ctx) || event.systemPrompt.endsWith(NEXT_RULE)) return;
+		return { systemPrompt: event.systemPrompt + NEXT_RULE };
 	});
 
 	pi.on("agent_settled", (event, ctx) => {

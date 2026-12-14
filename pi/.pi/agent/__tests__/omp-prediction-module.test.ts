@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PREDICTION_MODEL, predictionModule, TIMEOUT_MS } from "../omp-lib/prediction-module.ts";
+import { NEXT_RULE } from "../omp-lib/prediction.ts";
 
 /**
  * OMP prediction module glue: pi events -> PredictionController -> small model.
@@ -14,6 +15,12 @@ function fakePi() {
 		},
 		emit(event: string, e: any, ctx: any) {
 			for (const fn of handlers.get(event) ?? []) fn(e, ctx);
+		},
+		/** The result of the last handler that returned one. */
+		async call(event: string, e: any, ctx: any) {
+			let out: unknown;
+			for (const fn of handlers.get(event) ?? []) out = (await fn(e, ctx)) ?? out;
+			return out;
 		},
 	};
 }
@@ -208,5 +215,53 @@ describe("predictionModule", () => {
 			pi.emit("agent_settled", { aborted: false }, f.ctx);
 			expect(f.ui.setEditorComponent).not.toHaveBeenCalled();
 		});
+	});
+});
+
+/**
+ * O17: the main agent writes the guess itself. The module adds one fixed rule to the
+ * system prompt, only where an input box can show the ghost. The rule text never
+ * changes, so the prompt cache breaks one time only, on the first turn.
+ */
+describe("next rule in the system prompt", () => {
+	const base = "You are pi.";
+
+	it("asks for one <next> line at the end of the final reply", () => {
+		expect(NEXT_RULE).toContain("<next>");
+		expect(NEXT_RULE).toMatch(/final reply/i);
+		expect(NEXT_RULE).toMatch(/tool calls/i);
+	});
+
+	it("adds the rule in the TUI", async () => {
+		const pi = fakePi();
+		predictionModule(pi as any, deps, {});
+		const out: any = await pi.call("before_agent_start", { systemPrompt: base }, fakeCtx().ctx);
+		expect(out.systemPrompt).toBe(base + NEXT_RULE);
+	});
+
+	it("gives the same prompt on each turn", async () => {
+		const pi = fakePi();
+		predictionModule(pi as any, deps, {});
+		const a: any = await pi.call("before_agent_start", { systemPrompt: base }, fakeCtx().ctx);
+		const b: any = await pi.call("before_agent_start", { systemPrompt: base }, fakeCtx().ctx);
+		expect(b.systemPrompt).toBe(a.systemPrompt);
+	});
+
+	it("does not add the rule two times", async () => {
+		const pi = fakePi();
+		predictionModule(pi as any, deps, {});
+		expect(await pi.call("before_agent_start", { systemPrompt: base + NEXT_RULE }, fakeCtx().ctx)).toBeUndefined();
+	});
+
+	it.each(["print", "rpc", "json"])("adds no rule in %s mode (no input box)", async (mode) => {
+		const pi = fakePi();
+		predictionModule(pi as any, deps, {});
+		expect(await pi.call("before_agent_start", { systemPrompt: base }, fakeCtx({ mode }).ctx)).toBeUndefined();
+	});
+
+	it("adds no rule in a subagent", () => {
+		const pi = fakePi();
+		predictionModule(pi as any, deps, { PI_SUBAGENT: "1" });
+		expect(pi.handlers.get("before_agent_start")).toBeUndefined();
 	});
 });

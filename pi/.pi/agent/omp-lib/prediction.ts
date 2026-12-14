@@ -34,6 +34,14 @@ export function parsePrediction(reply: string): string | undefined {
 	return text;
 }
 
+/** Fixed system-prompt rule (O17). Do not make it dynamic: a changed prompt breaks the cache. */
+export const NEXT_RULE = `
+
+# Next-message suggestion
+At the very end of your FINAL reply of a turn (a reply with no tool calls), add one line:
+<next>MESSAGE</next>
+MESSAGE is the message the user will most likely send next, written as the user (their voice, under 20 words). If you recommended an option, MESSAGE picks it (for example "go with O1"). If you have no confident guess, write <next></next>. Never add this line to a reply that contains tool calls.`;
+
 const NEXT_TAG = /[ \t]*<next>([\s\S]*?)<\/next>/g;
 
 /** The reply without its <next> tags, and the ghost line from the last tag (O17). */
