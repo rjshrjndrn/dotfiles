@@ -33,7 +33,6 @@ const deps = {
 	CustomEditor: class extends FakeEditor { constructor(...args: any[]) { super(args); } },
 	renderFakeCursor: (t: string) => `[${t}]`,
 	visibleWidth: (s: string) => s.length,
-	truncateToWidth: (s: string, w: number) => s.slice(0, w),
 	matchesKey: (d: string, k: string) => k === "tab" && d === "\t",
 	dim: (s: string) => `<${s}>`,
 };
@@ -151,7 +150,7 @@ describe("predictionModule", () => {
 			pi.emit("agent_settled", { aborted: false }, f.ctx);
 			await flush();
 			expect(tui.requestRender).toHaveBeenCalled();
-			expect(editor.render(10)).toEqual(["[g]<o with O1> "]); // 10 free cells, 9 used
+			expect(editor.render(10)[0]).toContain("[g]<o with O1>"); // geometry: omp-prediction-ghost.test.ts
 		});
 
 		it("uses CustomEditor when no factory is set", () => {

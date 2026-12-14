@@ -24,7 +24,7 @@ export default function omp(pi: ExtensionAPI) {
 	compactRows(pi);
 	todoModule(pi, { truncateToWidth, visibleWidth });
 	const dim = (s: string) => `\x1b[2m${s}\x1b[22m`;
-	predictionModule(pi, { CustomEditor, renderFakeCursor, visibleWidth, truncateToWidth, matchesKey, dim });
+	predictionModule(pi, { CustomEditor, renderFakeCursor, visibleWidth, matchesKey, dim });
 }
 
 function compactRows(pi: ExtensionAPI) {

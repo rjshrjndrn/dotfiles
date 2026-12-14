@@ -1,15 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import { ghostSuffix, paintGhost, withGhost } from "../omp-lib/prediction-ghost.ts";
+import { readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { ghostSuffix, withGhost, wrapGhost } from "../omp-lib/prediction-ghost.ts";
 
 /**
  * OMP prediction ghost: the prediction shows as dim text in the input box.
- * Tab or Right inserts the rest; it never sends. pi-tui helpers are passed in,
- * so the tests use plain-text fakes: the fake cursor is [x], dim text is <x>.
+ * Tab or Right inserts the rest; it never sends. A long guess wraps to new lines.
+ * Render tests use the real pi-tui Editor; key tests use a fake editor.
  */
 const deps = {
 	renderFakeCursor: (t: string) => `[${t}]`,
 	visibleWidth: (s: string) => s.length,
-	truncateToWidth: (s: string, w: number) => s.slice(0, w),
 	matchesKey: (data: string, key: string) => (key === "tab" && data === "\t") || (key === "right" && data === "\x1b[C"),
 	dim: (s: string) => `<${s}>`,
 };
@@ -33,17 +35,90 @@ describe("ghostSuffix", () => {
 	});
 });
 
-describe("paintGhost", () => {
-	const lines = ["-----------", "go w[ ]      ", "-----------"];
-	it("puts the first character under the cursor and the rest dim in the free space", () => {
-		expect(paintGhost(lines, "ith O1", deps)).toEqual(["-----------", "go w[i]<th O1> ", "-----------"]);
+describe("wrapGhost", () => {
+	const w = (t: string) => t.length;
+	it("fills the first line, then wraps at word ends", () => {
+		expect(wrapGhost("ith the fix and run tests", 8, 10, 3, w)).toEqual(["ith the", "fix and", "run tests"]);
 	});
-	it("cuts the ghost to the free space", () => {
-		expect(paintGhost(["go w[ ]   "], "ith O1", deps)).toEqual(["go w[i]<th >"]);
+	it("moves a word that does not fit the first line to the next line", () => {
+		expect(wrapGhost("commit now", 3, 10, 3, w)).toEqual(["", "commit now"]);
 	});
-	it("leaves the lines alone when no line has a cursor at the end", () => {
-		const noCursor = ["-----", "go w ", "-----"];
-		expect(paintGhost(noCursor, "ith", deps)).toEqual(noCursor);
+	it("cuts a word that is longer than a line", () => {
+		expect(wrapGhost("abcdefghijkl", 4, 5, 4, w)).toEqual(["abcd", "efghi", "jkl"]);
+	});
+	it(`stops at the line limit and ends with an ellipsis`, () => {
+		expect(wrapGhost("aa bb cc dd ee ff", 5, 5, 2, w)).toEqual(["aa bb", "cc d\u2026"]);
+	});
+	it("keeps the text when it fits", () => {
+		expect(wrapGhost("go", 10, 10, 3, w)).toEqual(["go"]);
+	});
+});
+
+// Real pi-tui (the plain-text fakes hid the wide-character crash, Fable B1).
+const MISE = join(homedir(), ".local/share/mise/installs/npm-earendil-works-pi-coding-agent/latest/node_modules/.mise");
+const tuiDir = readdirSync(MISE).find((n) => n.startsWith("@earendil-works+pi-tui@"))!;
+const tui = await import(join(MISE, tuiDir, "node_modules/@earendil-works/pi-tui/dist/index.js"));
+const real = { renderFakeCursor: tui.renderFakeCursor, visibleWidth: tui.visibleWidth, matchesKey: tui.matchesKey, dim: (s: string) => `\x1b[2m${s}\x1b[22m` };
+const plain = (s: string) => s.replace(/\x1b_[^\x07]*\x07/g, "").replace(/\x1b\[[0-9;]*m/g, "");
+function realEditor(text: string, prediction: string, paddingX = 0) {
+	const e = new tui.Editor({ terminal: { rows: 40 }, requestRender() {} }, { borderColor: (s: string) => s, selectList: {} }, { paddingX });
+	e.setText(text);
+	return withGhost(e, () => prediction, real);
+}
+/** Lines between the top and the bottom border. */
+const content = (lines: string[]) => lines.slice(1, lines.findLastIndex((l: string) => /^─+$/.test(plain(l)))).map(plain);
+
+describe("ghost on the real editor", () => {
+	const cases = ["go with O1", "Yes, run the registry check now, read-only, and report back which EE tags exist before we pick an option.", "\u{1F44D} go ahead", "\u597D\u7684\uFF0C\u63D0\u4EA4\u5427", "a\u597D\u7684b".repeat(20)];
+	for (const width of [12, 20, 40]) {
+		for (const paddingX of [0, 1]) {
+			for (const typed of ["", "g"]) {
+				it.each(cases)(`no line is wider than the box (width ${width}, padding ${paddingX}, typed ${JSON.stringify(typed)}): %j`, (prediction) => {
+					const text = prediction.startsWith(typed) ? typed : "";
+					for (const line of realEditor(text, prediction, paddingX).render(width)) expect(real.visibleWidth(line)).toBeLessThanOrEqual(width);
+				});
+			}
+		}
+	}
+
+	it("wraps a long guess to new lines like typed text, up to 3 lines", () => {
+		const guess = "Yes, run the registry check now, read-only, and report back which EE tags exist before we pick an option.";
+		const lines = content(realEditor("", guess).render(40)); // 105 chars, 3 x 39 cells
+		expect(lines).toHaveLength(3);
+		expect(lines.join(" ").replace(/ +/g, " ").trim()).toBe(guess);
+	});
+
+	it("cuts a guess longer than 3 lines with an ellipsis", () => {
+		const guess = "Yes, run the registry check now, read-only, and report back which EE tags exist before we pick an option.";
+		const lines = content(realEditor("", guess).render(30)); // 3 x 29 cells < 105
+		expect(lines).toHaveLength(3);
+		expect(lines[2].trimEnd().endsWith("\u2026")).toBe(true);
+		expect(guess.startsWith(lines.join(" ").replace(/ +/g, " ").trim().slice(0, -1))).toBe(true);
+	});
+
+	it("shows a short guess on the cursor line only", () => {
+		const lines = content(realEditor("go w", "go with O1").render(40));
+		expect(lines).toHaveLength(1);
+		expect(lines[0].trimEnd()).toBe("go with O1");
+	});
+
+	it("keeps the continuation lines inside the padding", () => {
+		const lines = content(realEditor("", "aaaa bbbb cccc dddd", 1).render(12));
+		expect(lines.length).toBeGreaterThan(1);
+		for (const l of lines) expect(l.startsWith(" ")).toBe(true);
+	});
+
+	it("a wide first character stays out of the cursor cell; the full guess is dim after it", () => {
+		const [line] = realEditor("", "\u{1F44D} go", 0).render(20).slice(1, 2);
+		expect(line).toContain(tui.renderFakeCursor(" "));
+		expect(line).toContain(real.dim("\u{1F44D} go"));
+	});
+
+	it("renders as before with no prediction", () => {
+		const e = new tui.Editor({ terminal: { rows: 40 }, requestRender() {} }, { borderColor: (s: string) => s, selectList: {} });
+		e.setText("go");
+		const before = e.render(20);
+		expect(withGhost(e, () => undefined, real).render(20)).toEqual(before);
 	});
 });
 
@@ -73,16 +148,6 @@ describe("withGhost", () => {
 		expect(withGhost(e as any, () => "go", deps)).toBe(e);
 	});
 
-	it("paints the ghost when there is a prediction", () => {
-		const e = withGhost(fakeEditor() as any, () => "go", deps);
-		expect(e.render(10)).toEqual(["[g]<o>  "]);
-	});
-
-	it("renders as before when there is no prediction", () => {
-		const e = withGhost(fakeEditor() as any, () => undefined, deps);
-		expect(e.render(10)).toEqual(["[ ]   "]);
-	});
-
 	it.each([
 		["Tab", "\t"],
 		["Right", "\x1b[C"],
@@ -110,7 +175,6 @@ describe("withGhost", () => {
 	it("a typed text that leaves the prediction hides the ghost", () => {
 		const raw = fakeEditor("go x");
 		const e = withGhost(raw as any, () => "go with O1", deps);
-		expect(e.render(10)).toEqual(["go x[ ]   "]);
 		const spy = vi.fn();
 		raw.insertTextAtCursor = spy;
 		e.handleInput("\t");
