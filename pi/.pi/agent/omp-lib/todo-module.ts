@@ -6,16 +6,9 @@ import { apply, asksUser, isClosed, listText, type Measure, type Params, type Ph
 
 const REMINDERS_MAX = 3; // per user prompt, as OMP todo.remindersMax
 
-// When to start a list. A prompt section, because SYSTEM.md drops pi's tool guidelines (Fable F1).
-const WHEN = [
-	'- Approved plan ("go"): init todo with the plan subtasks, in the same message as the first change.',
-	"- New subject with a list of user items: init again; init replaces the old list.",
-	"- No todo for questions, triage, or one-step work.",
-].join("\n");
-
 const DESCRIPTION = `Your step list for THIS session (not dolly, which holds tasks across sessions). Shown to the user above the input bar.
 - init for work with 3+ steps or a list of user items: one task per user item, none left out.
-- Never send todo alone: put it in the same message as your next real tool call.
+- Never send todo alone: put it in the same message as your next real tool call, or in your plan reply.
 - Mark a task done as soon as it is done. The first open task starts by itself.
 - task = the exact task text (or an array of them), never a number.
 Examples: {"op":"init","list":[{"phase":"Investigate","items":["Read config"]},{"phase":"Fix","items":["Patch parser"]}]}  {"op":"init","items":["a","b"]}  {"op":"done","task":"Read config"}  {"op":"append","items":["Add test"]}`;
@@ -59,9 +52,6 @@ export function todoModule(pi: ExtensionAPI, measure: Measure, env: Record<strin
 		rebuildFrom(ctx);
 	});
 	pi.on("session_tree", (_e, ctx) => rebuildFrom(ctx));
-	pi.on("before_agent_start", (event: any) => {
-		if (event.systemPromptOptions?.sections) event.systemPromptOptions.sections.todo = WHEN;
-	});
 	pi.on("input", (event: any) => {
 		if (event.source !== "extension") {
 			reminders = 0;

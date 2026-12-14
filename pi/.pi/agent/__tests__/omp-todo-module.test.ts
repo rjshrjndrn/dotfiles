@@ -112,24 +112,6 @@ describe("todo module", () => {
 	 * collapsed and the expanded view. Other mouse events stay with pi, so the
 	 * wheel scrolls and a drag selects text. A new list starts collapsed.
 	 */
-	/**
-	 * When to start a list: a rule in the system prompt (OMP has one too). It is a
-	 * section, because SYSTEM.md replaces pi's default prompt and with it the tool
-	 * guidelines (Fable F1). Baseline without it: 0/5 lists after "go".
-	 */
-	it("before_agent_start adds a todo section with the rules for when to start a list", () => {
-		const m = load();
-		const event = { systemPromptOptions: { sections: {} as Record<string, string> } };
-		m.handlers.before_agent_start(event, m.ctx);
-		expect(event.systemPromptOptions.sections.todo).toBe(
-			[
-				'- Approved plan ("go"): init todo with the plan subtasks, in the same message as the first change.',
-				"- New subject with a list of user items: init again; init replaces the old list.",
-				"- No todo for questions, triage, or one-step work.",
-			].join("\n"),
-		);
-	});
-
 	describe("expand", () => {
 		const eight = async () => {
 			const m = load();

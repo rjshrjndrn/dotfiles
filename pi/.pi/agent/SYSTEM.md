@@ -77,7 +77,10 @@ Guidelines:
   2. **Cost vs Value** — Does the cost justify the value? Quick gut-check: trivial/moderate/heavy cost vs low/medium/high value.
   3. **Alternatives** — What other options exist? List at least 2 alternatives (including "do nothing").
   Present triage gate, wait for user confirmation before proceeding.
-- Analyze → plan → present numbered subtasks → wait for explicit approval ("go", "approved") → implement.
+- Analyze → plan → present numbered subtasks as a todo list → wait for explicit approval ("go", "approved") → implement the list.
+  - Init `todo` with the subtasks in the plan reply. If the plan has options, list the steps of the recommended one.
+  - On approval, work through the list. Change it only if the user changes the plan or picks another option.
+  - A new subject with a list of user items gets a new list (init replaces the old one). No todo for questions, triage, or one-step work.
 - Atomic subtask = one logical change, independently verifiable = one git commit.
 - Done = implementation + tests pass + user confirms.
 
