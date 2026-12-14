@@ -34,6 +34,15 @@ export function parsePrediction(reply: string): string | undefined {
 	return text;
 }
 
+const NEXT_TAG = /[ \t]*<next>([\s\S]*?)<\/next>/g;
+
+/** The reply without its <next> tags, and the ghost line from the last tag (O17). */
+export function extractNext(text: string): { clean: string; next: string | undefined } {
+	const tags = [...text.matchAll(NEXT_TAG)];
+	if (tags.length === 0) return { clean: text, next: undefined };
+	return { clean: text.replace(NEXT_TAG, "").trimEnd(), next: parsePrediction(tags.at(-1)![1]) };
+}
+
 /** The text blocks of a message, joined. */
 export const textOf = (message: any): string =>
 	Array.isArray(message.content) ? message.content.filter((c: any) => c?.type === "text").map((c: any) => c.text).join("\n") : "";

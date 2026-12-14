@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildRequest, lastReply, parsePrediction, PredictionController, REPLY_TAIL, shouldRequest } from "../omp-lib/prediction.ts";
+import { buildRequest, extractNext, lastReply, parsePrediction, PredictionController, REPLY_TAIL, shouldRequest } from "../omp-lib/prediction.ts";
 
 /**
  * OMP prediction module (port of oh-my-pi "composer predictions").
@@ -232,5 +232,42 @@ describe("PredictionController", () => {
 		p.calls[0].reject(new Error("rate limit"));
 		await flush();
 		expect(c.text()).toBeUndefined();
+	});
+});
+
+/**
+ * extractNext reads the <next>…</next> line that the main agent adds at the end of
+ * its final reply (O17). It returns the reply without the tag (for the history, so
+ * the next request keeps the same prefix) and the one line the ghost shows.
+ */
+describe("extractNext", () => {
+	it("takes the tag at the end and removes it with the space before it", () => {
+		expect(extractNext("Recommended: O1.\n\n<next>go with O1</next>")).toEqual({ clean: "Recommended: O1.", next: "go with O1" });
+	});
+
+	it("keeps a text without a tag exactly as it is", () => {
+		const text = "No tag here.\n";
+		expect(extractNext(text)).toEqual({ clean: text, next: undefined });
+	});
+
+	it("removes an empty tag and shows nothing", () => {
+		expect(extractNext("Done.\n<next></next>")).toEqual({ clean: "Done.", next: undefined });
+	});
+
+	it("removes a tag in the middle of the text", () => {
+		expect(extractNext("Pick O1 <next>O1</next> or O2.")).toEqual({ clean: "Pick O1 or O2.", next: "O1" });
+	});
+
+	it("removes all tags and the last one wins", () => {
+		expect(extractNext("a <next>first</next>\nb\n<next>second</next>")).toEqual({ clean: "a\nb", next: "second" });
+	});
+
+	it("cleans the tag text like a model reply", () => {
+		expect(extractNext('Ok.\n<next>\n  "go with\n O1"  \n</next>')).toEqual({ clean: "Ok.", next: "go with O1" });
+	});
+
+	it("leaves an unclosed tag in the text", () => {
+		const text = "Use <next> carefully.";
+		expect(extractNext(text)).toEqual({ clean: text, next: undefined });
 	});
 });
