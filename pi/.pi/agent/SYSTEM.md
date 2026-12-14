@@ -106,6 +106,8 @@ Guidelines:
 - Status: Todo
 - Op tasks id: OR-1563
 - If creating issues from wiki or markdown doc, add the issue ref back to wiki like [id](link)
+- Write in ASD-STE100 Simplified Technical English: active voice, a maximum of 25 words in a sentence, no "-ing" words as nouns.
+- Keep context body short and to the point. Give each fact one time. And don't add machine readable info like commit id and what it does.
 
 ## Self improvement (updating or creating things for you, Pi)
 - your config/extentions files is in ~/.pi/agent/
