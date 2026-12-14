@@ -61,6 +61,65 @@ export interface RequestState {
 	hasPending: boolean;
 }
 
+export type Predictor = (request: ReturnType<typeof buildRequest>, signal: AbortSignal) => Promise<string>;
+
+export interface ControllerOptions {
+	predict: Predictor;
+	timeoutMs: number;
+	/** Called when the shown text changes (the input box repaints). */
+	onChange?: () => void;
+}
+
+/**
+ * One prediction at a time. The key is the id of the last message: a reply that
+ * arrives for an older key, after cancel(), or after a timeout shows nothing.
+ */
+export class PredictionController {
+	#shown: { key: string; text: string } | undefined;
+	#running: AbortController | undefined;
+
+	private readonly opts: ControllerOptions;
+
+	constructor(opts: ControllerOptions) {
+		this.opts = opts;
+	}
+
+	request(key: string, reply: string): void {
+		this.cancel();
+		const run = new AbortController();
+		this.#running = run;
+		const timer = setTimeout(() => run.abort(), this.opts.timeoutMs);
+		this.opts
+			.predict(buildRequest(reply), run.signal)
+			.then((raw) => {
+				if (run.signal.aborted || this.#running !== run) return;
+				const text = parsePrediction(raw);
+				if (text) this.#set({ key, text });
+			})
+			.catch(() => {}) // no ghost is the failure mode
+			.finally(() => {
+				clearTimeout(timer);
+				if (this.#running === run) this.#running = undefined;
+			});
+	}
+
+	cancel(): void {
+		this.#running?.abort();
+		this.#running = undefined;
+		if (this.#shown) this.#set(undefined);
+	}
+
+	/** The prediction for this key, or undefined. */
+	text(key: string): string | undefined {
+		return this.#shown?.key === key ? this.#shown.text : undefined;
+	}
+
+	#set(shown: { key: string; text: string } | undefined): void {
+		this.#shown = shown;
+		this.opts.onChange?.();
+	}
+}
+
 /** Ask for a prediction only after a normal turn, with an empty input box (a space counts as text). */
 export function shouldRequest(s: RequestState): boolean {
 	return !s.aborted && s.editorText === "" && s.idle && !s.hasPending;
