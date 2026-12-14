@@ -86,8 +86,10 @@ export function paintGhost(lines: string[], suffix: string, width: number, paddi
 	return [...lines.slice(0, row), cursorLine, ...more, ...lines.slice(row + 1)];
 }
 
-/** Patch the editor object in place (other extensions keep their editor class and its look). */
+/** Patch the editor object in place (other extensions keep their editor class and its look). An editor without the needed methods stays as it is. */
 export function withGhost<E extends GhostEditor>(editor: E, prediction: () => string | undefined, d: GhostDeps): E {
+	const needs = ["getText", "getCursor", "isShowingAutocomplete", "insertTextAtCursor", "render", "handleInput"] as const;
+	if (needs.some((m) => typeof editor[m] !== "function")) return editor; // not a pi-tui Editor: no ghost
 	const render = editor.render.bind(editor);
 	const handleInput = editor.handleInput.bind(editor);
 	const suffix = () => ghostSuffix(editor.getText(), editor.getCursor(), prediction());

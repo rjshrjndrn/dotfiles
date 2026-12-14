@@ -143,6 +143,17 @@ function fakeEditor(text = "", autocomplete = false) {
 }
 
 describe("withGhost", () => {
+	// Fable R12: pi's EditorComponent does not require these methods; a minimal editor would throw on each render.
+	it.each(["getCursor", "isShowingAutocomplete", "insertTextAtCursor"])("leaves an editor without %s unpatched", (method) => {
+		const raw: any = fakeEditor();
+		delete raw[method];
+		const { render, handleInput } = raw;
+		const e = withGhost(raw, () => "go", deps);
+		expect(e).toBe(raw);
+		expect(e.render).toBe(render);
+		expect(e.handleInput).toBe(handleInput);
+	});
+
 	it("returns the same editor object (other extensions keep their editor)", () => {
 		const e = fakeEditor();
 		expect(withGhost(e as any, () => "go", deps)).toBe(e);
