@@ -53,5 +53,8 @@ pi-lsp-test: ## Run pi lsp generator unit tests (no network)
 pi-lsp-live-test: ## Run pi lsp live tests (model calls, downloads servers)
 	@bash $(PI_AGENT)/__tests__/omp-lsp-live.sh && bash $(PI_AGENT)/__tests__/omp-lsp-mise-x-live.sh
 
+pi-tsconfig-test: ## Check tsc sees real pi types in pi extensions (no network)
+	@bash $(PI_AGENT)/__tests__/omp-tsconfig.sh
+
 pi-lsp-gen: ## Write lsp.servers in pi settings.json from omp-lib/lsp-servers.toml
 	@python3 $(PI_AGENT)/omp-lib/lsp_gen.py --table $(PI_AGENT)/omp-lib/lsp-servers.toml --settings $(PI_AGENT)/settings.json

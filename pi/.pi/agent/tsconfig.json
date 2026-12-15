@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "types": ["node"],
+    "typeRoots": ["./.pi-deps/.mise/node_modules/@types"],
+    "paths": {
+      "@earendil-works/*": ["./.pi-deps/@earendil-works/*", "./.pi-deps/.mise/node_modules/@earendil-works/*"],
+      "@mariozechner/*": ["./.pi-deps/@earendil-works/*", "./.pi-deps/.mise/node_modules/@earendil-works/*"],
+      "typebox": ["./.pi-deps/.mise/node_modules/typebox"],
+      "@sinclair/typebox": ["./.pi-deps/.mise/node_modules/typebox"],
+      "typebox/*": ["./.pi-deps/.mise/node_modules/typebox/build/*/index.d.mts"],
+      "@sinclair/typebox/*": ["./.pi-deps/.mise/node_modules/typebox/build/*/index.d.mts"],
+      "@ian-pascoe/*": ["./omp-lib/node_modules/@ian-pascoe/*"],
+      "vitest": ["./acm-lib/node_modules/vitest"]
+    }
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["**/node_modules", ".pi-deps", "sessions", "git", "npm", "subagent-sessions"]
+}
