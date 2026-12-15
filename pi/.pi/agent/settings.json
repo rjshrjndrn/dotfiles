@@ -182,6 +182,29 @@
           ".terraform",
           ".git"
         ]
+      },
+      "markdown": {
+        "command": "mise",
+        "args": [
+          "x",
+          "aqua:artempyanykh/marksman@2026-02-08",
+          "--",
+          "marksman",
+          "server"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".md",
+              ".markdown"
+            ],
+            "languageId": "markdown"
+          }
+        ],
+        "rootMarkers": [
+          ".marksman.toml",
+          ".git"
+        ]
       }
     }
   }
