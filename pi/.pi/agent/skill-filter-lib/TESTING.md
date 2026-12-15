@@ -39,7 +39,11 @@ Env flags:
   `valen-swing/SKILL.md`. The prompt named the topic clearly. A vague prompt is
   a weaker case and is not tested.
 - d: 3 hidden skills save 1,272 chars (about 318 tokens).
-- Turn 1 uses the filtered list directly. Pi rebuilds the full system prompt;
-  it does not append a patch (Anthropic payloads checked, fresh and 2-turn
-  sessions). A session that turns the filter on mid-way gets one rebuilt
-  prompt, so one cache miss.
+- New process (`pi`, `pi -p`, also with `--session-id`): pi builds the system
+  prompt with the filtered list. No patch is added. This is where the saving
+  comes from (Anthropic payloads checked, fresh and 2-turn sessions).
+- Live `/reload` in a running session: pi keeps the old system prompt (all
+  skills) and appends one system message with the changed `skills` and
+  `hidden_skills` sections. That session gets bigger by the new list (about
+  10.9k chars for 19 skills), one time. Start a new session to save tokens.
+  Seen in the session JSONL on 2026-12-15, not in a payload dump.
