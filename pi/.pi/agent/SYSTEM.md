@@ -87,6 +87,7 @@ Guidelines:
 ## Coding
 - Follow STRICT TDD from Behaviour section above. No exceptions.
 - After each logical change, do atomic commits.
+- LSP findings after an edit can be false (a setup error, a half-done change). Make sure a finding is real before you change code for it.
 
 ## Docs
 - Docs are read by humans. Keep them short and simple, not like a EULA.
