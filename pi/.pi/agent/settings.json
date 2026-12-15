@@ -41,9 +41,427 @@
   ],
   "lsp": {
     "servers": {
-      "typescript": {
-        "command": "tsc",
+      "basedpyright": {
+        "command": "mise",
         "args": [
+          "x",
+          "pipx:basedpyright@1.40.2",
+          "--",
+          "basedpyright-langserver",
+          "--stdio"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".py",
+              ".pyi",
+              ".py3",
+              ".pyw",
+              ".ptl",
+              ".rpy",
+              ".cpy",
+              ".ipy",
+              ".pyt"
+            ],
+            "fileNames": [
+              ".python_history",
+              ".pythonstartup",
+              ".pythonrc"
+            ],
+            "languageId": "python"
+          }
+        ],
+        "rootMarkers": [
+          "pyproject.toml",
+          "setup.py",
+          "poetry.lock",
+          "pyrightconfig.json",
+          ".git"
+        ]
+      },
+      "bash": {
+        "command": "mise",
+        "args": [
+          "x",
+          "npm:bash-language-server@5.8.1",
+          "aqua:koalaman/shellcheck@0.12.0",
+          "--",
+          "bash-language-server",
+          "start"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".sh",
+              ".bash",
+              ".ash",
+              ".dash",
+              ".ksh",
+              ".mksh",
+              ".zsh",
+              ".zshenv",
+              ".zlogin",
+              ".zlogout",
+              ".zprofile",
+              ".zshrc",
+              ".eclass",
+              ".ebuild",
+              ".bazelrc",
+              ".Renviron",
+              ".zsh-theme",
+              ".cshrc",
+              ".tcshrc",
+              ".bashrc_Apple_Terminal",
+              ".zshrc_Apple_Terminal"
+            ],
+            "fileNames": [
+              ".tmux.conf",
+              "tmux.conf",
+              ".sh_history",
+              ".bash_history",
+              ".bash_login",
+              ".bash_logout",
+              ".bash_profile",
+              ".bashrc",
+              ".profile",
+              ".zshenv",
+              ".zlogin",
+              ".zlogout",
+              ".zprofile",
+              ".zshrc",
+              ".zimrc",
+              "APKBUILD",
+              ".bash_aliases",
+              "bash_completion",
+              ".Renviron",
+              ".xprofile",
+              ".xsession",
+              ".xsessionrc",
+              ".yashrc",
+              ".yash_profile",
+              ".hushlogin",
+              ".xinitrc",
+              "xinitrc",
+              ".xserverrc",
+              "xserverrc",
+              "direnvrc"
+            ],
+            "languageId": "bash"
+          }
+        ],
+        "rootMarkers": [
+          ".git"
+        ]
+      },
+      "dockerfile": {
+        "command": "mise",
+        "args": [
+          "x",
+          "npm:dockerfile-language-server-nodejs@0.15.0",
+          "--",
+          "docker-langserver",
+          "--stdio"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".Dockerfile",
+              ".dockerfile",
+              ".Containerfile",
+              ".containerfile"
+            ],
+            "fileNames": [
+              "Dockerfile",
+              "dockerfile",
+              "Containerfile",
+              "containerfile"
+            ],
+            "languageId": "dockerfile"
+          }
+        ],
+        "rootMarkers": [
+          "Dockerfile",
+          "Containerfile",
+          ".git"
+        ]
+      },
+      "go": {
+        "command": "mise",
+        "args": [
+          "x",
+          "go:golang.org/x/tools/gopls@0.25.0",
+          "--",
+          "gopls"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".go"
+            ],
+            "languageId": "go"
+          }
+        ],
+        "rootMarkers": [
+          "go.work",
+          "go.mod",
+          ".git"
+        ]
+      },
+      "json": {
+        "command": "mise",
+        "args": [
+          "x",
+          "npm:vscode-langservers-extracted@4.10.0",
+          "--",
+          "vscode-json-language-server",
+          "--stdio"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".json",
+              ".arb",
+              ".ipynb",
+              ".geojson",
+              ".gltf",
+              ".webmanifest",
+              ".jsonl",
+              ".avsc",
+              ".ldtk",
+              ".ldtkl",
+              ".sublime-build",
+              ".sublime-color-scheme",
+              ".sublime-commands",
+              ".sublime-completions",
+              ".sublime-keymap",
+              ".sublime-macro",
+              ".sublime-menu",
+              ".sublime-mousemap",
+              ".sublime-project",
+              ".sublime-settings",
+              ".sublime-theme",
+              ".sublime-workspace",
+              ".code-workspace",
+              ".tfstate"
+            ],
+            "fileNames": [
+              "flake.lock",
+              ".babelrc",
+              ".bowerrc",
+              ".jscrc",
+              ".jslintrc",
+              ".vuerc",
+              "composer.lock",
+              ".watchmanconfig",
+              ".swift-format",
+              "devenv.lock",
+              "devbox.lock",
+              "manifest.lock",
+              "deno.lock"
+            ],
+            "languageId": "json"
+          },
+          {
+            "extensions": [
+              ".jsonc"
+            ],
+            "fileNames": [
+              "bun.lock",
+              ".devcontainer.json",
+              "devcontainer.json"
+            ],
+            "languageId": "jsonc"
+          }
+        ],
+        "rootMarkers": [
+          ".git"
+        ]
+      },
+      "lua": {
+        "command": "mise",
+        "args": [
+          "x",
+          "aqua:LuaLS/lua-language-server@3.19.4",
+          "--",
+          "lua-language-server"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".lua",
+              ".rockspec"
+            ],
+            "languageId": "lua"
+          }
+        ],
+        "rootMarkers": [
+          ".luarc.json",
+          ".luacheckrc",
+          ".stylua.toml",
+          "selene.toml",
+          ".git"
+        ]
+      },
+      "markdown": {
+        "command": "mise",
+        "args": [
+          "x",
+          "aqua:artempyanykh/marksman@2026-02-08",
+          "--",
+          "marksman",
+          "server"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".md",
+              ".livemd",
+              ".markdown",
+              ".mdx",
+              ".mkd",
+              ".mkdn",
+              ".mdwn",
+              ".mdown",
+              ".markdn",
+              ".mdtxt",
+              ".mdtext",
+              ".workbook"
+            ],
+            "fileNames": [
+              "PULLREQ_EDITMSG"
+            ],
+            "languageId": "markdown"
+          }
+        ],
+        "rootMarkers": [
+          ".marksman.toml",
+          ".git"
+        ]
+      },
+      "ruff": {
+        "command": "mise",
+        "args": [
+          "x",
+          "aqua:astral-sh/ruff@0.17.7",
+          "--",
+          "ruff",
+          "server"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".py",
+              ".pyi",
+              ".py3",
+              ".pyw",
+              ".ptl",
+              ".rpy",
+              ".cpy",
+              ".ipy",
+              ".pyt"
+            ],
+            "fileNames": [
+              ".python_history",
+              ".pythonstartup",
+              ".pythonrc"
+            ],
+            "languageId": "python"
+          }
+        ],
+        "rootMarkers": [
+          "pyproject.toml",
+          "setup.py",
+          "poetry.lock",
+          "pyrightconfig.json",
+          ".git"
+        ]
+      },
+      "rust": {
+        "command": "mise",
+        "args": [
+          "x",
+          "aqua:rust-lang/rust-analyzer@2026-12-07",
+          "--",
+          "rust-analyzer"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".rs"
+            ],
+            "languageId": "rust"
+          }
+        ],
+        "rootMarkers": [
+          "Cargo.toml",
+          "Cargo.lock",
+          ".git"
+        ]
+      },
+      "terraform": {
+        "command": "mise",
+        "args": [
+          "x",
+          "aqua:hashicorp/terraform-ls@0.39.1",
+          "--",
+          "terraform-ls",
+          "serve"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".hcl",
+              ".tf",
+              ".nomad"
+            ],
+            "languageId": "terraform"
+          }
+        ],
+        "rootMarkers": [
+          ".git"
+        ]
+      },
+      "toml": {
+        "command": "mise",
+        "args": [
+          "x",
+          "aqua:tamasfe/taplo@0.10.0",
+          "--",
+          "taplo",
+          "lsp",
+          "stdio"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".toml"
+            ],
+            "fileNames": [
+              "pdm.lock",
+              "poetry.lock",
+              "Cargo.lock",
+              "uv.lock",
+              "containers.conf",
+              "mounts.conf",
+              "policy.conf",
+              "registries.conf",
+              "storage.conf",
+              "staticcheck.conf"
+            ],
+            "languageId": "toml"
+          }
+        ],
+        "rootMarkers": [
+          ".git"
+        ]
+      },
+      "typescript": {
+        "command": "mise",
+        "args": [
+          "x",
+          "npm:typescript@7.0.2",
+          "--",
+          "tsc",
           "--lsp",
           "--stdio"
         ],
@@ -66,143 +484,62 @@
             "extensions": [
               ".js",
               ".mjs",
-              ".cjs"
+              ".cjs",
+              ".rules",
+              ".es6",
+              ".pac",
+              ".gs"
+            ],
+            "fileNames": [
+              ".node_repl_history",
+              "jakefile"
             ],
             "languageId": "javascript"
-          }
-        ],
-        "rootMarkers": [
-          "tsconfig.json",
-          "package.json",
-          ".git"
-        ]
-      },
-      "bash": {
-        "command": "bash-language-server",
-        "args": [
-          "start"
-        ],
-        "languages": [
-          {
-            "extensions": [
-              ".sh",
-              ".bash"
-            ],
-            "languageId": "shellscript"
-          }
-        ]
-      },
-      "go": {
-        "command": "gopls",
-        "args": [
-          "serve"
-        ],
-        "languages": [
-          {
-            "extensions": [
-              ".go"
-            ],
-            "languageId": "go"
           },
           {
-            "fileNames": [
-              "go.mod"
+            "extensions": [
+              ".jsx"
             ],
-            "languageId": "go.mod"
+            "languageId": "javascriptreact"
           }
         ],
         "rootMarkers": [
-          "go.work",
-          "go.mod",
+          "package.json",
+          "tsconfig.json",
+          "jsconfig.json",
           ".git"
         ]
       },
-      "basedpyright": {
-        "command": "basedpyright-langserver",
+      "yaml": {
+        "command": "mise",
         "args": [
+          "x",
+          "npm:yaml-language-server@2.0.0",
+          "--",
+          "yaml-language-server",
           "--stdio"
         ],
         "languages": [
           {
             "extensions": [
-              ".py",
-              ".pyi"
+              ".yml",
+              ".yaml",
+              ".sublime-syntax",
+              ".bu"
             ],
-            "languageId": "python"
+            "fileNames": [
+              ".prettierrc",
+              ".clangd",
+              ".clang-format",
+              ".clang-tidy",
+              "yarn.lock",
+              ".stylelintrc",
+              ".puppeteerrc"
+            ],
+            "languageId": "yaml"
           }
         ],
         "rootMarkers": [
-          "pyproject.toml",
-          "setup.py",
-          "requirements.txt",
-          ".git"
-        ]
-      },
-      "ruff": {
-        "command": "ruff",
-        "args": [
-          "server"
-        ],
-        "languages": [
-          {
-            "extensions": [
-              ".py",
-              ".pyi"
-            ],
-            "languageId": "python"
-          }
-        ],
-        "rootMarkers": [
-          "pyproject.toml",
-          "ruff.toml",
-          ".ruff.toml",
-          ".git"
-        ]
-      },
-      "terraform": {
-        "command": "terraform-ls",
-        "args": [
-          "serve"
-        ],
-        "languages": [
-          {
-            "extensions": [
-              ".tf"
-            ],
-            "languageId": "terraform"
-          },
-          {
-            "extensions": [
-              ".tfvars"
-            ],
-            "languageId": "terraform-vars"
-          }
-        ],
-        "rootMarkers": [
-          ".terraform",
-          ".git"
-        ]
-      },
-      "markdown": {
-        "command": "mise",
-        "args": [
-          "x",
-          "aqua:artempyanykh/marksman@2026-02-08",
-          "--",
-          "marksman",
-          "server"
-        ],
-        "languages": [
-          {
-            "extensions": [
-              ".md",
-              ".markdown"
-            ],
-            "languageId": "markdown"
-          }
-        ],
-        "rootMarkers": [
-          ".marksman.toml",
           ".git"
         ]
       }

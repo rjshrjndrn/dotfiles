@@ -1,0 +1,76 @@
+# Curated language servers for pi-lsp. Edit this file, then run: make pi-lsp-gen
+# Each server runs via "mise x <tools> --", so mise installs it on first use.
+# command/args, file types and roots come from Helix languages.toml at helix_commit.
+#   tools     pinned mise tool specs (required, no "latest")
+#   languages Helix language names (required)
+#   helix     Helix language-server name (default: the server id)
+#   command   override the Helix command (args then come from this table)
+
+helix_commit = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4"
+
+# TypeScript 7 has no tsserver, so typescript-language-server cannot run. tsc speaks LSP.
+[servers.typescript]
+tools = ["npm:typescript@7.0.2"]
+command = "tsc"
+args = ["--lsp", "--stdio"]
+languages = ["typescript", "tsx", "javascript", "jsx"]
+
+# bash-language-server calls shellcheck for lint findings.
+[servers.bash]
+helix = "bash-language-server"
+tools = ["npm:bash-language-server@5.8.1", "aqua:koalaman/shellcheck@0.12.0"]
+languages = ["bash"]
+
+[servers.go]
+helix = "gopls"
+tools = ["go:golang.org/x/tools/gopls@0.25.0"]
+languages = ["go"]
+
+# basedpyright finds type errors, ruff finds lint errors.
+[servers.basedpyright]
+tools = ["pipx:basedpyright@1.40.2"]
+languages = ["python"]
+
+[servers.ruff]
+tools = ["aqua:astral-sh/ruff@0.17.7"]
+languages = ["python"]
+
+[servers.terraform]
+helix = "terraform-ls"
+tools = ["aqua:hashicorp/terraform-ls@0.39.1"]
+languages = ["hcl"]
+
+[servers.markdown]
+helix = "marksman"
+tools = ["aqua:artempyanykh/marksman@2026-02-08"]
+languages = ["markdown"]
+
+[servers.yaml]
+helix = "yaml-language-server"
+tools = ["npm:yaml-language-server@2.0.0"]
+languages = ["yaml"]
+
+[servers.json]
+helix = "vscode-json-language-server"
+tools = ["npm:vscode-langservers-extracted@4.10.0"]
+languages = ["json", "jsonc"]
+
+[servers.toml]
+helix = "taplo"
+tools = ["aqua:tamasfe/taplo@0.10.0"]
+languages = ["toml"]
+
+[servers.lua]
+helix = "lua-language-server"
+tools = ["aqua:LuaLS/lua-language-server@3.19.4"]
+languages = ["lua"]
+
+[servers.rust]
+helix = "rust-analyzer"
+tools = ["aqua:rust-lang/rust-analyzer@2026-12-07"]
+languages = ["rust"]
+
+[servers.dockerfile]
+helix = "docker-langserver"
+tools = ["npm:dockerfile-language-server-nodejs@0.15.0"]
+languages = ["dockerfile"]
