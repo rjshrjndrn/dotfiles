@@ -6,8 +6,8 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { embedLink, fetchSource, parseEmbed } from "../extensions/graphic-render/embed.ts";
+import { describe, expect, it, vi } from "vitest";
+import { embedLink, fetchSource, MAX_SOURCE_BYTES, parseEmbed } from "../extensions/graphic-render/embed.ts";
 import { holdPartialEmbed, splitReply } from "../extensions/graphic-render/segments.ts";
 
 describe("parseEmbed", () => {
@@ -96,6 +96,43 @@ describe("fetchSource", () => {
 
 	it("rejects an unknown scheme", async () => {
 		await expect(fetchSource("javascript:x", "/w", signal)).rejects.toThrow();
+	});
+
+	// GR1: a prompt injection can put a secret in an image URL; pi must not fetch it.
+	it.each(["https://evil.example/x.png?d=secret", "http://127.0.0.1/x.png"])("does not fetch a web address: %s", async (src) => {
+		const spy = vi.spyOn(globalThis, "fetch");
+		await expect(fetchSource(src, "/w", signal)).rejects.toThrow("remote images are off");
+		expect(spy).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
+
+	it("allows 20 MB", () => {
+		expect(MAX_SOURCE_BYTES).toBe(20 * 1024 * 1024);
+	});
+
+	// GR3: /dev/zero filled 871 MB in 1.5 s.
+	it.each(["/dev/zero", tmpdir()])("refuses %s (not a regular file)", async (path) => {
+		await expect(fetchSource(path, "/w", signal)).rejects.toThrow("not a regular file");
+	});
+
+	it("refuses a file over the limit and keeps one at the limit", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "gr-"));
+		writeFileSync(join(dir, "ten"), "0123456789");
+		writeFileSync(join(dir, "eleven"), "0123456789A");
+		expect((await fetchSource("ten", dir, signal, 10)).bytes.length).toBe(10);
+		await expect(fetchSource("eleven", dir, signal, 10)).rejects.toThrow("larger than");
+	});
+
+	it("refuses a data: URI over the limit", async () => {
+		expect((await fetchSource("data:image/png;base64,aGk=", "/w", signal, 2)).bytes.length).toBe(2);
+		await expect(fetchSource("data:image/png;base64,aGlp", "/w", signal, 2)).rejects.toThrow("larger than");
+		await expect(fetchSource("data:,abc", "/w", signal, 2)).rejects.toThrow("larger than");
+	});
+
+	it("stops when the signal is already aborted", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "gr-"));
+		writeFileSync(join(dir, "a"), "x");
+		await expect(fetchSource("a", dir, AbortSignal.abort())).rejects.toThrow();
 	});
 });
 

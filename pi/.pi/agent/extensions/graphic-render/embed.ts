@@ -5,7 +5,7 @@
  * Ported from oh-my-pi packages/coding-agent/src/ui/transcript/figures/embed.tsx
  * (MIT, Copyright (c) 2025-2026 Can Bölük, (c) 2026 Stencil Labs, Inc.).
  */
-import { readFile } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -115,24 +115,54 @@ export function figureCells(
 	};
 }
 
-/** The bytes and type that `src` names. */
+/** Largest source that loads (the same limit as pasted images). */
+export const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
+
+const tooLarge = (max: number) => new Error(`larger than ${max} bytes`);
+
+/** At most `max` bytes of a regular file; refuses devices, folders and larger files (GR3). */
+async function readSmallFile(file: string, max: number, signal: AbortSignal): Promise<Uint8Array> {
+	signal.throwIfAborted();
+	const handle = await open(file, "r");
+	try {
+		const stat = await handle.stat();
+		if (!stat.isFile()) throw new Error("not a regular file");
+		if (stat.size > max) throw tooLarge(max);
+		// One byte more than expected shows a file that grew after stat.
+		const buffer = Buffer.alloc(stat.size + 1);
+		let length = 0;
+		while (length < buffer.length) {
+			signal.throwIfAborted();
+			const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+			if (bytesRead === 0) break;
+			length += bytesRead;
+		}
+		if (length > stat.size) throw tooLarge(max);
+		return new Uint8Array(buffer.subarray(0, length));
+	} finally {
+		await handle.close();
+	}
+}
+
+/**
+ * The bytes and type that `src` names: a data: URI or a local file.
+ * Web addresses never load (GR1: a reply could leak data in an image URL).
+ */
 export async function fetchSource(
 	src: string,
 	cwd: string,
 	signal: AbortSignal,
+	maxBytes = MAX_SOURCE_BYTES,
 ): Promise<{ bytes: Uint8Array; mime?: string }> {
 	const data = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(src);
 	if (data) {
+		if (data[2] && Math.floor((data[3]!.length * 3) / 4) > maxBytes + 2) throw tooLarge(maxBytes);
 		const body = data[2] ? Buffer.from(data[3]!, "base64") : Buffer.from(decodeURIComponent(data[3]!));
+		if (body.length > maxBytes) throw tooLarge(maxBytes);
 		return { bytes: new Uint8Array(body), mime: data[1] || undefined };
 	}
 	const link = embedLink(src, cwd);
 	if (!link) throw new Error("not a web address or file");
-	if ("file" in link) return { bytes: new Uint8Array(await readFile(link.file, { signal })) };
-	const response = await fetch(link.url, { signal });
-	if (!response.ok) throw new Error(`HTTP ${response.status}`);
-	return {
-		bytes: new Uint8Array(await response.arrayBuffer()),
-		mime: response.headers.get("content-type") ?? undefined,
-	};
+	if (!("file" in link)) throw new Error("remote images are off");
+	return { bytes: await readSmallFile(link.file, maxBytes, signal) };
 }
