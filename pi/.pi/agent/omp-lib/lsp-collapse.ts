@@ -8,7 +8,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export const ENTRY_TYPE = "pi-lsp-post-edit-diagnostics";
 
-type Renderer = (entry: { data: unknown }, options: { expanded: boolean }, theme: any) => any;
+type Renderer = (entry: { data?: unknown }, options: { expanded: boolean }, theme: any) => any;
 
 export interface CollapseDeps {
 	/** pi-lsp's renderer; undefined when the data is not valid. Returns a Box: heading first. */
