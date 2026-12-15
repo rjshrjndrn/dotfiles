@@ -139,6 +139,18 @@ describe("graphic-render on the real pi reply component", () => {
 		expect(setStatus).not.toHaveBeenCalled();
 	});
 
+	// F89: a load that ends after shutdown must not repaint with the old session's ui.
+	it("does not repaint when a load that started before session_shutdown ends after it", async () => {
+		current = await start();
+		const { pi, ctx, setStatus } = current;
+		reply('<img src="a.png" alt="Dot">').render(80); // the load starts now
+		await pi.emit("session_shutdown", { reason: "new" }, ctx);
+		current = undefined;
+		setStatus.mockClear();
+		await later();
+		expect(setStatus).not.toHaveBeenCalled();
+	});
+
 	// R16: the hook slot was never cleared.
 	it("leaves new replies to pi after session_shutdown", async () => {
 		const { pi, ctx } = await start();
