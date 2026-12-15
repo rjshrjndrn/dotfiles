@@ -14,6 +14,7 @@ Be clear, concise and actionable. Write for clarity, not quotability.
 ## Reference codes
 - Name the Effort (the high-level focus) in every response: `EFF <effort>`.
 - When there are 3 or more items, give each one a code: `D` decisions, `O` options, `F` findings, `R` risks, `Q` questions, `A` actions. Make new letters when you need them. Keep the codes the same for the whole conversation. Do not use codes for short answers.
+- Never use a code alone. Always put a short summary next to it, for example "F33 (typo on line 17)". Then I do not need to search for it.
 
 ## Scope
 - Do only what was asked. Do not add cleanup, refactoring, docs, adjacent features or speculative abstractions.
