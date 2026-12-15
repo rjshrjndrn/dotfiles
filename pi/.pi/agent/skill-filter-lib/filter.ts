@@ -1,10 +1,6 @@
 // Pure logic for the per-project skill filter. No pi imports: unit-testable.
 import { realpathSync } from "node:fs";
-import { dirname } from "node:path";
-
-export interface SkillFilterConfig {
-  projects: Record<string, { hide: string[] }>;
-}
+import type { SearchHit } from "./search.ts";
 
 export interface AlwaysLoadConfig {
   alwaysLoad: string[];
@@ -23,17 +19,6 @@ function expandHome(p: string, home: string): string {
 
 function shortenHome(p: string, home: string): string {
   return p === home ? "~" : p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
-}
-
-/** Hide list of the most specific project path equal to cwd or a parent of it. */
-export function hideListFor(cwd: string, config: SkillFilterConfig, home: string): string[] {
-  let best: { len: number; hide: string[] } | undefined;
-  for (const [key, entry] of Object.entries(config.projects)) {
-    const root = expandHome(key, home);
-    const matches = cwd === root || cwd.startsWith(root.endsWith("/") ? root : root + "/");
-    if (matches && (!best || root.length > best.len)) best = { len: root.length, hide: entry.hide };
-  }
-  return best ? best.hide : [];
 }
 
 function realOrSelf(p: string): string {
@@ -66,22 +51,26 @@ export function alwaysLoadFor(cwd: string, config: AlwaysLoadConfig, home: strin
   return [...new Set(names)];
 }
 
-export function splitSkills<T extends SkillLike>(skills: T[], hide: string[]): { visible: T[]; hidden: T[] } {
-  const set = new Set(hide);
-  return {
-    visible: skills.filter((s) => !set.has(s.name)),
-    hidden: skills.filter((s) => set.has(s.name)),
-  };
+/** alwaysLoad names that match no installed skill (likely a typo or a skill missing on this machine). */
+export function unknownNames(names: string[], skills: SkillLike[]): string[] {
+  const known = new Set(skills.map((s) => s.name));
+  return names.filter((n) => !known.has(n));
 }
 
-/** One line that tells the model where hidden skills live. */
-export function pointerLine(hidden: SkillLike[], home: string): string | undefined {
+/** One line that tells the model how to find hidden skills. */
+export function pointerLine(hidden: SkillLike[]): string | undefined {
   if (hidden.length === 0) return undefined;
-  const dirs = [...new Set(hidden.map((s) => shortenHome(dirname(dirname(s.filePath)), home)))].sort();
   const count = hidden.length === 1 ? "1 skill is" : `${hidden.length} skills are`;
   return (
     `${count} hidden in this project. If no listed skill fits the task, ` +
-    `search their descriptions with: rg -i '<topic>' ${dirs.join(" ")} --glob SKILL.md ` +
-    `then read the matching SKILL.md.`
+    `call skill_search with plain words about the task, then read the SKILL.md it returns.`
   );
+}
+
+/** Text result of the skill_search tool. */
+export function formatHits(query: string, hits: SearchHit[], home: string): string {
+  if (hits.length === 0) return `No hidden skill matches "${query}". Try other words.`;
+  return hits
+    .map((h) => `${h.name} (score ${h.score.toFixed(2)}) ${shortenHome(h.filePath, home)}\n  ${h.description}`)
+    .join("\n");
 }

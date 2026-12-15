@@ -1,18 +1,4 @@
 {
-  "projects": {
-    "~/llm-wiki": {
-      "hide": [
-        "earnings-crush",
-        "ema-high-low-heikin-ashi",
-        "valen-swing",
-        "debug-managed-saas",
-        "openrepl-docker-release",
-        "omarchy-make-app",
-        "omarchy-make-game",
-        "omarchy-make-plugin",
-        "omarchy-make-theme",
-        "omarchy-diagnose-crash"
-      ]
-    }
-  }
+  "alwaysLoad": [],
+  "projects": {}
 }
