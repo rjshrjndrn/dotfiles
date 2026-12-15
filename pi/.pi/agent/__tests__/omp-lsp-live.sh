@@ -6,6 +6,9 @@
 #   go : string assigned to int                        [gopls]
 #   py : string assigned to int                        [basedpyright]
 #   py : F401 unused import                            [ruff server]
+#   tf : unexpected attribute in a variable block      [terraform-ls]
+#        Known gap: terraform-ls sends nothing for a clean file, and
+#        pi-lsp then drops it. So the tf probe starts with one error.
 # Costs one model call. Run: bash __tests__/omp-lsp-live.sh
 set -uo pipefail
 WS=$(mktemp -d /tmp/omp-lsp.XXXX)
@@ -19,13 +22,15 @@ printf 'module probe\n\ngo 1.22\n' >go.mod
 printf 'package probe\n\n// PLACEHOLDER\n' >p.go
 printf '[project]\nname = "probe"\n' >pyproject.toml
 printf 'x = 1\n# PLACEHOLDER\n' >p.py
+printf 'variable "a" {\n  type = string\n  old = 1\n  # PLACEHOLDER\n}\n' >p.tf
 
 pi --no-session --mode json -t read,edit -p "Use the edit tool one time per file. \
 Replace the placeholder comment line, and do nothing else. Do not fix any errors.
 - p.ts: export const n: number = \"x\";
 - p.sh: rm \$1
 - p.go: var N int = \"x\"
-- p.py: two lines: 'import os' and 'n: int = \"x\"'" >"$OUT" 2>"$WS.err"
+- p.py: two lines: 'import os' and 'n: int = \"x\"'
+- p.tf: typo = 1" >"$OUT" 2>"$WS.err"
 
 RESULTS=$(jq -r 'select(.type=="tool_execution_end" and .toolName=="edit")
   | .result.content[]? | select(.type=="text") | .text' "$OUT")
@@ -39,6 +44,7 @@ check "sh  SC2086"        'p\.sh.*\[bash\].*SC2086'
 check "go  assign"        'p\.go.*\[go\].*cannot use'
 check "py  types"         'p\.py.*\[basedpyright\].*not assignable'
 check "py  F401"          'p\.py.*\[ruff\].*F401'
+check "tf  attribute"     'p\.tf:4:.*\[terraform\].*"typo" is not expected'
 [ $fail = 0 ] || { echo "--- edit results ---"; echo "$RESULTS"; tail -5 "$WS.err"; rm -f "$OUT" "$WS.err"; }
 rm -f "$OUT" "$WS.err"
 exit $fail

@@ -83,6 +83,7 @@ shellcheck = "latest"
 "go:golang.org/x/tools/gopls" = "latest"
 "pipx:basedpyright" = "latest"
 ruff = "latest"  # ruff server
+terraform-ls = "latest"
 
 # Transparent LLM context compression proxy
 "pipx:headroom-ai" = { version = "latest", extras = "all" }

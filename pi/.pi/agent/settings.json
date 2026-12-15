@@ -158,6 +158,30 @@
           ".ruff.toml",
           ".git"
         ]
+      },
+      "terraform": {
+        "command": "terraform-ls",
+        "args": [
+          "serve"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".tf"
+            ],
+            "languageId": "terraform"
+          },
+          {
+            "extensions": [
+              ".tfvars"
+            ],
+            "languageId": "terraform-vars"
+          }
+        ],
+        "rootMarkers": [
+          ".terraform",
+          ".git"
+        ]
       }
     }
   }
