@@ -1,4 +1,8 @@
 {
+  // Type checks for pi extensions (tsc --lsp, tsc --noEmit). Not used at runtime.
+  // .pi-deps links to the installed pi (mise). pi-coding-agent is at its top level,
+  // the other pi packages and typebox are in .mise/node_modules.
+  // Pi loads the old @mariozechner and @sinclair names as aliases, so the paths do too.
   "compilerOptions": {
     "target": "es2024",
     "module": "esnext",
