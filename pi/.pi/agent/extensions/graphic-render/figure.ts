@@ -48,8 +48,15 @@ export function pictureCells(
 	return figureCells(size, columns, getImageDimensions(picture.data, picture.mimeType) ?? undefined, cell);
 }
 
+/** Row identity: a row is kept while its tag stays the same. */
 function figureKey(embed: Embed, cwd: string): string {
 	return `${embed.kind}\0${cwd}\0${embed.src}\0${embed.size?.w ?? ""}x${embed.size?.h ?? ""}`;
+}
+
+/** Store key: the real file (no query, hash or size), so one file loads one time (F86). */
+function sourceKey(embed: Embed, cwd: string): string {
+	const link = embedLink(embed.src, cwd);
+	return link && "file" in link ? `file\0${link.file}` : `src\0${embed.src}`;
 }
 
 class FigureRow implements Component {
@@ -63,6 +70,7 @@ class FigureRow implements Component {
 		private readonly embed: Embed,
 		private readonly host: FigureHost,
 		private readonly pad: number,
+		private readonly source = sourceKey(embed, host.cwd()),
 	) {}
 
 	private state(): FigureState<Picture> | undefined {
@@ -70,7 +78,7 @@ class FigureRow implements Component {
 		if (!this.host.showImages() || !getCapabilities().images) return undefined;
 		if (this.settled) return this.settled;
 		// The row keeps its own result too: past its limit, the store drops settled entries.
-		const state = this.host.store.get(this.key, () => {
+		const state = this.host.store.get(this.source, () => {
 			const loading = this.host.load(this.embed);
 			loading.then(
 				(value) => (this.settled = { status: "ready", value }),

@@ -137,6 +137,18 @@ describe("replyView", () => {
 	});
 
 	// R7: a shared Image gave 2 rows the same kitty id, so one could replace the other.
+	// F86: `a.png?0` … `a.png?39` each loaded the same 20 MB file again (1686 MB).
+	it("loads one file one time, whatever its query, hash, path form or stated size", async () => {
+		const { h, loads } = host();
+		const text = ['<img src="a.png?0">', '<img src="a.png?1#x">', '<img src="./a.png">', '<img src="/w/a.png" width="80">', '<img src="file:///w/a.png">'].join("\n\n");
+		const out = view(text, h)!;
+		out.render(80);
+		await later();
+		out.render(80);
+		expect(loads.length).toBe(1);
+		expect(plain(out.render(80))).not.toContain("(loading)");
+	});
+
 	it("gives each row its own kitty image", async () => {
 		const { h } = host();
 		const first = view('<img src="a.png" alt="A">', h)!;
