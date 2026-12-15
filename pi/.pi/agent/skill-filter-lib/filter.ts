@@ -6,6 +6,11 @@ export interface SkillFilterConfig {
   projects: Record<string, { hide: string[] }>;
 }
 
+export interface AlwaysLoadConfig {
+  alwaysLoad: string[];
+  projects: Record<string, { alwaysLoad: string[] }>;
+}
+
 export interface SkillLike {
   name: string;
   filePath: string;
@@ -50,6 +55,15 @@ export function selectSkills<T extends SkillLike>(skills: T[], cwd: string, alwa
   const listed = (s: T) =>
     keep.has(s.name) || [s.filePath, realOrSelf(s.filePath)].some((p) => roots.some((r) => isInside(p, r)));
   return { visible: skills.filter(listed), hidden: skills.filter((s) => !listed(s)) };
+}
+
+/** Global alwaysLoad plus every project entry that equals or contains cwd. */
+export function alwaysLoadFor(cwd: string, config: AlwaysLoadConfig, home: string): string[] {
+  const names = [...config.alwaysLoad];
+  for (const [key, entry] of Object.entries(config.projects)) {
+    if (isInside(cwd, expandHome(key, home))) names.push(...entry.alwaysLoad);
+  }
+  return [...new Set(names)];
 }
 
 export function splitSkills<T extends SkillLike>(skills: T[], hide: string[]): { visible: T[]; hidden: T[] } {
