@@ -1,4 +1,5 @@
 // Pure logic for the per-project skill filter. No pi imports: unit-testable.
+import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 
 export interface SkillFilterConfig {
@@ -28,6 +29,27 @@ export function hideListFor(cwd: string, config: SkillFilterConfig, home: string
     if (matches && (!best || root.length > best.len)) best = { len: root.length, hide: entry.hide };
   }
   return best ? best.hide : [];
+}
+
+function realOrSelf(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+function isInside(path: string, root: string): boolean {
+  return path === root || path.startsWith(root.endsWith("/") ? root : root + "/");
+}
+
+/** cwd-only rule: listed when the raw or real skill path is inside the raw or real cwd, or the name is in alwaysLoad. */
+export function selectSkills<T extends SkillLike>(skills: T[], cwd: string, alwaysLoad: string[]): { visible: T[]; hidden: T[] } {
+  const roots = [...new Set([cwd, realOrSelf(cwd)])];
+  const keep = new Set(alwaysLoad);
+  const listed = (s: T) =>
+    keep.has(s.name) || [s.filePath, realOrSelf(s.filePath)].some((p) => roots.some((r) => isInside(p, r)));
+  return { visible: skills.filter(listed), hidden: skills.filter((s) => !listed(s)) };
 }
 
 export function splitSkills<T extends SkillLike>(skills: T[], hide: string[]): { visible: T[]; hidden: T[] } {
