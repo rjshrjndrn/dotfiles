@@ -128,6 +128,39 @@ describe("FigureStore", () => {
 		expect(calls).toBe(1);
 	});
 
+	// F86: 100 slow figures ran 100 loads at one time, each with its file in memory.
+	it("runs at most maxParallel loads, and starts the next one when a load ends or fails", async () => {
+		const started: string[] = [];
+		const done = new Map<string, { ok: (v: string) => void; fail: (e: Error) => void }>();
+		const load = (key: string) => () => {
+			started.push(key);
+			return new Promise<string>((ok, fail) => done.set(key, { ok, fail }));
+		};
+		const store = new FigureStore<string>(64, () => {}, 2);
+		for (const key of ["a", "b", "c", "d"]) store.get(key, load(key));
+		store.get("c", load("c")); // waiting: must not start twice
+		expect(started).toEqual(["a", "b"]);
+		expect(store.get("c", load("c"))).toEqual({ status: "pending" });
+		done.get("a")!.ok("A");
+		await later();
+		expect(started).toEqual(["a", "b", "c"]);
+		done.get("b")!.fail(new Error("bad"));
+		await later();
+		expect(started).toEqual(["a", "b", "c", "d"]);
+		expect(store.get("b", load("b"))).toEqual({ status: "failed", error: "bad" });
+	});
+
+	it("runs 4 loads at one time by default", () => {
+		let running = 0;
+		const store = new FigureStore<string>(64, () => {});
+		for (let i = 0; i < 10; i++)
+			store.get(String(i), () => {
+				running++;
+				return new Promise<string>(() => {});
+			});
+		expect(running).toBe(4);
+	});
+
 	it("drops the oldest settled entry before any pending one", async () => {
 		let calls = 0;
 		const never = () => {

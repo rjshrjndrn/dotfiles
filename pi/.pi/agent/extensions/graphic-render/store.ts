@@ -3,7 +3,8 @@
  * `onChange` runs when a load ends so the TUI can repaint. Past `limit`,
  * the oldest settled keys drop. A pending key never drops, so a slow load
  * does not start again on each frame (R4); for a short time the size can
- * go above `limit`.
+ * go above `limit`. At most `maxParallel` loads run at one time; the
+ * others wait in order (F86: each load holds a whole file in memory).
  */
 export type FigureState<T> =
 	| { readonly status: "pending" }
@@ -12,10 +13,13 @@ export type FigureState<T> =
 
 export class FigureStore<T> {
 	private readonly entries = new Map<string, FigureState<T>>();
+	private readonly waiting: (() => void)[] = [];
+	private running = 0;
 
 	constructor(
 		private readonly limit: number,
 		private readonly onChange: () => void,
+		private readonly maxParallel = 4,
 	) {}
 
 	get(key: string, load: () => Promise<T>): FigureState<T> {
@@ -34,10 +38,20 @@ export class FigureStore<T> {
 			this.trim();
 			this.onChange();
 		};
-		load().then(
-			(value) => settle({ status: "ready", value }),
-			(error: unknown) => settle({ status: "failed", error: error instanceof Error ? error.message : String(error) }),
-		);
+		const start = () => {
+			this.running++;
+			load()
+				.then(
+					(value) => settle({ status: "ready", value }),
+					(error: unknown) => settle({ status: "failed", error: error instanceof Error ? error.message : String(error) }),
+				)
+				.finally(() => {
+					this.running--;
+					this.waiting.shift()?.();
+				});
+		};
+		if (this.running < this.maxParallel) start();
+		else this.waiting.push(start);
 		return pending;
 	}
 
