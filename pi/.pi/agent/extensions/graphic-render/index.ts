@@ -15,14 +15,19 @@
  *    With `images.blockImages`, the token becomes the path again.
  * 3. A user message that names an image file by path also gets that preview.
  *
+ * 4. Replies: an `<img src=…>` line draws its picture inline, with a
+ *    [Visit] link (figure.ts). Load failures show as a caption.
+ *    GRAPHIC_RENDER_DEBUG=1 logs figure loads to /tmp/graphic-render.log.
+ *
  * `terminal.images` in settings or PI_IMAGE_PROTOCOL still win over step 1.
  */
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import {
+	AssistantMessageComponent,
 	type ExtensionAPI,
 	type ExtensionUIContext,
 	resizeImage,
@@ -35,6 +40,8 @@ import {
 	getCapabilities,
 	getImageDimensions,
 	Image,
+	type Markdown,
+	type MarkdownTheme,
 	resetCapabilitiesCache,
 	Text,
 	truncateToWidth,
@@ -58,6 +65,9 @@ import {
 	stripKittyApc,
 	transmitCommands,
 } from "./kitty-tmux.ts";
+import { type Embed, fetchSource, sniffImageMime } from "./embed.ts";
+import { type Picture, replyView } from "./figure.ts";
+import { FigureStore } from "./store.ts";
 
 const PREVIEW_ENTRY = "inline-images-preview";
 const ATTACHMENTS_WIDGET = "inline-images-attachments";
@@ -71,8 +81,57 @@ const PASTE_PATCHED = Symbol.for("inline-images.paste-patched");
 const PASTE_HOOK = Symbol.for("inline-images.paste-hook");
 
 type PasteHook = (editor: Editor, text: string) => string;
+const REPLY_PATCHED = Symbol.for("graphic-render.reply-patched");
+/** The reply hook of the extension instance that loaded last. */
+const REPLY_HOOK = Symbol.for("graphic-render.reply-hook");
+const FIGURE_LOAD_MS = 15_000;
+const FIGURE_CACHE = 64;
+
+type ReplyHook = (markdown: Markdown, streaming: boolean, pad: number, theme: MarkdownTheme) => Component | undefined;
 /** Shared across /reload, which loads a new instance of this module. */
-const hookSlot = globalThis as typeof globalThis & { [PASTE_HOOK]?: PasteHook };
+const hookSlot = globalThis as typeof globalThis & { [PASTE_HOOK]?: PasteHook; [REPLY_HOOK]?: ReplyHook };
+
+function debugLog(message: string): void {
+	if (process.env.GRAPHIC_RENDER_DEBUG) appendFileSync("/tmp/graphic-render.log", `${new Date().toISOString()} ${message}\n`);
+}
+
+interface ReplyInternals {
+	contentContainer: Container;
+	markdownSlots: { kind: string; markdown: Markdown }[];
+	isStreaming: boolean;
+	outputPad: number;
+	markdownTheme: MarkdownTheme;
+}
+
+/** After pi builds a reply, swap each text block that holds figures for a column with them. */
+function hookReplies(hook: ReplyHook): void {
+	hookSlot[REPLY_HOOK] = hook;
+	const proto = AssistantMessageComponent.prototype as unknown as {
+		updateContent(this: ReplyInternals, ...args: unknown[]): void;
+		[REPLY_PATCHED]?: true;
+	};
+	if (proto[REPLY_PATCHED]) return;
+	proto[REPLY_PATCHED] = true;
+	const original = proto.updateContent;
+	proto.updateContent = function (this: ReplyInternals, ...args: unknown[]) {
+		original.apply(this, args);
+		const current = hookSlot[REPLY_HOOK];
+		if (!current) return;
+		// Private fields: a pi update can rename them, so pi's own reply must stay as it is.
+		try {
+			const texts = new Set(this.markdownSlots.filter((slot) => slot.kind === "text").map((slot) => slot.markdown));
+			const children = this.contentContainer.children;
+			for (let i = 0; i < children.length; i++) {
+				const child = children[i] as Markdown;
+				if (!texts.has(child)) continue;
+				const view = current(child, this.isStreaming, this.outputPad, this.markdownTheme);
+				if (view) children[i] = view;
+			}
+		} catch (error) {
+			debugLog(`reply view failed: ${error instanceof Error ? error.stack : error}`);
+		}
+	};
+}
 
 function tmux(args: string[]): string {
 	try {
@@ -214,7 +273,47 @@ export default function (pi: ExtensionAPI) {
 	const tmuxBlocker = process.env.TMUX ? tmuxImageBlocker() : undefined;
 	if (process.env.TMUX && !tmuxBlocker) enableTmuxImages();
 
-	const showImages = () => pi.getSettings().terminal?.showImages !== false;
+	/** False after session_shutdown: pi's session objects then throw, and replies drawn earlier must not use them. */
+	let alive = true;
+	const showImages = () => alive && pi.getSettings().terminal?.showImages !== false;
+
+	let cwd = process.cwd();
+	let theme: Theme | undefined;
+	let repaint = () => {};
+	const loadFigure = async (embed: Embed): Promise<Picture> => {
+		const { bytes } = await fetchSource(embed.src, cwd, AbortSignal.timeout(FIGURE_LOAD_MS));
+		const mimeType = sniffImageMime(bytes);
+		if (!mimeType || mimeType === "image/svg+xml") throw new Error("not a png, jpeg, gif or webp image");
+		return { data: Buffer.from(bytes).toString("base64"), mimeType };
+	};
+	const store = new FigureStore<Picture>(FIGURE_CACHE, () => {
+		if (!alive) return;
+		try {
+			repaint();
+		} catch (error) {
+			debugLog(`repaint failed: ${error instanceof Error ? error.message : error}`);
+		}
+	});
+	const replyHook: ReplyHook = (markdown, streaming, pad, markdownTheme) =>
+		replyView(markdown, streaming, pad, markdownTheme, {
+			cwd: () => cwd,
+			theme: () => theme,
+			showImages,
+			imageColumns: () => (alive ? pi.getSettings().terminal?.imageWidthCells : undefined) ?? 60,
+			store,
+			load: (figure) =>
+				loadFigure(figure).then(
+					(picture) => {
+						debugLog(`loaded ${JSON.stringify(figure)} ${picture.mimeType} ${picture.data.length}b64`);
+						return picture;
+					},
+					(error: unknown) => {
+						debugLog(`failed ${JSON.stringify(figure)} ${error instanceof Error ? error.message : error}`);
+						throw error;
+					},
+				),
+		});
+	hookReplies(replyHook);
 
 	/** Pasted images by token id; cleared when a message uses them. */
 	const attachments = new Map<number, Attachment>();
@@ -287,9 +386,22 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_start", async (_event, ctx) => {
 		if (tmuxBlocker && ctx.hasUI) ctx.ui.notify(`graphic-render: no images in tmux: ${tmuxBlocker}`, "warning");
+		cwd = ctx.cwd;
 		if (ctx.mode !== "tui") return;
 		ui = ctx.ui;
 		shownIds = "";
+		theme = ctx.ui.theme;
+		// setStatus repaints; extensions have no other way to ask for a render.
+		// Use the ui read now: ctx.ui throws once the session is replaced.
+		const sessionUi = ctx.ui;
+		repaint = () => sessionUi.setStatus("graphic-render", undefined);
+	});
+
+	pi.on("session_shutdown", async () => {
+		alive = false;
+		repaint = () => {};
+		// /reload can install the new instance's hook first; clear only our own.
+		if (hookSlot[REPLY_HOOK] === replyHook) hookSlot[REPLY_HOOK] = undefined;
 	});
 
 	pi.on("input", async (event) => {
