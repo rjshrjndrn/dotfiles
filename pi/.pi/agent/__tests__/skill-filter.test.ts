@@ -4,7 +4,11 @@
  * search for them.
  */
 import { describe, it, expect } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { hideListFor, splitSkills, pointerLine } from "../skill-filter-lib/filter.ts";
+import { loadConfig } from "../skill-filter-lib/config.ts";
 
 const HOME = "/home/u";
 const skill = (name: string, dir: string) => ({
@@ -91,5 +95,45 @@ describe("pointerLine", () => {
 
   it("uses the singular for one hidden skill", () => {
     expect(pointerLine([skill("a", "/opt/s")], HOME)).toMatch(/^1 skill is hidden in this project\./);
+  });
+});
+
+describe("loadConfig", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skill-filter-"));
+  const write = (name: string, body: string) => {
+    const p = join(dir, name);
+    writeFileSync(p, body);
+    return p;
+  };
+
+  it("returns an empty config and no warning when the file is missing", () => {
+    expect(loadConfig(join(dir, "nope.json"))).toEqual({ config: { projects: {} } });
+  });
+
+  it("reads a valid file", () => {
+    const p = write("ok.json", JSON.stringify({ projects: { "~/w": { hide: ["a", "b"] } } }));
+    expect(loadConfig(p)).toEqual({ config: { projects: { "~/w": { hide: ["a", "b"] } } } });
+  });
+
+  it("returns an empty config and a warning with the path for bad JSON", () => {
+    const p = write("bad.json", "{ not json");
+    const r = loadConfig(p);
+    expect(r.config).toEqual({ projects: {} });
+    expect(r.warning).toContain(p);
+  });
+
+  it("returns an empty config and a warning when projects is not an object", () => {
+    const p = write("shape.json", JSON.stringify({ projects: ["x"] }));
+    const r = loadConfig(p);
+    expect(r.config).toEqual({ projects: {} });
+    expect(r.warning).toContain(p);
+  });
+
+  it("skips only the entry with a bad hide list and names it", () => {
+    const p = write("entry.json", JSON.stringify({ projects: { "~/good": { hide: ["a"] }, "~/bad": { hide: "a" }, "~/nums": { hide: [1] } } }));
+    const r = loadConfig(p);
+    expect(r.config).toEqual({ projects: { "~/good": { hide: ["a"] } } });
+    expect(r.warning).toContain("~/bad");
+    expect(r.warning).toContain("~/nums");
   });
 });
