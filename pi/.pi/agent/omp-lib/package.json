@@ -1,0 +1,7 @@
+{
+  "name": "pi-omp",
+  "private": true,
+  "dependencies": {
+    "@ian-pascoe/pi-lsp": "^0.15.6"
+  }
+}

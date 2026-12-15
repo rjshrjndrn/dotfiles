@@ -38,5 +38,60 @@
   "extensions": [
     "-builtin:mcp",
     "-extensions/omarchy/extensions/web-fetch.ts"
-  ]
+  ],
+  "lsp": {
+    "servers": {
+      "typescript": {
+        "command": "tsc",
+        "args": [
+          "--lsp",
+          "--stdio"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".ts",
+              ".mts",
+              ".cts"
+            ],
+            "languageId": "typescript"
+          },
+          {
+            "extensions": [
+              ".tsx"
+            ],
+            "languageId": "typescriptreact"
+          },
+          {
+            "extensions": [
+              ".js",
+              ".mjs",
+              ".cjs"
+            ],
+            "languageId": "javascript"
+          }
+        ],
+        "rootMarkers": [
+          "tsconfig.json",
+          "package.json",
+          ".git"
+        ]
+      },
+      "bash": {
+        "command": "bash-language-server",
+        "args": [
+          "start"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".sh",
+              ".bash"
+            ],
+            "languageId": "shellscript"
+          }
+        ]
+      }
+    }
+  }
 }
