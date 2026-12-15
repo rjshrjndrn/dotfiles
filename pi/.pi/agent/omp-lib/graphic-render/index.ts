@@ -286,7 +286,7 @@ export function graphicRenderModule(pi: ExtensionAPI) {
 	const loadFigure = async (embed: Embed): Promise<Picture> => {
 		const { bytes } = await fetchSource(embed.src, cwd, AbortSignal.timeout(FIGURE_LOAD_MS));
 		const mimeType = sniffImageMime(bytes);
-		if (!mimeType || mimeType === "image/svg+xml") throw new Error("not a png, jpeg, gif or webp image");
+		if (!mimeType) throw new Error("not a png, jpeg, gif or webp image");
 		return { data: Buffer.from(bytes).toString("base64"), mimeType };
 	};
 	const store = new FigureStore<Picture>(FIGURE_CACHE, () => {

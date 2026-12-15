@@ -17,9 +17,10 @@ describe("sniffImageMime", () => {
 		expect(sniffImageMime(text("RIFF\0\0\0\0WEBPVP8 "))).toBe("image/webp");
 	});
 
-	it("finds svg text, with or without an xml prolog", () => {
-		expect(sniffImageMime(text('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe("image/svg+xml");
-		expect(sniffImageMime(text('\uFEFF <?xml version="1.0"?>\n<!-- c -->\n<svg/>'))).toBe("image/svg+xml");
+	// pi cannot draw svg, so it is not an image here.
+	it("does not take svg text for an image", () => {
+		expect(sniffImageMime(text('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeUndefined();
+		expect(sniffImageMime(text('\uFEFF <?xml version="1.0"?>\n<!-- c -->\n<svg/>'))).toBeUndefined();
 	});
 
 	it("returns undefined for other data", () => {

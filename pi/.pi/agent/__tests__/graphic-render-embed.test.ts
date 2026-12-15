@@ -158,7 +158,7 @@ describe("fetchSource", () => {
 	});
 });
 
-const ON = { embeds: true, svg: true };
+const ON = { embeds: true };
 
 describe("splitReply", () => {
 	it("keeps plain text as one markdown segment", () => {
@@ -192,28 +192,27 @@ describe("splitReply", () => {
 		expect(splitReply(text, ON)).toEqual([{ kind: "md", text }]);
 	});
 
-	it("lifts a closed svg fence", () => {
+	it("leaves a closed svg fence as markdown", () => {
 		const text = 'Fig:\n\n```svg\n<svg viewBox="0 0 10 10"></svg>\n```\n\nend';
+		expect(splitReply(text, ON)).toEqual([{ kind: "md", text }]);
+	});
+
+	it("ends a tilde fence only at a closer as long as its opener", () => {
+		const text = '~~~~html\n<img src="a.png">\n~~~\n<img src="b.png">\n~~~~\n<img src="c.png">';
 		expect(splitReply(text, ON)).toEqual([
-			{ kind: "md", text: "Fig:" },
-			{ kind: "svg", source: '<svg viewBox="0 0 10 10"></svg>' },
-			{ kind: "md", text: "end" },
+			{ kind: "md", text: '~~~~html\n<img src="a.png">\n~~~\n<img src="b.png">\n~~~~' },
+			{ kind: "embed", embed: { kind: "img", src: "c.png", label: "" } },
 		]);
 	});
 
-	it("accepts a tilde svg fence and a longer closer", () => {
-		expect(splitReply("~~~svg\n<svg/>\n~~~~", ON)).toEqual([{ kind: "svg", source: "<svg/>" }]);
-	});
-
-	it("leaves an unclosed svg fence as markdown (still streaming)", () => {
-		const text = "```svg\n<svg>";
+	it("leaves an unclosed fence as markdown (still streaming)", () => {
+		const text = '```html\n<img src="a.png">';
 		expect(splitReply(text, ON)).toEqual([{ kind: "md", text }]);
 	});
 
 	it("does nothing when a kind is off", () => {
-		const text = '<img src="a.png">\n\n```svg\n<svg/>\n```';
-		expect(splitReply(text, { embeds: false, svg: false })).toEqual([{ kind: "md", text }]);
-		expect(splitReply(text, { embeds: false, svg: true }).map((s) => s.kind)).toEqual(["md", "svg"]);
+		const text = '<img src="a.png">';
+		expect(splitReply(text, { embeds: false })).toEqual([{ kind: "md", text }]);
 	});
 });
 

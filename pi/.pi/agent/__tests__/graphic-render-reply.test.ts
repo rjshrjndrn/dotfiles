@@ -150,7 +150,7 @@ describe("replyView", () => {
 		expect(out).toContain("After.");
 	});
 
-	// S1: svg and iframe wait for a later step.
+	// S1: no svg figures; an iframe is a caption with a link.
 	it("leaves a ```svg fence as markdown", () => {
 		expect(view("```svg\n<svg/>\n```", host().h)).toBeUndefined();
 	});

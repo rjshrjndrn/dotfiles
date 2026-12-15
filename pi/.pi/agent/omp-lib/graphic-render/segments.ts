@@ -1,6 +1,6 @@
 /**
- * Cuts a reply into markdown and figure segments: `<img>` / `<iframe>` lines
- * and closed ```svg fences. A line scanner, not a full markdown lexer: pi does
+ * Cuts a reply into markdown and figure segments: `<img>` / `<iframe>` lines.
+ * A line scanner, not a full markdown lexer: pi does
  * not expose `marked` to extensions. It knows fenced code, so examples in code
  * stay text. Indented code and inline code never match, because an embed line
  * must start with `<` after at most 3 spaces.
@@ -11,12 +11,10 @@ import { type Embed, parseEmbed } from "./embed.ts";
 
 export type Segment =
 	| { readonly kind: "md"; readonly text: string }
-	| { readonly kind: "embed"; readonly embed: Embed }
-	| { readonly kind: "svg"; readonly source: string };
+	| { readonly kind: "embed"; readonly embed: Embed };
 
 export interface SplitOptions {
 	readonly embeds: boolean;
-	readonly svg: boolean;
 }
 
 const EMBED_LINE = /^ {0,3}<(?:img|iframe)\b/i;
@@ -42,12 +40,7 @@ export function splitReply(text: string, options: SplitOptions): Segment[] {
 			let end = i + 1;
 			while (end < lines.length && !closer.test(lines[end]!)) end++;
 			const closed = end < lines.length;
-			if (closed && options.svg && open[2]!.trim().split(/\s+/)[0] === "svg") {
-				flush();
-				segments.push({ kind: "svg", source: lines.slice(i + 1, end).join("\n") });
-			} else {
-				prose.push(...lines.slice(i, closed ? end + 1 : lines.length));
-			}
+			prose.push(...lines.slice(i, closed ? end + 1 : lines.length));
 			i = closed ? end : lines.length;
 			continue;
 		}

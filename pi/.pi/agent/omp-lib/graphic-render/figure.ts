@@ -169,7 +169,7 @@ export function replyView(
 ): Component | undefined {
 	const full = (markdown as unknown as { text: string }).text;
 	const text = streaming ? holdPartialEmbed(full) : full;
-	const segments: Segment[] = splitReply(text, { embeds: true, svg: false });
+	const segments: Segment[] = splitReply(text, { embeds: true });
 	if (segments.length === 1 && segments[0]!.kind === "md") {
 		views.delete(markdown);
 		if (text !== full) markdown.setText(text);
@@ -186,11 +186,9 @@ export function replyView(
 		if (segment.kind === "md") {
 			part = old instanceof Markdown ? old : new Markdown(segment.text, pad, 0, markdownTheme, undefined, options);
 			(part as Markdown).setText(segment.text);
-		} else if (segment.kind === "embed") {
+		} else {
 			const key = figureKey(segment.embed, host.cwd());
 			part = old instanceof FigureRow && old.key === key ? old : new FigureRow(key, segment.embed, host, pad);
-		} else {
-			return; // svg is off (S1): splitReply does not make this segment
 		}
 		parts.push(part);
 		if (i > 0) container.addChild(new Spacer(1));
