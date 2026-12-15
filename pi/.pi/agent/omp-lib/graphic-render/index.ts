@@ -284,10 +284,17 @@ export function graphicRenderModule(pi: ExtensionAPI) {
 	let theme: Theme | undefined;
 	let repaint = () => {};
 	const loadFigure = async (embed: Embed): Promise<Picture> => {
-		const { bytes } = await fetchSource(embed.src, cwd, AbortSignal.timeout(FIGURE_LOAD_MS));
-		const mimeType = sniffImageMime(bytes);
-		if (!mimeType) throw new Error("not a png, jpeg, gif or webp image");
-		return { data: Buffer.from(bytes).toString("base64"), mimeType };
+		try {
+			const { bytes } = await fetchSource(embed.src, cwd, AbortSignal.timeout(FIGURE_LOAD_MS));
+			const mimeType = sniffImageMime(bytes);
+			if (!mimeType) throw new Error("not a png, jpeg, gif or webp image");
+			const data = Buffer.from(bytes).toString("base64");
+			debugLog(`loaded ${JSON.stringify(embed)} ${mimeType} ${data.length}b64`);
+			return { data, mimeType };
+		} catch (error) {
+			debugLog(`failed ${JSON.stringify(embed)} ${error instanceof Error ? error.message : error}`);
+			throw error;
+		}
 	};
 	const store = new FigureStore<Picture>(FIGURE_CACHE, () => {
 		if (!alive) return;
@@ -307,17 +314,7 @@ export function graphicRenderModule(pi: ExtensionAPI) {
 			imageColumns: () => (alive ? pi.getSettings().terminal?.imageWidthCells : undefined) ?? 60,
 			store,
 			order,
-			load: (figure) =>
-				loadFigure(figure).then(
-					(picture) => {
-						debugLog(`loaded ${JSON.stringify(figure)} ${picture.mimeType} ${picture.data.length}b64`);
-						return picture;
-					},
-					(error: unknown) => {
-						debugLog(`failed ${JSON.stringify(figure)} ${error instanceof Error ? error.message : error}`);
-						throw error;
-					},
-				),
+			load: loadFigure,
 		});
 	hookReplies(replyHook);
 
