@@ -5,6 +5,7 @@
  * Ported from oh-my-pi packages/coding-agent/src/ui/transcript/figures/embed.tsx
  * (MIT, Copyright (c) 2025-2026 Can Bölük, (c) 2026 Stencil Labs, Inc.).
  */
+import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -123,7 +124,8 @@ const tooLarge = (max: number) => new Error(`larger than ${max} bytes`);
 /** At most `max` bytes of a regular file; refuses devices, folders and larger files (GR3). */
 async function readSmallFile(file: string, max: number, signal: AbortSignal): Promise<Uint8Array> {
 	signal.throwIfAborted();
-	const handle = await open(file, "r");
+	// O_NONBLOCK: a FIFO opens at once (then fails the isFile check) instead of a wait for a writer.
+	const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
 	try {
 		const stat = await handle.stat();
 		if (!stat.isFile()) throw new Error("not a regular file");

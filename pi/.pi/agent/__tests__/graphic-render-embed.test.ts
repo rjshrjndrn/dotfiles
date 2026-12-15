@@ -3,7 +3,8 @@
  * finds them; the splitter cuts a reply into markdown and figure segments.
  * Anything inside code, indented code or prose stays markdown.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, mkdtempSync, openSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -127,6 +128,27 @@ describe("fetchSource", () => {
 		expect((await fetchSource("data:image/png;base64,aGk=", "/w", signal, 2)).bytes.length).toBe(2);
 		await expect(fetchSource("data:image/png;base64,aGlp", "/w", signal, 2)).rejects.toThrow("larger than");
 		await expect(fetchSource("data:,abc", "/w", signal, 2)).rejects.toThrow("larger than");
+	});
+
+	// F87: open() on a FIFO waits for a writer and the timeout cannot stop it.
+	it("refuses a FIFO at once, without a wait for a writer", async () => {
+		const fifo = join(mkdtempSync(join(tmpdir(), "gr-fifo-")), "pipe.png");
+		execFileSync("mkfifo", [fifo]);
+		try {
+			const result = await Promise.race([
+				fetchSource(fifo, "/", AbortSignal.timeout(5000)).then(
+					() => "loaded",
+					(error: Error) => error.message,
+				),
+				new Promise((r) => setTimeout(() => r("still waiting"), 500)),
+			]);
+			expect(result).toBe("not a regular file");
+		} finally {
+			// A writer frees an open() that is still blocked, so the worker can exit.
+			try {
+				closeSync(openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK));
+			} catch {}
+		}
 	});
 
 	it("stops when the signal is already aborted", async () => {
