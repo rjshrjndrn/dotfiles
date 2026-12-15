@@ -50,6 +50,17 @@ class EntryShape(unittest.TestCase):
                          ["x", "npm:bash-language-server@5.8.1", "aqua:koalaman/shellcheck@0.12.0", "--"])
 
 
+class ServerSettings(unittest.TestCase):
+    def test_table_settings_pass_through(self):  # rule 9
+        cfg = {"basedpyright": {"analysis": {"typeCheckingMode": "standard"}}}
+        out = build({"ruff": {"tools": ["t@1"], "languages": ["python"], "settings": cfg}})
+        self.assertEqual(out["ruff"]["settings"], cfg)
+
+    def test_no_settings_key_when_table_has_none(self):  # rule 9
+        out = build({"ruff": {"tools": ["t@1"], "languages": ["python"]}})
+        self.assertNotIn("settings", out["ruff"])
+
+
 class Languages(unittest.TestCase):
     def langs(self, name):
         return build({"s": {"tools": ["t@1"], "helix": "ruff", "languages": [name]}})["s"]["languages"]

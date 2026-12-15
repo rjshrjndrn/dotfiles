@@ -84,6 +84,8 @@ def build_servers(table: dict[str, Any], helix: dict[str, Any]) -> dict[str, Any
             "languages": mapped,
             "rootMarkers": [*roots, ".git"],
         }
+        if "settings" in spec:  # sent to the server via workspace/configuration
+            servers[server_id]["settings"] = spec["settings"]
     return servers
 
 

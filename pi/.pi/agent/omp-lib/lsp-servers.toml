@@ -5,6 +5,7 @@
 #   languages Helix language names (required)
 #   helix     Helix language-server name (default: the server id)
 #   command   override the Helix command (args then come from this table)
+#   settings  server settings, sent via workspace/configuration
 
 helix_commit = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4"
 
@@ -27,9 +28,12 @@ tools = ["go:golang.org/x/tools/gopls@0.25.0"]
 languages = ["go"]
 
 # basedpyright finds type errors, ruff finds lint errors.
+# Default mode "recommended" adds reportAny/reportUnknown* on untyped code: noise
+# for the model. A pyproject [tool.basedpyright] section still wins over this.
 [servers.basedpyright]
 tools = ["pipx:basedpyright@1.40.2"]
 languages = ["python"]
+settings = { basedpyright = { analysis = { typeCheckingMode = "standard" } } }
 
 [servers.ruff]
 tools = ["aqua:astral-sh/ruff@0.17.7"]
