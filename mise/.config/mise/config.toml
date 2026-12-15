@@ -76,6 +76,11 @@ bun = "latest"
 "npm:@earendil-works/pi-coding-agent" = "latest"
 "npm:@fission-ai/openspec" = "latest"
 
+# Language servers for pi post-edit diagnostics (@ian-pascoe/pi-lsp)
+"npm:typescript" = "latest"  # tsc --lsp --stdio
+"npm:bash-language-server" = "latest"
+shellcheck = "latest"
+
 # Transparent LLM context compression proxy
 "pipx:headroom-ai" = { version = "latest", extras = "all" }
 
