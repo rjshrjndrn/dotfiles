@@ -9,8 +9,8 @@
  *
  * todo: the model's step list for the session, drawn above the input bar (omp-lib/todo-module.ts).
  *
- * prediction: after each turn, a small model guesses the user's next message. It shows as ghost text in
- * the input box; Tab or Right inserts it (omp-lib/prediction-module.ts).
+ * prediction: the main agent ends its reply with a <next> tag that guesses the user's next message. It shows
+ * as ghost text in the input box; Tab or Right inserts it (omp-lib/prediction-module.ts).
  *
  * graphic-render: pasted images and image paths show as thumbnails, also in tmux, and <img> lines in
  * replies draw inline from local files (omp-lib/graphic-render/). GRAPHIC_RENDER_DEBUG=1 logs loads.
