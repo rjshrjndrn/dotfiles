@@ -226,6 +226,19 @@
         "languages": [
           {
             "extensions": [
+              ".jsonc"
+            ],
+            "fileNames": [
+              "tsconfig.json",
+              "jsconfig.json",
+              "bun.lock",
+              ".devcontainer.json",
+              "devcontainer.json"
+            ],
+            "languageId": "jsonc"
+          },
+          {
+            "extensions": [
               ".json",
               ".arb",
               ".ipynb",
@@ -267,17 +280,6 @@
               "deno.lock"
             ],
             "languageId": "json"
-          },
-          {
-            "extensions": [
-              ".jsonc"
-            ],
-            "fileNames": [
-              "bun.lock",
-              ".devcontainer.json",
-              "devcontainer.json"
-            ],
-            "languageId": "jsonc"
           }
         ],
         "rootMarkers": [

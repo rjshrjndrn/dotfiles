@@ -72,6 +72,22 @@ class Languages(unittest.TestCase):
     def test_language_id_comes_from_helix(self):  # rule 4d
         self.assertEqual(self.langs("hcl"), [{"extensions": [".tf"], "languageId": "terraform"}])
 
+    def test_brace_glob_expands_to_file_names(self):  # rule 4h
+        # "{a,b}*.json" keeps a wildcard and "{x,y}/z.json" has a "/": both are dropped.
+        self.assertEqual(self.langs("jsonc"),
+                         [{"extensions": [".jsonc"],
+                           "fileNames": ["tsconfig.json", "jsconfig.json", "bun.lock"],
+                           "languageId": "jsonc"}])
+
+    def test_file_name_after_a_shadowing_extension_is_an_error(self):  # rule 10
+        # pi-lsp takes the first language that matches, so ".json" would hide tsconfig.json.
+        with self.assertRaisesRegex(lsp_gen.GenError, r"tsconfig\.json.*json.*first"):
+            build({"s": {"tools": ["t@1"], "helix": "ruff", "languages": ["json", "jsonc"]}})
+
+    def test_file_name_before_the_extension_is_fine(self):  # rule 10
+        langs = build({"s": {"tools": ["t@1"], "helix": "ruff", "languages": ["jsonc", "json"]}})["s"]["languages"]
+        self.assertEqual([lang["languageId"] for lang in langs], ["jsonc", "json"])
+
     def test_language_with_nothing_left_is_an_error(self):  # rule 4g
         with self.assertRaisesRegex(lsp_gen.GenError, "only-dropped"):
             self.langs("only-dropped")

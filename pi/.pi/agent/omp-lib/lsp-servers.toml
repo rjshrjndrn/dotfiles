@@ -57,7 +57,7 @@ languages = ["yaml"]
 [servers.json]
 helix = "vscode-json-language-server"
 tools = ["npm:vscode-langservers-extracted@4.10.0"]
-languages = ["json", "jsonc"]
+languages = ["jsonc", "json"]  # jsonc first: pi-lsp takes the first match, .json hides tsconfig.json
 
 [servers.toml]
 helix = "taplo"

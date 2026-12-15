@@ -42,3 +42,13 @@ language-servers = ["terraform-ls"]
 name = "only-dropped"
 file-types = ["js.map", { glob = "*.conf" }, { glob = "a/b" }]
 language-servers = ["gopls"]
+
+[[language]]
+name = "json"
+file-types = ["json", { glob = "flake.lock" }]
+language-servers = ["gopls"]
+
+[[language]]
+name = "jsonc"
+file-types = ["jsonc", { glob = "{t,j}sconfig.json" }, { glob = "{a,b}*.json" }, { glob = "{x,y}/z.json" }, { glob = "bun.lock" }]
+language-servers = ["gopls"]

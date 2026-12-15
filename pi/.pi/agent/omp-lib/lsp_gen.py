@@ -8,7 +8,9 @@ Spec: __tests__/test_lsp_gen.py. Run: make pi-lsp-gen
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
+import re
 import sys
 import tomllib
 import urllib.request
@@ -31,6 +33,25 @@ def _check_pinned(server_id: str, tools: list[str]) -> None:
             raise GenError(f"{server_id}: tool {tool!r} must pin a version (tool@x.y)")
 
 
+def _expand_braces(glob: str) -> list[str]:
+    """"{t,j}sconfig.json" -> ["tsconfig.json", "jsconfig.json"]. No nesting."""
+    parts = re.split(r"\{([^{}]*)\}", glob)
+    choices = [[p] if i % 2 == 0 else p.split(",") for i, p in enumerate(parts)]
+    return ["".join(c) for c in itertools.product(*choices)]
+
+
+def _check_shadowed(server_id: str, mapped: list[dict[str, Any]]) -> None:
+    seen_ext: dict[str, str] = {}
+    for lang in mapped:
+        for file_name in lang.get("fileNames", []):
+            ext = Path(file_name).suffix
+            if ext in seen_ext:
+                raise GenError(f"{server_id}: {file_name} matches {seen_ext[ext]} ({ext}) first;"
+                               f" list {lang['languageId']} before {seen_ext[ext]}")
+        for ext in lang.get("extensions", []):
+            seen_ext.setdefault(ext, lang["languageId"])
+
+
 def _language(name: str, lang: dict[str, Any]) -> dict[str, Any]:
     extensions, file_names = [], []
     for ft in lang.get("file-types", []):
@@ -38,9 +59,9 @@ def _language(name: str, lang: dict[str, Any]) -> dict[str, Any]:
             if "." not in ft:  # pi-lsp matches extname(), so "js.map" never matches
                 extensions.append(f".{ft}")
         else:
-            glob = ft["glob"]
-            if "/" not in glob and not WILDCARDS & set(glob):  # pi-lsp matches the basename
-                file_names.append(glob)
+            for glob in _expand_braces(ft["glob"]):
+                if "/" not in glob and not WILDCARDS & set(glob):  # pi-lsp matches the basename
+                    file_names.append(glob)
     if not extensions and not file_names:
         raise GenError(f"language {name!r}: no file type that pi-lsp can match")
     out: dict[str, Any] = {}
@@ -77,6 +98,7 @@ def build_servers(table: dict[str, Any], helix: dict[str, Any]) -> dict[str, Any
             lang = helix_langs[lang_name]
             mapped.append(_language(lang_name, lang))
             roots += [r for r in lang.get("roots", []) if r not in roots and r != ".git"]
+        _check_shadowed(server_id, mapped)  # pi-lsp takes the first language that matches
 
         servers[server_id] = {
             "command": "mise",
