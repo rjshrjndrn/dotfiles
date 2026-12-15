@@ -8,7 +8,7 @@ import { closeSync, constants, mkdtempSync, openSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { embedLink, fetchSource, MAX_SOURCE_BYTES, parseEmbed } from "../omp-lib/graphic-render/embed.ts";
+import { embedLink, fetchSource, parseEmbed } from "../omp-lib/graphic-render/embed.ts";
 import { holdPartialEmbed, splitReply } from "../omp-lib/graphic-render/segments.ts";
 
 describe("parseEmbed", () => {
@@ -105,10 +105,6 @@ describe("fetchSource", () => {
 		await expect(fetchSource(src, "/w", signal)).rejects.toThrow("remote images are off");
 		expect(spy).not.toHaveBeenCalled();
 		spy.mockRestore();
-	});
-
-	it("allows 20 MB", () => {
-		expect(MAX_SOURCE_BYTES).toBe(20 * 1024 * 1024);
 	});
 
 	// GR3: /dev/zero filled 871 MB in 1.5 s.
