@@ -3,8 +3,9 @@ import { ENTRY_TYPE, withCollapsedLspEntry } from "../omp-lib/lsp-collapse.ts";
 
 /**
  * pi-lsp adds an "[lsp] edit diagnostics" entry after each edit batch. Collapsed, it showed
- * the heading plus 10 detail lines. Spec: collapsed shows only the heading line with the
- * expand hint; expanded shows pi-lsp's full view. Other pi calls do not change.
+ * the heading plus 10 detail lines in a box with a background. Spec: collapsed shows only the
+ * heading as one plain line (no box, no background) with the expand hint; expanded shows
+ * pi-lsp's full view. Other pi calls do not change.
  */
 
 /** pi-tui shapes: a Box with children; the heading is a Text with a private text field. */
@@ -28,18 +29,18 @@ function fakePi() {
 function setup(render = vi.fn((_d: unknown, _o: unknown, _t: unknown) => fakeBox() as any)) {
 	const { pi, renderers } = fakePi();
 	const expandOnClick = vi.fn((r: (...a: any[]) => any) => r);
-	const wrapped = withCollapsedLspEntry(pi as any, { render, expandOnClick, hint: () => " (ctrl+o to expand)" });
+	const line = (text: string) => ({ line: text });
+	const wrapped = withCollapsedLspEntry(pi as any, { render, expandOnClick, hint: () => " (ctrl+o to expand)", line });
 	return { pi, wrapped, renderers, render, expandOnClick };
 }
 const entry = { data: { cwd: "/r", outcomes: [] } };
 
 describe("withCollapsedLspEntry", () => {
-	it("collapsed: only the heading line, with the expand hint", () => {
+	it("collapsed: one plain line with the expand hint, not the box", () => {
 		const { wrapped, renderers } = setup();
 		wrapped.registerEntryRenderer(ENTRY_TYPE, () => "pi-lsp renderer");
-		const box = renderers.get(ENTRY_TYPE)!(entry, { expanded: false }, {});
-		expect(box.children).toHaveLength(1);
-		expect(box.children[0].value).toBe("[lsp] edit diagnostics · 1 error · 1 file (ctrl+o to expand)");
+		const out = renderers.get(ENTRY_TYPE)!(entry, { expanded: false }, {});
+		expect(out).toEqual({ line: "[lsp] edit diagnostics · 1 error · 1 file (ctrl+o to expand)" });
 	});
 
 	it("expanded: pi-lsp's full view, no hint", () => {
@@ -65,11 +66,11 @@ describe("withCollapsedLspEntry", () => {
 		expect(renderers.get(ENTRY_TYPE)!({ data: {} }, { expanded: false }, {})).toBeUndefined();
 	});
 
-	it("heading without a text field: still one line, no hint", () => {
-		const { wrapped, renderers } = setup(vi.fn(() => ({ children: [{ render: () => ["h"] }, "spacer"] })));
+	it("heading without a text field: the heading itself, no box, no hint", () => {
+		const heading = { render: () => ["h"] };
+		const { wrapped, renderers } = setup(vi.fn(() => ({ children: [heading, "spacer"] })));
 		wrapped.registerEntryRenderer(ENTRY_TYPE, () => "pi-lsp renderer");
-		const box = renderers.get(ENTRY_TYPE)!(entry, { expanded: false }, {});
-		expect(box.children).toHaveLength(1);
+		expect(renderers.get(ENTRY_TYPE)!(entry, { expanded: false }, {})).toBe(heading);
 	});
 
 	it("other entry types pass through unchanged", () => {

@@ -1,6 +1,6 @@
 /**
- * Collapse pi-lsp's "[lsp] edit diagnostics" entry to its heading line, like a tool row.
- * pi-lsp's own Collapsed View shows 10 detail lines after every edit batch.
+ * Collapse pi-lsp's "[lsp] edit diagnostics" entry to one plain line, like a tool row:
+ * no box and no background. pi-lsp's own Collapsed View shows 10 detail lines in a box.
  * Expanded (ctrl+o or click) shows pi-lsp's full view. pi-tui parts come in as deps, so
  * tests need no pi install. Spec: __tests__/omp-lsp-collapse.test.ts.
  */
@@ -17,21 +17,21 @@ export interface CollapseDeps {
 	expandOnClick: (r: Renderer) => Renderer;
 	/** pi-utils summaryExpandHint: " (ctrl+o to expand)". */
 	hint: (theme: any) => string;
+	/** One plain line, padded like the box: pi-tui new Text(text, 1, 0). */
+	line: (text: string) => any;
 }
 
-function collapse(box: { children: any[] }, hint: string) {
+function collapse(box: { children: any[] }, hint: string, line: CollapseDeps["line"]) {
 	const [heading] = box.children;
-	box.children.splice(1);
 	// pi-tui Text keeps its text in a private field; without it, keep the heading as is.
-	if (typeof heading?.text === "string" && typeof heading.setText === "function") heading.setText(heading.text + hint);
-	return box;
+	return typeof heading?.text === "string" ? line(heading.text + hint) : heading;
 }
 
 export function withCollapsedLspEntry(pi: ExtensionAPI, deps: CollapseDeps): ExtensionAPI {
 	const ours = () =>
 		deps.expandOnClick((entry, options, theme) => {
 			const box = deps.render(entry.data, options, theme);
-			return box && (options.expanded ? box : collapse(box, deps.hint(theme)));
+			return box && (options.expanded ? box : collapse(box, deps.hint(theme), deps.line));
 		});
 	return new Proxy(pi, {
 		get(target, key) {

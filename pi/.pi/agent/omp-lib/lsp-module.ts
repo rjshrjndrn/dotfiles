@@ -5,6 +5,7 @@
  * The "[lsp] edit diagnostics" entry collapses to one line (lsp-collapse.ts).
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 // The packages have no "main" (pi loads pi-lsp via its "pi" field), so import the files.
 import piLsp from "@ian-pascoe/pi-lsp/src/index.ts";
 import {
@@ -24,6 +25,7 @@ export function lspModule(pi: ExtensionAPI) {
 					: undefined,
 			expandOnClick: expandEntryOnClick as any,
 			hint: summaryExpandHint,
+			line: (text) => new Text(text, 1, 0),
 		}),
 	);
 }
