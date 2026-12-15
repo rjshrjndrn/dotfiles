@@ -8,8 +8,8 @@ import { closeSync, constants, mkdtempSync, openSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { embedLink, fetchSource, MAX_SOURCE_BYTES, parseEmbed } from "../extensions/graphic-render/embed.ts";
-import { holdPartialEmbed, splitReply } from "../extensions/graphic-render/segments.ts";
+import { embedLink, fetchSource, MAX_SOURCE_BYTES, parseEmbed } from "../omp-lib/graphic-render/embed.ts";
+import { holdPartialEmbed, splitReply } from "../omp-lib/graphic-render/segments.ts";
 
 describe("parseEmbed", () => {
 	it("reads an img with alt", () => {

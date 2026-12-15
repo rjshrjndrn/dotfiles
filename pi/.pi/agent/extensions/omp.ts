@@ -12,11 +12,15 @@
  * prediction: after each turn, a small model guesses the user's next message. It shows as ghost text in
  * the input box; Tab or Right inserts it (omp-lib/prediction-module.ts).
  *
+ * graphic-render: pasted images and image paths show as thumbnails, also in tmux, and <img> lines in
+ * replies draw inline from local files (omp-lib/graphic-render/). GRAPHIC_RENDER_DEBUG=1 logs loads.
+ *
  * lsp: after each edit/write, new language-server diagnostics go into the tool result (omp-lib/lsp-module.ts).
  */
 import { CustomEditor, type ExtensionAPI, sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
 import { Box, Container, matchesKey, renderFakeCursor, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { CallStore, compactRow } from "../omp-lib/compact-row.ts";
+import { graphicRenderModule } from "../omp-lib/graphic-render/index.ts";
 import { IntentTracker, injectIntent, intentOn, skipTools } from "../omp-lib/intent.ts";
 import { lspModule } from "../omp-lib/lsp-module.ts";
 import { predictionModule } from "../omp-lib/prediction-module.ts";
@@ -29,6 +33,7 @@ export default function omp(pi: ExtensionAPI) {
 	const dim = (s: string) => `\x1b[2m${s}\x1b[22m`;
 	predictionModule(pi, { CustomEditor, renderFakeCursor, visibleWidth, matchesKey, dim });
 	lspModule(pi);
+	graphicRenderModule(pi);
 }
 
 function compactRows(pi: ExtensionAPI) {

@@ -3,8 +3,8 @@
  * stay bounded in memory. Image type comes from the bytes, not the header.
  */
 import { describe, expect, it } from "vitest";
-import { figureCells, sniffImageMime } from "../extensions/graphic-render/embed.ts";
-import { FigureStore } from "../extensions/graphic-render/store.ts";
+import { figureCells, sniffImageMime } from "../omp-lib/graphic-render/embed.ts";
+import { FigureStore } from "../omp-lib/graphic-render/store.ts";
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 const text = (s: string) => new Uint8Array(Buffer.from(s));

@@ -87,7 +87,7 @@ afterAll(() => {
 });
 
 async function start() {
-	const { default: graphicRender } = await import("../extensions/graphic-render/index.ts");
+	const { graphicRenderModule: graphicRender } = await import("../omp-lib/graphic-render/index.ts");
 	const pi = fakePi();
 	graphicRender(pi as any);
 	const c = fakeCtx(dir);

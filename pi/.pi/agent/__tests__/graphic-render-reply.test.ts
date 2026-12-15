@@ -5,9 +5,9 @@
  */
 import { getCapabilities, getCellDimensions, Markdown, type MarkdownTheme, setCapabilities, setCellDimensions } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Embed } from "../extensions/graphic-render/embed.ts";
-import { type FigureHost, type Picture, pictureCells, replyView } from "../extensions/graphic-render/figure.ts";
-import { FigureStore } from "../extensions/graphic-render/store.ts";
+import type { Embed } from "../omp-lib/graphic-render/embed.ts";
+import { type FigureHost, type Picture, pictureCells, replyView } from "../omp-lib/graphic-render/figure.ts";
+import { FigureStore } from "../omp-lib/graphic-render/store.ts";
 
 // The real installed pi-tui under its package name, for this test and figure.ts (one instance).
 vi.mock("@earendil-works/pi-tui", async () => {

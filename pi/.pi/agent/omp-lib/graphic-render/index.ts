@@ -269,7 +269,7 @@ class AttachmentStrip implements Component {
 	}
 }
 
-export default function (pi: ExtensionAPI) {
+export function graphicRenderModule(pi: ExtensionAPI) {
 	const tmuxBlocker = process.env.TMUX ? tmuxImageBlocker() : undefined;
 	if (process.env.TMUX && !tmuxBlocker) enableTmuxImages();
 
