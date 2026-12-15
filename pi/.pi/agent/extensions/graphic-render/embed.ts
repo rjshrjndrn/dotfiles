@@ -74,6 +74,47 @@ export function embedLink(src: string, cwd: string): EmbedLink | undefined {
 	}
 }
 
+/** The image type of `bytes`, from magic bytes (svg from its text); undefined for anything else. */
+export function sniffImageMime(bytes: Uint8Array): string | undefined {
+	const starts = (...values: number[]) => values.every((value, i) => bytes[i] === value);
+	const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+	if (starts(0x89, 0x50, 0x4e, 0x47)) return "image/png";
+	if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
+	if (ascii(0, 4) === "GIF8") return "image/gif";
+	if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+	const head = Buffer.from(bytes.subarray(0, 1024)).toString("utf8").replace(/^\uFEFF/, "");
+	const rest = head.replace(/^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*/i, "");
+	return /^<svg\b/i.test(rest) ? "image/svg+xml" : undefined;
+}
+
+/** Most rows a stated height can take (R10: h=100000 gave 6250 rows). */
+export const MAX_FIGURE_ROWS = 40;
+
+interface PxSize {
+	widthPx: number;
+	heightPx: number;
+}
+
+/**
+ * pi-tui Image limits. A stated size is CSS px (a cell is about 8 x 16 px).
+ * Without a stated width, a picture does not grow past its natural width,
+ * which is device px, so it divides by the real cell width.
+ */
+export function figureCells(
+	size: Embed["size"],
+	defaultColumns: number,
+	natural?: PxSize,
+	cell?: PxSize,
+): { maxWidthCells: number; maxHeightCells?: number } {
+	let maxWidthCells = defaultColumns;
+	if (size?.w) maxWidthCells = Math.ceil(size.w / 8);
+	else if (natural && cell) maxWidthCells = Math.min(defaultColumns, Math.max(1, Math.ceil(natural.widthPx / cell.widthPx)));
+	return {
+		maxWidthCells,
+		...(size?.h ? { maxHeightCells: Math.min(MAX_FIGURE_ROWS, Math.ceil(size.h / 16)) } : {}),
+	};
+}
+
 /** The bytes and type that `src` names. */
 export async function fetchSource(
 	src: string,
