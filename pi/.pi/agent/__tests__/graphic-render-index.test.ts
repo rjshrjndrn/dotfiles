@@ -113,6 +113,17 @@ describe("graphic-render on the real pi reply component", () => {
 	});
 
 	// GR2: repaint read ctx.ui again; a stale ctx threw inside a promise and pi could exit.
+	// O34: on resume pi builds every reply first; only the newest 3 figures of the session load.
+	it("loads only the 3 newest figures across all replies", async () => {
+		current = await start();
+		const replies = ["One", "Two", "Three", "Four"].map((alt) => reply(`<img src="a.png" alt="${alt}">`));
+		for (const r of replies) r.render(80);
+		await later(50);
+		const text = replies.map((r) => plain(r.render(80)));
+		expect(text[0]).toContain("▣ One (not loaded: older)");
+		for (const t of text.slice(1)) expect(t).not.toContain("not loaded");
+	});
+
 	it("repaints with the ui it captured, even when ctx is stale", async () => {
 		current = await start();
 		const errors: unknown[] = [];

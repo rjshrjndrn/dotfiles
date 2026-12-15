@@ -27,6 +27,25 @@ export interface Picture {
 	readonly mimeType: string;
 }
 
+/**
+ * Figure rows in the order pi builds them. Only the newest `keep` rows load
+ * (O34): a resumed session builds every reply before its first render, so
+ * old figures would all load and stay in memory.
+ */
+export class FigureOrder {
+	private last = 0;
+
+	constructor(private readonly keep: number) {}
+
+	next(): number {
+		return ++this.last;
+	}
+
+	recent(ordinal: number): boolean {
+		return ordinal > this.last - this.keep;
+	}
+}
+
 export interface FigureHost {
 	cwd(): string;
 	theme(): Theme | undefined;
@@ -34,6 +53,7 @@ export interface FigureHost {
 	/** Default picture width in cells (terminal.imageWidthCells). */
 	imageColumns(): number;
 	readonly store: FigureStore<Picture>;
+	readonly order: FigureOrder;
 	/** Loads the picture of an `<img>`; rejects with the reason it cannot. */
 	load(embed: Embed): Promise<Picture>;
 }
@@ -71,12 +91,14 @@ class FigureRow implements Component {
 		private readonly host: FigureHost,
 		private readonly pad: number,
 		private readonly source = sourceKey(embed, host.cwd()),
+		private readonly ordinal = host.order.next(),
 	) {}
 
-	private state(): FigureState<Picture> | undefined {
+	private state(): FigureState<Picture> | { status: "older" } | undefined {
 		if (this.embed.kind !== "img") return undefined; // iframe: caption only (S1)
 		if (!this.host.showImages() || !getCapabilities().images) return undefined;
 		if (this.settled) return this.settled;
+		if (!this.host.order.recent(this.ordinal)) return { status: "older" };
 		// The row keeps its own result too: past its limit, the store drops settled entries.
 		const state = this.host.store.get(this.source, () => {
 			const loading = this.host.load(this.embed);
@@ -109,6 +131,8 @@ class FigureRow implements Component {
 			note = " (loading)";
 		} else if (state?.status === "failed") {
 			note = ` (couldn't load: ${state.error})`;
+		} else if (state?.status === "older") {
+			note = " (not loaded: older)";
 		}
 
 		const label = this.embed.label.trim() || this.embed.src;

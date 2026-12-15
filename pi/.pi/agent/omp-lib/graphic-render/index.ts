@@ -66,7 +66,7 @@ import {
 	transmitCommands,
 } from "./kitty-tmux.ts";
 import { type Embed, fetchSource, sniffImageMime } from "./embed.ts";
-import { type Picture, replyView } from "./figure.ts";
+import { FigureOrder, type Picture, replyView } from "./figure.ts";
 import { FigureStore } from "./store.ts";
 
 const PREVIEW_ENTRY = "inline-images-preview";
@@ -86,6 +86,8 @@ const REPLY_PATCHED = Symbol.for("graphic-render.reply-patched");
 const REPLY_HOOK = Symbol.for("graphic-render.reply-hook");
 const FIGURE_LOAD_MS = 15_000;
 const FIGURE_CACHE = 64;
+/** Only the newest figure rows load; older ones show their caption (O34). */
+const RECENT_FIGURES = 3;
 
 type ReplyHook = (markdown: Markdown, streaming: boolean, pad: number, theme: MarkdownTheme) => Component | undefined;
 /** Shared across /reload, which loads a new instance of this module. */
@@ -294,6 +296,8 @@ export function graphicRenderModule(pi: ExtensionAPI) {
 			debugLog(`repaint failed: ${error instanceof Error ? error.message : error}`);
 		}
 	});
+	// One count for the session: the hook below builds a new host for each reply.
+	const order = new FigureOrder(RECENT_FIGURES);
 	const replyHook: ReplyHook = (markdown, streaming, pad, markdownTheme) =>
 		replyView(markdown, streaming, pad, markdownTheme, {
 			cwd: () => cwd,
@@ -301,6 +305,7 @@ export function graphicRenderModule(pi: ExtensionAPI) {
 			showImages,
 			imageColumns: () => (alive ? pi.getSettings().terminal?.imageWidthCells : undefined) ?? 60,
 			store,
+			order,
 			load: (figure) =>
 				loadFigure(figure).then(
 					(picture) => {

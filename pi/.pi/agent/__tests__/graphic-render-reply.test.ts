@@ -6,7 +6,7 @@
 import { getCapabilities, getCellDimensions, Markdown, type MarkdownTheme, setCapabilities, setCellDimensions } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Embed } from "../omp-lib/graphic-render/embed.ts";
-import { type FigureHost, type Picture, pictureCells, replyView } from "../omp-lib/graphic-render/figure.ts";
+import { FigureOrder, type FigureHost, type Picture, pictureCells, replyView } from "../omp-lib/graphic-render/figure.ts";
 import { FigureStore } from "../omp-lib/graphic-render/store.ts";
 
 // The real installed pi-tui under its package name, for this test and figure.ts (one instance).
@@ -46,6 +46,7 @@ function host(over: Partial<FigureHost> & { loads?: Embed[] } = {}) {
 		showImages: () => true,
 		imageColumns: () => 60,
 		store: new FigureStore<Picture>(64, () => changes++),
+		order: new FigureOrder(64),
 		load: async (embed) => {
 			loads.push(embed);
 			return png(160, 80);
@@ -68,6 +69,56 @@ beforeEach(() => {
 afterEach(() => {
 	setCapabilities(caps);
 	setCellDimensions(cell);
+});
+
+// O34: a resumed session with many images reads and keeps only the newest few.
+describe("newest figures only", () => {
+	const imgs = (...names: string[]) => names.map((n) => `<img src="${n}.png" alt="${n}">`).join("\n\n");
+
+	it("loads only the newest N figures of one reply; older ones show a caption", async () => {
+		const { h, loads } = host({ order: new FigureOrder(2) });
+		const out = view(imgs("A", "B", "C"), h)!;
+		out.render(80);
+		await later();
+		const text = plain(out.render(80));
+		expect(loads.map((e) => e.src)).toEqual(["B.png", "C.png"]);
+		expect(text).toContain("▣ A (not loaded: older)");
+		expect(text).not.toContain("▣ B (");
+		expect(imageIds(out.render(80)).length).toBe(2);
+	});
+
+	it("counts across replies in the order pi builds them (resume)", async () => {
+		const { h, loads } = host({ order: new FigureOrder(2) });
+		const replies = [view(imgs("A"), h)!, view(imgs("B"), h)!, view(imgs("C"), h)!];
+		for (const r of replies) r.render(80);
+		await later();
+		expect(loads.map((e) => e.src)).toEqual(["B.png", "C.png"]);
+		expect(plain(replies[0].render(80))).toContain("(not loaded: older)");
+	});
+
+	it("keeps a picture that loaded when newer figures arrive", async () => {
+		const { h, loads } = host({ order: new FigureOrder(1) });
+		const first = view(imgs("A"), h)!;
+		first.render(80);
+		await later();
+		const second = view(imgs("B"), h)!;
+		second.render(80);
+		await later();
+		expect(loads.map((e) => e.src)).toEqual(["A.png", "B.png"]);
+		expect(imageIds(first.render(80)).length).toBe(1);
+		expect(plain(first.render(80))).not.toContain("not loaded");
+	});
+
+	it("keeps a row's place while its reply streams", async () => {
+		const { h, loads } = host({ order: new FigureOrder(1) });
+		const md = new Markdown(imgs("A"), 1, 0, theme);
+		replyView(md, true, 1, theme, h);
+		md.setText(`${imgs("A")}\n\nmore text`);
+		const out = replyView(md, true, 1, theme, h)!;
+		out.render(80);
+		await later();
+		expect(loads.map((e) => e.src)).toEqual(["A.png"]);
+	});
 });
 
 describe("replyView", () => {
