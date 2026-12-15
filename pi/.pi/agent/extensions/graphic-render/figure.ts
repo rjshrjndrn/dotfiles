@@ -69,7 +69,7 @@ class FigureRow implements Component {
 		if (this.embed.kind !== "img") return undefined; // iframe: caption only (S1)
 		if (!this.host.showImages() || !getCapabilities().images) return undefined;
 		if (this.settled) return this.settled;
-		// The row keeps its own result too: the store ignores a load whose entry it dropped.
+		// The row keeps its own result too: past its limit, the store drops settled entries.
 		const state = this.host.store.get(this.key, () => {
 			const loading = this.host.load(this.embed);
 			loading.then(

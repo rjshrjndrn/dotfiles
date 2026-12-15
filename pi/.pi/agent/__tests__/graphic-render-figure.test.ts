@@ -109,12 +109,38 @@ describe("FigureStore", () => {
 		expect(calls).toBe(4);
 	});
 
-	it("does not keep loading an entry that was dropped before it finished", async () => {
-		const changes: string[] = [];
-		const store = new FigureStore<string>(1, () => changes.push("x"));
-		store.get("a", async () => "a");
+	// R4: a dropped pending entry made each frame start the same slow load again.
+	it("keeps a pending entry past its limit, so a slow load starts only once", async () => {
+		let release!: (value: string) => void;
+		let calls = 0;
+		const slow = () => {
+			calls++;
+			return new Promise<string>((r) => (release = r));
+		};
+		const store = new FigureStore<string>(1, () => {});
+		store.get("a", slow);
 		store.get("b", async () => "b");
+		store.get("a", slow);
+		expect(calls).toBe(1);
+		release("a");
 		await later();
-		expect(changes.length).toBe(1);
+		expect(store.get("a", slow)).toEqual({ status: "ready", value: "a" });
+		expect(calls).toBe(1);
+	});
+
+	it("drops the oldest settled entry before any pending one", async () => {
+		let calls = 0;
+		const never = () => {
+			calls++;
+			return new Promise<string>(() => {});
+		};
+		const store = new FigureStore<string>(2, () => {});
+		store.get("b", never); // oldest, still pending
+		store.get("a", async () => "a");
+		await later();
+		store.get("c", never); // past the limit: a goes, b stays
+		store.get("b", never);
+		expect(calls).toBe(2);
+		expect(store.get("a", async () => "again")).toEqual({ status: "pending" }); // a was dropped
 	});
 });
