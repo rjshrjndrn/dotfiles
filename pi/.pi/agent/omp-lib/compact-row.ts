@@ -2,6 +2,9 @@
 // Collapsed: one line per call. pi puts a blank line above each self-drawn row
 // (tool-execution.js:182), so the first call of a message draws the lines of all its calls.
 // Expanded (Ctrl+O): each row draws its own card.
+// Click: pi gives a click on any line of a run to the leader's row, which toggles only itself.
+// So the lines map the clicked line to its call and flip it; a row is open when
+// pi's expanded XOR its flip. shortcut: Ctrl+O then shows a clicked-open row closed.
 import { extractIntent } from "./intent.ts";
 import { type Activity, type Measure, type Status, callLabel, errorSummary, formatLine } from "./line.ts";
 
@@ -15,6 +18,10 @@ export class CallStore {
 	#lines = new Map<string, Line>();
 	#groups = new Map<string, string[]>();
 	#run: string[] | undefined; // the open run: later calls join it until something visible comes
+	#flipped = new Set<string>();
+
+	flipped(id: string) { return this.#flipped.has(id); }
+	flip(id: string) { if (!this.#flipped.delete(id)) this.#flipped.add(id); }
 
 	/**
 	 * Learn calls from any message, in order; returns the ids of a run that grew.
@@ -74,8 +81,17 @@ const resultText = (result: any) =>
 export function compactRow(toolName: string, def: any, store: CallStore, ui: UI, useIntent: boolean): any {
 	const statusOf = (c: any): Status => (c.isError ? "error" : c.isPartial ? "pending" : "ok");
 
+	const shownOf = (ids: string[]) => ids.filter((m) => !store.line(m).expanded);
 	const linesOf = (ids: string[], theme: any, pad: string) => ({
-		render: (width: number) => ids.map((m) => store.line(m)).filter((l) => !l.expanded).map((l) => formatLine(l, theme, pad, width, ui)),
+		render: (width: number) => shownOf(ids).map((m) => formatLine(store.line(m), theme, pad, width, ui)),
+		handleMouse(event: any) {
+			if (event.type !== "click" || event.button !== "left") return undefined;
+			const id = shownOf(ids)[event.y];
+			if (!id || store.line(id).status === "pending") return undefined;
+			store.flip(id);
+			store.invalidators.get(id)?.(); // its renderCall marks it expanded, which redraws the leader
+			return { handled: true };
+		},
 		invalidate() {},
 	});
 
@@ -90,7 +106,7 @@ export function compactRow(toolName: string, def: any, store: CallStore, ui: UI,
 		renderShell: "self",
 		renderCall(args: any, theme: any, c: any) {
 			const id = c.toolCallId;
-			const expanded = c.expanded ? true : undefined; // undefined = collapsed, same as a line never set
+			const expanded = !!c.expanded !== store.flipped(id) ? true : undefined; // undefined = collapsed, same as a line never set
 			// A partial pass (HTML export) must not reset a finished line.
 			const done = c.isPartial ? {} : { status: statusOf(c), durationMs: c.durationMs };
 			record(id, { tool: toolName, label: callLabel(args, useIntent), expanded, ...done });
@@ -98,7 +114,7 @@ export function compactRow(toolName: string, def: any, store: CallStore, ui: UI,
 			row.box = undefined;
 			const group = store.group(id) ?? [id];
 			const leader = group[0] === id;
-			if (leader) store.invalidators.set(id, c.invalidate);
+			store.invalidators.set(id, c.invalidate);
 			const pad = " ".repeat(c.outputPad ?? 0);
 			const others = linesOf(group.filter((m) => m !== id), theme, pad);
 
@@ -122,7 +138,7 @@ export function compactRow(toolName: string, def: any, store: CallStore, ui: UI,
 		renderResult(result: any, options: any, theme: any, c: any) {
 			if (c.isError) record(c.toolCallId, { error: errorSummary(resultText(result)) });
 			const row = rowOf(c);
-			if (!(c.expanded || options?.expanded)) {
+			if (!!(c.expanded || options?.expanded) === store.flipped(c.toolCallId)) {
 				if (!options?.isPartial && c.state?.interval) {
 					clearInterval(c.state.interval); // bash timer started while expanded
 					c.state.interval = undefined;

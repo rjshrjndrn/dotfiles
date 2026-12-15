@@ -211,6 +211,57 @@ describe("compactRow renderer", () => {
 		expect(lines(out.children[1])).toEqual(["  19:45:55 … bash Run it"]);
 	});
 
+	// pi gives a click on any line of a run to the leader's row, and the leader toggles only itself.
+	// So the lines component maps the clicked line (local y) to its call and opens that call.
+	const click = (y: number, o: object = {}) => ({ type: "click", button: "left", x: 0, y, width: 200, height: 2, ...o });
+	const clickSetup = () => {
+		const { r, store } = setup();
+		const redraws: string[] = [];
+		const a = ctx({ toolCallId: "a", durationMs: 5, invalidate: () => redraws.push("a") });
+		const b = ctx({ toolCallId: "b", durationMs: 3, invalidate: () => redraws.push("b") });
+		const leader = r("read").renderCall({ path: "/a" }, theme, a);
+		r("bash").renderCall({ i: "Run it", command: "cfg" }, theme, b);
+		redraws.length = 0;
+		return { r, store, a, b, leader, redraws };
+	};
+
+	it("click on a follower's line opens that follower, not the leader", () => {
+		const { r, b, leader, redraws } = clickSetup();
+		expect(leader.handleMouse(click(1))).toEqual({ handled: true });
+		expect(redraws).toContain("b");
+		const card = r("bash").renderCall({ i: "Run it", command: "cfg" }, theme, b);
+		expect(card).toBeInstanceOf(Box);
+		r("bash").renderResult(res("done"), { isPartial: false, expanded: false }, theme, b);
+		expect(card.children.map((t: any) => t.text)).toEqual(["Run it", 'call {"command":"cfg"}', "result done"]);
+		expect(lines(leader)).toEqual(["  19:45:55 ✓ read /a 5ms"]);
+	});
+
+	it("a click on the opened card (pi toggles that row) closes it again", () => {
+		const { r, b, leader } = clickSetup();
+		leader.handleMouse(click(1));
+		const out = r("bash").renderCall({ i: "Run it", command: "cfg" }, theme, { ...b, expanded: true });
+		expect(out).not.toBeInstanceOf(Box);
+		expect(out.children).toEqual([]);
+		expect(lines(leader)).toHaveLength(2);
+	});
+
+	it("click on the leader's own line opens the leader", () => {
+		const { r, a, leader, redraws } = clickSetup();
+		expect(leader.handleMouse(click(0))).toEqual({ handled: true });
+		expect(redraws).toContain("a");
+		const out = r("read").renderCall({ path: "/a" }, theme, a);
+		expect(out.children[0]).toBeInstanceOf(Box);
+	});
+
+	it("a pending call, a line past the end or a non-left click is not handled", () => {
+		const { store, leader } = clickSetup();
+		store.update("b", { status: "pending" }); // pi also ignores a click before the result
+		expect(leader.handleMouse(click(1))).toBeUndefined();
+		expect(leader.handleMouse(click(0, { button: "right" }))).toBeUndefined();
+		expect(leader.handleMouse(click(0, { type: "press" }))).toBeUndefined();
+		expect(leader.handleMouse(click(5))).toBeUndefined();
+	});
+
 	it("export: result pass expanded after a collapsed call pass returns the inner result itself", () => {
 		const { r } = setup();
 		const c = ctx({ toolCallId: "z", isPartial: true });
