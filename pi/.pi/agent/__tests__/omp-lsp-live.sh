@@ -1,24 +1,32 @@
 #!/usr/bin/env bash
 # Spec: after pi edits a file and adds an error, the edit tool result
 # must contain "LSP diagnostics" with that new finding.
-#   TS : type error TS2322 (string assigned to number)
-#   sh : shellcheck SC2086 (unquoted $1)
+#   ts : TS2322 (string assigned to number)            [tsc --lsp]
+#   sh : SC2086 (unquoted $1)                          [bash-language-server]
+#   go : string assigned to int                        [gopls]
+#   py : string assigned to int                        [basedpyright]
+#   py : F401 unused import                            [ruff server]
+# Costs one model call. Run: bash __tests__/omp-lsp-live.sh
 set -uo pipefail
-cd ~/dotfiles
-TS=__lsp_probe.ts
-SH=__lsp_probe.sh
-OUT=/tmp/pilsp-out.jsonl
-trap 'rm -f "$TS" "$SH"' EXIT
+WS=$(mktemp -d /tmp/omp-lsp.XXXX)
+OUT=$WS.jsonl
+trap 'rm -rf "$WS"' EXIT
+cd "$WS" || exit 1
 
-printf 'export const ok = 1;\n// PLACEHOLDER\n' >"$TS"
-printf '#!/usr/bin/env bash\necho start\n# PLACEHOLDER\n' >"$SH"
+printf 'export const ok = 1;\n// PLACEHOLDER\n' >p.ts
+printf '#!/usr/bin/env bash\necho start\n# PLACEHOLDER\n' >p.sh
+printf 'module probe\n\ngo 1.22\n' >go.mod
+printf 'package probe\n\n// PLACEHOLDER\n' >p.go
+printf '[project]\nname = "probe"\n' >pyproject.toml
+printf 'x = 1\n# PLACEHOLDER\n' >p.py
 
-pi --no-session --mode json -t read,edit -p "Use the edit tool two times. \
-In $TS replace the line '// PLACEHOLDER' with: export const n: number = \"x\"; \
-In $SH replace the line '# PLACEHOLDER' with: rm \$1 \
-Do nothing else. Do not fix any errors." >"$OUT" 2>/tmp/pilsp-err.log
+pi --no-session --mode json -t read,edit -p "Use the edit tool one time per file. \
+Replace the placeholder comment line, and do nothing else. Do not fix any errors.
+- p.ts: export const n: number = \"x\";
+- p.sh: rm \$1
+- p.go: var N int = \"x\"
+- p.py: two lines: 'import os' and 'n: int = \"x\"'" >"$OUT" 2>"$WS.err"
 
-# Collect the text of all edit tool results.
 RESULTS=$(jq -r 'select(.type=="tool_execution_end" and .toolName=="edit")
   | .result.content[]? | select(.type=="text") | .text' "$OUT")
 
@@ -26,8 +34,11 @@ fail=0
 check() { # name pattern
   if grep -qE "$2" <<<"$RESULTS"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
 }
-check "edit ran"             'Successfully|replaced|edited|Updated'
-check "diagnostics section"  'LSP diagnostics'
-check "TS2322 in .ts"        "$TS.*(2322|not assignable)"
-check "SC2086 in .sh"        "$SH.*(2086|[Dd]ouble quote)"
+check "ts  TS2322"        'p\.ts.*\[typescript\].*2322'
+check "sh  SC2086"        'p\.sh.*\[bash\].*SC2086'
+check "go  assign"        'p\.go.*\[go\].*cannot use'
+check "py  types"         'p\.py.*\[basedpyright\].*not assignable'
+check "py  F401"          'p\.py.*\[ruff\].*F401'
+[ $fail = 0 ] || { echo "--- edit results ---"; echo "$RESULTS"; tail -5 "$WS.err"; rm -f "$OUT" "$WS.err"; }
+rm -f "$OUT" "$WS.err"
 exit $fail

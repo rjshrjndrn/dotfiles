@@ -80,6 +80,9 @@ bun = "latest"
 "npm:typescript" = "latest"  # tsc --lsp --stdio
 "npm:bash-language-server" = "latest"
 shellcheck = "latest"
+"go:golang.org/x/tools/gopls" = "latest"
+"pipx:basedpyright" = "latest"
+ruff = "latest"  # ruff server
 
 # Transparent LLM context compression proxy
 "pipx:headroom-ai" = { version = "latest", extras = "all" }

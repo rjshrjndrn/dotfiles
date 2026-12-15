@@ -91,6 +91,73 @@
             "languageId": "shellscript"
           }
         ]
+      },
+      "go": {
+        "command": "gopls",
+        "args": [
+          "serve"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".go"
+            ],
+            "languageId": "go"
+          },
+          {
+            "fileNames": [
+              "go.mod"
+            ],
+            "languageId": "go.mod"
+          }
+        ],
+        "rootMarkers": [
+          "go.work",
+          "go.mod",
+          ".git"
+        ]
+      },
+      "basedpyright": {
+        "command": "basedpyright-langserver",
+        "args": [
+          "--stdio"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".py",
+              ".pyi"
+            ],
+            "languageId": "python"
+          }
+        ],
+        "rootMarkers": [
+          "pyproject.toml",
+          "setup.py",
+          "requirements.txt",
+          ".git"
+        ]
+      },
+      "ruff": {
+        "command": "ruff",
+        "args": [
+          "server"
+        ],
+        "languages": [
+          {
+            "extensions": [
+              ".py",
+              ".pyi"
+            ],
+            "languageId": "python"
+          }
+        ],
+        "rootMarkers": [
+          "pyproject.toml",
+          "ruff.toml",
+          ".ruff.toml",
+          ".git"
+        ]
       }
     }
   }
