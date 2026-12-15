@@ -44,3 +44,14 @@ agent-usage-install: ## Feed Omarchy Claude limit bars from pi's login (user tim
 	@stow -d omarchy agent-usage -t ~/ --no-folding --ignore='^tests$$' \
 		&& systemctl --user daemon-reload \
 		&& systemctl --user enable --now pi-claude-token-sync.timer
+
+PI_AGENT := pi/.pi/agent
+
+pi-lsp-test: ## Run pi lsp generator unit tests (no network)
+	@python3 -m unittest discover -s $(PI_AGENT)/__tests__ -p 'test_lsp_gen.py'
+
+pi-lsp-live-test: ## Run pi lsp live tests (model calls, downloads servers)
+	@bash $(PI_AGENT)/__tests__/omp-lsp-live.sh && bash $(PI_AGENT)/__tests__/omp-lsp-mise-x-live.sh
+
+pi-lsp-gen: ## Write lsp.servers in pi settings.json from omp-lib/lsp-servers.toml
+	@python3 $(PI_AGENT)/omp-lib/lsp_gen.py --table $(PI_AGENT)/omp-lib/lsp-servers.toml --settings $(PI_AGENT)/settings.json
