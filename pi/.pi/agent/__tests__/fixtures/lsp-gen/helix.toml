@@ -1,0 +1,44 @@
+# Small copy of the Helix languages.toml shape, for test_lsp_gen.py.
+[language-server]
+gopls = { command = "gopls" }
+ruff = { command = "ruff", args = ["server"] }
+bash-language-server = { command = "bash-language-server", args = ["start"] }
+
+[language-server.terraform-ls]
+command = "terraform-ls"
+args = ["serve"]
+
+[[language]]
+name = "go"
+file-types = ["go"]
+roots = ["go.work", "go.mod"]
+language-servers = ["gopls"]
+
+[[language]]
+name = "python"
+file-types = ["py", "pyi", { glob = ".pythonrc" }, { glob = "*SConstruct" }, { glob = ".kube/config" }, "js.map"]
+roots = ["pyproject.toml", "setup.py"]
+language-servers = ["ruff"]
+
+[[language]]
+name = "python-stub"
+file-types = ["pyi"]
+roots = ["setup.py", "pyrightconfig.json"]
+language-servers = ["ruff"]
+
+[[language]]
+name = "bash"
+file-types = ["sh", "bash"]
+language-servers = ["bash-language-server"]
+
+[[language]]
+name = "hcl"
+language-id = "terraform"
+file-types = ["tf"]
+roots = [".git", ".terraform"]
+language-servers = ["terraform-ls"]
+
+[[language]]
+name = "only-dropped"
+file-types = ["js.map", { glob = "*.conf" }, { glob = "a/b" }]
+language-servers = ["gopls"]
