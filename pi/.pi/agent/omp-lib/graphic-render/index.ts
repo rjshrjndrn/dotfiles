@@ -85,9 +85,10 @@ const REPLY_PATCHED = Symbol.for("graphic-render.reply-patched");
 /** The reply hook of the extension instance that loaded last. */
 const REPLY_HOOK = Symbol.for("graphic-render.reply-hook");
 const FIGURE_LOAD_MS = 15_000;
-const FIGURE_CACHE = 64;
-/** Only the newest figure rows load; older ones show their caption (O34). */
+/** Only the newest figure rows load and keep a picture; older ones show their caption (O34, O37). */
 const RECENT_FIGURES = 3;
+/** The cache holds no more pictures than the rows may keep. */
+const FIGURE_CACHE = RECENT_FIGURES;
 
 type ReplyHook = (markdown: Markdown, streaming: boolean, pad: number, theme: MarkdownTheme) => Component | undefined;
 /** Shared across /reload, which loads a new instance of this module. */

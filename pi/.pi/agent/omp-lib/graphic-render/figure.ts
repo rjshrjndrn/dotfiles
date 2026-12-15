@@ -29,8 +29,8 @@ export interface Picture {
 
 /**
  * Figure rows in the order pi builds them. Only the newest `keep` rows load
- * (O34): a resumed session builds every reply before its first render, so
- * old figures would all load and stay in memory.
+ * and keep a picture: a resumed session builds every reply before its first
+ * render (O34), and a long session would keep every picture in memory (O37).
  */
 export class FigureOrder {
 	private last = 0;
@@ -97,8 +97,13 @@ class FigureRow implements Component {
 	private state(): FigureState<Picture> | { status: "older" } | undefined {
 		if (this.embed.kind !== "img") return undefined; // iframe: caption only (S1)
 		if (!this.host.showImages() || !getCapabilities().images) return undefined;
+		if (!this.host.order.recent(this.ordinal)) {
+			// Out of the window: free the picture for good (O37), also one that loaded late.
+			this.settled = undefined;
+			this.image = undefined;
+			return { status: "older" };
+		}
 		if (this.settled) return this.settled;
-		if (!this.host.order.recent(this.ordinal)) return { status: "older" };
 		// The row keeps its own result too: past its limit, the store drops settled entries.
 		const state = this.host.store.get(this.source, () => {
 			const loading = this.host.load(this.embed);

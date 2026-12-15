@@ -96,17 +96,33 @@ describe("newest figures only", () => {
 		expect(plain(replies[0].render(80))).toContain("(not loaded: older)");
 	});
 
-	it("keeps a picture that loaded when newer figures arrive", async () => {
+	// O37: memory has a fixed limit, so a row that leaves the window drops its picture.
+	it("drops a picture when its row leaves the newest N, and never loads it again", async () => {
 		const { h, loads } = host({ order: new FigureOrder(1) });
 		const first = view(imgs("A"), h)!;
 		first.render(80);
 		await later();
+		expect(imageIds(first.render(80)).length).toBe(1);
 		const second = view(imgs("B"), h)!;
 		second.render(80);
 		await later();
+		for (let i = 0; i < 3; i++) first.render(80);
+		await later();
+		expect(imageIds(first.render(80))).toEqual([]);
+		expect(plain(first.render(80))).toContain("▣ A (not loaded: older)");
 		expect(loads.map((e) => e.src)).toEqual(["A.png", "B.png"]);
-		expect(imageIds(first.render(80)).length).toBe(1);
-		expect(plain(first.render(80))).not.toContain("not loaded");
+	});
+
+	it("drops a picture that finishes after its row left the window", async () => {
+		let release!: (p: Picture) => void;
+		const { h } = host({ order: new FigureOrder(1), load: () => new Promise<Picture>((r) => (release = r)) });
+		const first = view(imgs("A"), h)!;
+		first.render(80);
+		view(imgs("B"), h);
+		release(png(160, 80));
+		await later();
+		expect(imageIds(first.render(80))).toEqual([]);
+		expect(plain(first.render(80))).toContain("(not loaded: older)");
 	});
 
 	it("keeps a row's place while its reply streams", async () => {

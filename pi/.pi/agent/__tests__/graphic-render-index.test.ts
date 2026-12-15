@@ -124,6 +124,18 @@ describe("graphic-render on the real pi reply component", () => {
 		for (const t of text.slice(1)) expect(t).not.toContain("not loaded");
 	});
 
+	// O37: the shared cache must not hold pictures of rows that dropped theirs.
+	it("keeps no more than 3 finished pictures in its cache", async () => {
+		for (const n of [1, 2, 3, 4]) writeFileSync(join(dir, `c${n}.png`), Buffer.from(PNG, "base64"));
+		current = await start();
+		for (const n of [1, 2, 3, 4]) {
+			reply(`<img src="c${n}.png" alt="C${n}">`).render(80);
+			await later(30);
+		}
+		// c1 left the cache, so a new row for it must load it again.
+		expect(plain(reply('<img src="c1.png" alt="Again">').render(80))).toContain("▣ Again (loading)");
+	});
+
 	it("repaints with the ui it captured, even when ctx is stale", async () => {
 		current = await start();
 		const errors: unknown[] = [];
