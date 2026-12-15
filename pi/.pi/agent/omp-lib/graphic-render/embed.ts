@@ -145,7 +145,7 @@ async function readSmallFile(file: string, max: number, signal: AbortSignal): Pr
 }
 
 /**
- * The bytes and type that `src` names: a data: URI or a local file.
+ * The bytes that `src` names: a data: URI or a local file.
  * Web addresses never load (GR1: a reply could leak data in an image URL).
  */
 export async function fetchSource(
@@ -153,13 +153,13 @@ export async function fetchSource(
 	cwd: string,
 	signal: AbortSignal,
 	maxBytes = MAX_SOURCE_BYTES,
-): Promise<{ bytes: Uint8Array; mime?: string }> {
-	const data = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(src);
+): Promise<{ bytes: Uint8Array }> {
+	const data = /^data:[^;,]*(;base64)?,(.*)$/s.exec(src);
 	if (data) {
-		if (data[2] && Math.floor((data[3]!.length * 3) / 4) > maxBytes + 2) throw tooLarge(maxBytes);
-		const body = data[2] ? Buffer.from(data[3]!, "base64") : Buffer.from(decodeURIComponent(data[3]!));
+		if (data[1] && Math.floor((data[2]!.length * 3) / 4) > maxBytes + 2) throw tooLarge(maxBytes);
+		const body = data[1] ? Buffer.from(data[2]!, "base64") : Buffer.from(decodeURIComponent(data[2]!));
 		if (body.length > maxBytes) throw tooLarge(maxBytes);
-		return { bytes: new Uint8Array(body), mime: data[1] || undefined };
+		return { bytes: new Uint8Array(body) };
 	}
 	const link = embedLink(src, cwd);
 	if (!link) throw new Error("not a web address or file");

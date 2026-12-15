@@ -76,16 +76,16 @@ describe("embedLink", () => {
 describe("fetchSource", () => {
 	const signal = new AbortController().signal;
 
-	it("decodes a base64 data: URI with its mime type", async () => {
+	// The image type comes from the bytes (sniffImageMime), never from the src.
+	it("decodes a base64 data: URI to its bytes only", async () => {
 		const got = await fetchSource("data:image/png;base64,aGk=", "/w", signal);
+		expect(Object.keys(got)).toEqual(["bytes"]);
 		expect(Buffer.from(got.bytes).toString()).toBe("hi");
-		expect(got.mime).toBe("image/png");
 	});
 
 	it("decodes a percent-encoded data: URI", async () => {
 		const got = await fetchSource("data:image/svg+xml,%3Csvg%3E", "/w", signal);
 		expect(Buffer.from(got.bytes).toString()).toBe("<svg>");
-		expect(got.mime).toBe("image/svg+xml");
 	});
 
 	it("reads a local file relative to cwd", async () => {
