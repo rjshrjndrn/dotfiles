@@ -1,127 +1,25 @@
 {
-  "$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",
   "mcpServers": {
-    "wanderlog": {
-      "instructions": false,
-      "enabled": false,
-      "type": "stdio",
-      "command": "npx",
-      "args": ["wanderlog-mcp"],
-      "env": {
-        "WANDERLOG_COOKIE": "${WANDERLOG_COOKIE}"
-      }
-    },
-    "clockify-mcp": {
-      "instructions": false,
-      "enabled": false,
-      "type": "http",
-      "url": "https://api.clockify.me/mcp-server/mcp",
-      "headers": {
-        "x-api-key": "${CLOCKIFY_API_KEY}"
-      }
-    },
     "exa": {
-      "instructions": false,
-      "enabled": false,
-      "type": "http",
       "url": "https://mcp.exa.ai/mcp",
-      "headers": {
-        "x-api-key": "${EXA_API_KEY}"
-      }
-    },
-    "yahoo": {
-      "instructions": false,
-      "enabled": false,
-      "type": "stdio",
-      "command": "uvx",
-      "args": ["--from", "git+https://github.com/Alex2Yang97/yahoo-finance-mcp", "yahoo-finance-mcp"]
-    },
-    "alpaca": {
-      "instructions": false,
-      "enabled": false,
-      "type": "stdio",
-      "command": "uvx",
-      "args": ["alpaca-mcp-server"],
-      "env": {
-        "ALPACA_API_KEY": "${APCA_API_KEY_ID}",
-        "ALPACA_SECRET_KEY": "${APCA_API_SECRET_KEY}"
-      }
-    },
-    "notion": {
-      "enabled": false,
-      "instructions": false,
-      "type": "http",
-      "url": "https://mcp.notion.com/mcp"
-    },
-    "notion-openreplay": {
-      "enabled": false,
-      "instructions": false,
-      "type": "http",
-      "url": "https://mcp.notion.com/mcp?account=2"
+      "lifecycle": "eager"
     },
     "cc": {
-      "instructions": false,
-      "enabled": false,
-      "type": "http",
-      "url": "https://mcp.context7.com/mcp"
+      "command": "npx",
+      "args": [
+        "-y",
+        "@upstash/context7-mcp@latest"
+      ],
+      "lifecycle": "eager"
     },
     "linear": {
-      "enabled": false,
-      "instructions": false,
-      "type": "http",
-      "url": "https://mcp.linear.app/mcp"
-    },
-    "tinyfish": {
-      "enabled": false,
-      "instructions": false,
-      "type": "http",
-      "url": "https://agent.tinyfish.ai/mcp",
-      "headers": {
-        "X-TinyFish-Access-Mode": "keyless"
-      }
-    },
-    "tinyfish-docs": {
-      "enabled": false,
-      "instructions": false,
-      "type": "http",
-      "url": "https://docs.tinyfish.ai/mcp"
-    },
-    "dolly": {
-      "enabled": false,
-      "instructions": false,
-      "type": "stdio",
-      "command": "dolly",
-      "args": ["mcp"]
-    },
-    "slack": {
-      "instructions": false,
-      "enabled": false,
-      "type": "stdio",
       "command": "npx",
-      "args": ["-y", "slack-mcp-server@latest", "--transport", "stdio"],
-      "env": {
-        "SLACK_MCP_XOXP_TOKEN": "${SLACK_MCP_XOXP_TOKEN}"
-      }
-    },
-    "excalidraw": {
-      "enabled": false,
-      "instructions": false,
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "github:rjshrjndrn/mcp_excalidraw"],
-      "env": {
-        "PORT": "3030",
-        "EXPRESS_SERVER_URL": "http://127.0.0.1:3030"
-      }
-    },
-    "atas": {
-      "enabled": false,
-      "instructions": false,
-      "type": "http",
-      "url": "http://127.0.0.1:4823/mcp",
-      "headers": {
-        "Authorization": "Bearer 6ff771a652f3a1ac8a77bdd152aa4c56e613c6328402c8c9b43d17800afe31c0"
-      }
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://mcp.linear.app/sse"
+      ],
+      "lifecycle": "lazy"
     }
   }
 }

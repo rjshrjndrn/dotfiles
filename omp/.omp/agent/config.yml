@@ -1,49 +1,38 @@
+modelRoles:
+  default: anthropic/claude-sonnet-4-6:high
+
+hideThinkingBlock: true
+quietStartup: true
+
+compaction:
+  enabled: true
+
+theme:
+  dark: titanium
+  light: light
+
+enabledModels:
+  - anthropic/claude-opus-4-6
+  - anthropic/claude-sonnet-4-6
+  - anthropic/claude-haiku-4-5
+
+packages:
+  - npm:@aliou/pi-guardrails
+  - npm:pi-mcp-adapter
+  - npm:pi-acm
+  - npm:pi-auth-profiles
+  - npm:pi-boundary
+  - npm:pi-themes
+  - npm:@rjshrjndrn/pi-fetch
+symbolPreset: nerd
+composer:
+  shape: pi
 update:
   auto: false
 setupVersion: 3
-claudeResets:
-  autoRedeemWeekly: yes
-tui:
-  textSizing: true
-  screen: fullscreen
-modelRoles:
-  smol: anthropic/claude-haiku-5-5
-  slow: anthropic/claude-opus-5-5
-compaction:
-  thresholdPercent: 60
-hideThinkingBlock: true
-startup:
-  quiet: true
-skills:
-  manualSkills:
-    - "omarchy*"
-    - diagram-design
-    - last30days
-    - baoyu-youtube-transcript
-    - find-skills
-    - brainstorming
-    - karpathy-guidelines
-    - receiving-code-review
-    - requesting-code-review
-    - systematic-debugging
-completion:
-  notify: off
-pty:
-  notify: off
-ask:
-  enabled: false
-disassembler:
-  backend: none
+statusLine:
+  preset: compact
 display:
   toolActivity: concise
-memory:
-  backend: mnemopi
-mnemopi:
-  scoping: per-project-tagged
-  llmMode: none
-  noEmbeddings: true
-autolearn:
-  enabled: true
-tools:
-  commands: true
-  commandDocs: catalog
+tui:
+  tight: true
