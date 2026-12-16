@@ -37,6 +37,9 @@ secrets-dispatcher-test: ## Check secrets-dispatcher runs mise latest/ and gates
 wezterm-test: ## Run wezterm config tests (isolated HOME, real mux untouched)
 	@for t in wezterm/tests/test_*.sh; do $$t 2>/dev/null || exit 1; done
 
+tmux-test: ## Run pi-tmux.sh tests (isolated tmux server, stub notify-send)
+	@tmux/tests/test_pi_tmux.sh
+
 agent-usage-test: ## Run pi -> Claude token sync tests (temp HOME, no network)
 	@python3 omarchy/agent-usage/tests/test_sync.py
 

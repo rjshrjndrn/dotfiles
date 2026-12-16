@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Tests for tmux/.config/tmux/pi-tmux.sh against a real, isolated tmux server.
+# TMUX_TMPDIR points tmux at a temp socket dir; your own server is not touched.
+# notify-send, hyprctl and fzf are stubs in a temp PATH dir that log their calls.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+SCRIPT="$HERE/../.config/tmux/pi-tmux.sh"
+
+T=$(mktemp -d)
+export TMUX_TMPDIR="$T/sock" PATH="$T/bin:$PATH" STUB_LOG="$T/log"
+unset TMUX TMUX_PANE
+mkdir -p "$T/sock" "$T/bin"
+trap 'exec 7>&- 2>/dev/null; tmux kill-server 2>/dev/null; rm -rf "$T"' EXIT
+
+# Stub: log the call, then answer as the real tool would.
+cat >"$T/bin/notify-send" <<'EOF'
+#!/usr/bin/env bash
+printf 'notify-send %s\n' "$*" >>"$STUB_LOG"
+[[ -n ${NOTIFY_ACTION:-} ]] && echo "$NOTIFY_ACTION"
+exit 0
+EOF
+cat >"$T/bin/hyprctl" <<'EOF'
+#!/usr/bin/env bash
+printf 'hyprctl %s\n' "$*" >>"$STUB_LOG"
+[[ $1 == clients ]] && printf '[{"pid": %s, "class": "term"}]\n' "${WIN_PID:-1}"
+exit 0
+EOF
+cat >"$T/bin/fzf" <<'EOF'
+#!/usr/bin/env bash
+printf 'fzf %s\n' "$*" >>"$STUB_LOG"
+input=$(cat)
+printf '%s\n' "$input" >"$STUB_LOG.fzf-input"
+if [[ -n ${FZF_PICK:-} ]]; then grep -F -- "$FZF_PICK" <<<"$input" | head -1; else exit 130; fi
+EOF
+chmod +x "$T/bin/"*
+
+pass=0 fail=0
+ok() { pass=$((pass + 1)); printf '  ok   %s\n' "$1"; }
+bad() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; }
+eq() { [[ $2 == "$3" ]] && ok "$1" || bad "$1: want [$3] got [$2]"; }
+has() { grep -qF -- "$2" "$STUB_LOG" 2>/dev/null && ok "$1" || bad "$1: no [$2] in log"; }
+# The script starts notify detached: poll for it, or wait a moment to prove it did not run.
+wait_log() { for _ in $(seq 30); do grep -qF -- "$1" "$STUB_LOG" 2>/dev/null && return; sleep 0.1; done; }
+lacks() { sleep 0.5; grep -qF -- "$2" "$STUB_LOG" 2>/dev/null && bad "$1: [$2] in log" || ok "$1"; }
+
+opt() { tmux display -p -t "$1" "#{$2}"; }
+
+# Fresh server: session s, window 0 (pane A, active) and window 1 (pane B).
+# A client is attached through a fifo, so the test can send focus in/out.
+setup() {
+	exec 7>&- 2>/dev/null
+	tmux kill-server 2>/dev/null
+	# kill-server returns before the server exits: a new session could join the dying one.
+	for _ in $(seq 30); do tmux ls >/dev/null 2>&1 || break; sleep 0.1; done
+	rm -f "$STUB_LOG" "$T/in"
+	tmux -f /dev/null new -d -s s -x 120 -y 30
+	tmux set -g focus-events on
+	A=$(tmux display -p -t s:0 '#{pane_id}')
+	B=$(tmux new-window -d -t s:1 -P -F '#{pane_id}')
+	mkfifo "$T/in"
+	(script -qfc "tmux attach -t s" /dev/null <"$T/in" >/dev/null 2>&1 &)
+	exec 7>"$T/in"
+	for _ in $(seq 30); do [[ -n $(tmux list-clients) ]] && break; sleep 0.1; done
+	tmux select-window -t s:0
+}
+focus_out() { printf '\033[O' >&7; sleep 0.3; }
+
+echo "state"
+setup
+"$SCRIPT" state "$B" running
+eq "running sets the pane state" "$(opt "$B" @pi_state)" running
+eq "other panes keep no state" "$(opt "$A" @pi_state)" ""
+
+"$SCRIPT" state "$B" "done"
+eq "done on a hidden pane stays done" "$(opt "$B" @pi_state)" done
+[[ $(opt "$B" @pi_since) =~ ^[0-9]+$ ]] && ok "done records when it started" || bad "done records when it started"
+eq "waiting count is 1" "$(tmux show -gv @pi_waiting)" 1
+wait_log notify-send
+has "done on a hidden pane sends a desktop notification" "s:1"
+
+setup
+"$SCRIPT" state "$A" "done"
+eq "done on the pane you look at becomes idle" "$(opt "$A" @pi_state)" idle
+eq "no waiting count" "$(tmux show -gv @pi_waiting 2>/dev/null)" ""
+lacks "no notification for the pane you look at" notify-send
+
+setup
+focus_out
+"$SCRIPT" state "$A" "done"
+eq "done on a visible pane of an unfocused terminal stays done" "$(opt "$A" @pi_state)" done
+wait_log notify-send
+has "unfocused terminal gets a notification" "s:0"
+
+setup
+"$SCRIPT" state "$A" prompt "Allow rm -rf?"
+eq "prompt on the pane you look at stays prompt" "$(opt "$A" @pi_state)" prompt
+eq "prompt keeps its title" "$(opt "$A" @pi_title)" "Allow rm -rf?"
+eq "prompt counts as waiting" "$(tmux show -gv @pi_waiting)" 1
+lacks "no notification for a prompt you look at" notify-send
+
+"$SCRIPT" state "$A" running
+eq "running drops the prompt title" "$(opt "$A" @pi_title)" ""
+
+"$SCRIPT" state "$B" prompt "Pick one"
+"$SCRIPT" state "$B" clear
+eq "clear removes the state" "$(opt "$B" @pi_state)" ""
+eq "clear removes the title" "$(opt "$B" @pi_title)" ""
+eq "clear removes the start time" "$(opt "$B" @pi_since)" ""
+eq "waiting count goes away at 0" "$(tmux show -gv @pi_waiting 2>/dev/null)" ""
+
+echo "focus"
+setup
+"$SCRIPT" state "$B" "done"
+"$SCRIPT" state "$A" prompt "Q?"
+eq "two panes wait" "$(tmux show -gv @pi_waiting)" 2
+"$SCRIPT" focus "$B"
+eq "focus on a done pane makes it idle" "$(opt "$B" @pi_state)" idle
+eq "waiting count drops to 1" "$(tmux show -gv @pi_waiting)" 1
+"$SCRIPT" focus "$A"
+eq "focus does not clear a prompt" "$(opt "$A" @pi_state)" prompt
+
+echo
+echo "pass=$pass fail=$fail"
+[[ $fail -eq 0 ]]
