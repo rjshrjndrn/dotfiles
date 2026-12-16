@@ -56,15 +56,8 @@ import {
 	replaceImagePaths,
 	replaceImageTokens,
 } from "./attachments.ts";
-import {
-	isPlaceholderTerminal,
-	type KittyImage,
-	parseKittyImage,
-	placeholderLines,
-	resizeCommands,
-	stripKittyApc,
-	transmitCommands,
-} from "./kitty-tmux.ts";
+import { isPlaceholderTerminal, parseKittyImage, stripKittyApc } from "./kitty-tmux.ts";
+import { TmuxImages } from "./tmux-images.ts";
 import { type Embed, fetchSource, sniffImageMime } from "./embed.ts";
 import { FigureOrder, type Picture, replyView } from "./figure.ts";
 import { FigureStore } from "./store.ts";
@@ -84,6 +77,12 @@ type PasteHook = (editor: Editor, text: string) => string;
 const REPLY_PATCHED = Symbol.for("graphic-render.reply-patched");
 /** The reply hook of the extension instance that loaded last. */
 const REPLY_HOOK = Symbol.for("graphic-render.reply-hook");
+/** The TmuxImages that the Image.render patch uses; set one time, before any /reload. */
+const TMUX_IMAGES = Symbol.for("graphic-render.tmux-images");
+/** Set when the stdin focus listener exists; one per process, across /reload. */
+const FOCUS_LISTENER = Symbol.for("graphic-render.focus-listener");
+const FOCUS_REPORTS_ON = "\x1b[?1004h";
+const FOCUS_REPORTS_OFF = "\x1b[?1004l";
 const FIGURE_LOAD_MS = 15_000;
 /** Only the newest figure rows load and keep a picture; older ones show their caption (O34, O37). */
 const RECENT_FIGURES = 3;
@@ -92,7 +91,24 @@ const FIGURE_CACHE = RECENT_FIGURES;
 
 type ReplyHook = (markdown: Markdown, streaming: boolean, pad: number, theme: MarkdownTheme) => Component | undefined;
 /** Shared across /reload, which loads a new instance of this module. */
-const hookSlot = globalThis as typeof globalThis & { [PASTE_HOOK]?: PasteHook; [REPLY_HOOK]?: ReplyHook };
+const hookSlot = globalThis as typeof globalThis & {
+	[PASTE_HOOK]?: PasteHook;
+	[REPLY_HOOK]?: ReplyHook;
+	[TMUX_IMAGES]?: TmuxImages;
+	[FOCUS_LISTENER]?: true;
+};
+
+/**
+ * Reads focus reports from stdin for the TmuxImages. pi-tui consumes them in
+ * fullscreen mode before any onTerminalInput listener runs; a second "data"
+ * listener gets the same bytes and consumes nothing. Call it after pi-tui
+ * reads stdin: a "data" listener starts the flow, and earlier keys go only here.
+ */
+function listenForFocus(): void {
+	if (!hookSlot[TMUX_IMAGES] || hookSlot[FOCUS_LISTENER]) return;
+	hookSlot[FOCUS_LISTENER] = true;
+	process.stdin.on("data", (chunk: Buffer | string) => hookSlot[TMUX_IMAGES]?.input(String(chunk)));
+}
 
 function debugLog(message: string): void {
 	if (process.env.GRAPHIC_RENDER_DEBUG) appendFileSync("/tmp/graphic-render.log", `${new Date().toISOString()} ${message}\n`);
@@ -165,31 +181,18 @@ function enableTmuxImages(): void {
 		return (rawWrite as (...args: unknown[]) => boolean)(text, ...rest);
 	} as typeof stdout.write;
 
-	/** Image id → the "columns x rows" of its virtual placement in kitty. */
-	const placed = new Map<number, string>();
-	const place = (image: KittyImage) => {
-		const size = `${image.columns}x${image.rows}`;
-		const previous = placed.get(image.imageId);
-		if (previous === size) return;
-		rawWrite(previous === undefined ? transmitCommands(image) : resizeCommands(image));
-		placed.set(image.imageId, size);
-	};
-
-	type Rendered = { source: string[]; lines: string[] };
-	const cache = new WeakMap<object, Rendered>();
-	const proto = Image.prototype as unknown as { render(width: number): string[] };
+	const images = new TmuxImages(rawWrite);
+	hookSlot[TMUX_IMAGES] = images;
+	const proto = Image.prototype as unknown as { render(width: number): readonly string[] };
 	const originalRender = proto.render;
 	proto.render = function (this: object, width: number) {
-		const lines = originalRender.call(this, width);
-		const cached = cache.get(this);
-		if (cached?.source === lines) return cached.lines;
-		const image = parseKittyImage(lines[0]);
-		if (!image) return lines;
-		place(image);
-		const out = placeholderLines(image.imageId, image.columns, image.rows);
-		cache.set(this, { source: lines, lines: out });
-		return out;
+		return images.render(this, originalRender.call(this, width), width);
 	};
+
+	// A focus-in sends again what tmux dropped while the session was hidden.
+	// pi turns focus reports on itself only in fullscreen mode.
+	rawWrite(FOCUS_REPORTS_ON);
+	process.once("exit", () => rawWrite(FOCUS_REPORTS_OFF));
 
 	// pi read the capabilities before extensions loaded; read them again with kitty.
 	process.env.PI_IMAGE_PROTOCOL ??= "kitty";
@@ -398,11 +401,17 @@ export function graphicRenderModule(pi: ExtensionAPI) {
 		// Use the ui read now: ctx.ui throws once the session is replaced.
 		const sessionUi = ctx.ui;
 		repaint = () => sessionUi.setStatus("graphic-render", undefined);
+		const images = hookSlot[TMUX_IMAGES];
+		if (images) {
+			images.repaint = () => repaint();
+			listenForFocus();
+		}
 	});
 
 	pi.on("session_shutdown", async () => {
 		alive = false;
 		repaint = () => {};
+		hookSlot[TMUX_IMAGES]?.shutdown();
 		// /reload can install the new instance's hook first; clear only our own.
 		if (hookSlot[REPLY_HOOK] === replyHook) hookSlot[REPLY_HOOK] = undefined;
 	});

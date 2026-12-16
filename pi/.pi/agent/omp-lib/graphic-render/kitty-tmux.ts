@@ -97,6 +97,23 @@ export function resizeCommands(image: KittyImage): string {
 	);
 }
 
+/** Frees the image and its data in kitty (`d=I`), with no reply. */
+export function deleteCommands(imageId: number): string {
+	return wrapTmux(`\x1b_Ga=d,d=I,i=${imageId},q=2\x1b\\`);
+}
+
+/** The last focus report in a chunk of input: true for focus-in, false for focus-out. */
+export function focusChange(data: string): boolean | undefined {
+	const reports = data.match(/\x1b\[[IO]/g);
+	if (!reports) return undefined;
+	return reports[reports.length - 1] === "\x1b[I";
+}
+
+/** The 1-row text that replaces an image outside the budget. */
+export function oldImageLabel(fallback: string, budget: number): string {
+	return `${fallback} not drawn: older than the ${budget} newest images`;
+}
+
 /**
  * One text line per image row. The 24 low bits of the id are the truecolor
  * foreground; the high byte, when set, is a third diacritic on each cell.

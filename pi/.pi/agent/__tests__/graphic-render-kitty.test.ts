@@ -13,8 +13,11 @@ import {
 	replaceImageTokens,
 } from "../omp-lib/graphic-render/attachments.ts";
 import {
+	deleteCommands,
+	focusChange,
 	isPlaceholderTerminal,
 	MAX_PLACEHOLDER_CELLS,
+	oldImageLabel,
 	parseKittyImage,
 	placeholderLines,
 	resizeCommands,
@@ -100,6 +103,38 @@ describe("stripKittyApc", () => {
 	it("removes raw kitty commands and keeps passthrough-wrapped ones", () => {
 		const wrapped = wrapTmux(`${ESC}_Ga=d,d=a,q=2${ESC}\\`);
 		expect(stripKittyApc(`x${ESC}_Ga=d,d=a,q=2${ESC}\\y${wrapped}z`)).toBe(`xy${wrapped}z`);
+	});
+});
+
+describe("deleteCommands", () => {
+	it("frees the image and its data, with no reply from kitty", () => {
+		expect(deleteCommands(42)).toBe(wrapTmux(`${ESC}_Ga=d,d=I,i=42,q=2${ESC}\\`));
+	});
+});
+
+describe("focusChange", () => {
+	it("reads focus-in and focus-out", () => {
+		expect(focusChange(`${ESC}[I`)).toBe(true);
+		expect(focusChange(`${ESC}[O`)).toBe(false);
+	});
+
+	it("gives undefined for other input", () => {
+		expect(focusChange("a")).toBeUndefined();
+		expect(focusChange(`${ESC}[A`)).toBeUndefined();
+	});
+
+	it("finds a focus report among other keys, and the last one wins", () => {
+		expect(focusChange(`x${ESC}[Iy`)).toBe(true);
+		expect(focusChange(`${ESC}[O${ESC}[I`)).toBe(true);
+		expect(focusChange(`${ESC}[I${ESC}[O`)).toBe(false);
+	});
+});
+
+describe("oldImageLabel", () => {
+	it("tells which image is not drawn, and why", () => {
+		expect(oldImageLabel("[Image: image/png 800x513]", 8)).toBe(
+			"[Image: image/png 800x513] not drawn: older than the 8 newest images",
+		);
 	});
 });
 
