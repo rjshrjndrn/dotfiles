@@ -13,13 +13,24 @@ import { encodeSignal, parseSignal, decide, type Self } from "../reload-all-lib/
  * - a signal with ts <= lastSeenTs is ignored: one write can fire
  *   several fs events, and a signal from before startup is old
  * - an idle instance reloads now; a busy one defers to agent_settled
+ * - kind tells what to do: "reload" (default, old signals) or "restart";
+ *   from is the sender's session file, so its restarted copy finds its report
  */
 
 const self = (o: Partial<Self> = {}): Self => ({ pid: 100, lastSeenTs: 0, mode: "tui", idle: true, ...o });
 
 describe("parseSignal", () => {
   it("reads back what encodeSignal wrote", () => {
-    expect(parseSignal(encodeSignal({ pid: 42, ts: 1000 }))).toEqual({ pid: 42, ts: 1000 });
+    const sig = { pid: 42, ts: 1000, kind: "restart" as const, from: "/s/a.jsonl" };
+    expect(parseSignal(encodeSignal(sig))).toEqual(sig);
+  });
+
+  it("reads a signal with no kind as a reload", () => {
+    expect(parseSignal('{"pid":42,"ts":1000}')).toEqual({ pid: 42, ts: 1000, kind: "reload" });
+  });
+
+  it("reads an unknown kind as a reload", () => {
+    expect(parseSignal('{"pid":42,"ts":1000,"kind":"explode"}')?.kind).toBe("reload");
   });
 
   it.each(["", "   ", "not json", "{}", '{"pid":"x","ts":1}', '{"pid":1}', "null", "[1,2]"])(
@@ -29,14 +40,14 @@ describe("parseSignal", () => {
 });
 
 describe("decide", () => {
-  const sig = { pid: 7, ts: 50 };
+  const sig = { pid: 7, ts: 50, kind: "reload" as const };
 
   it("ignores a missing signal", () => {
     expect(decide(null, self())).toBe("ignore");
   });
 
   it("ignores its own signal", () => {
-    expect(decide({ pid: 100, ts: 50 }, self())).toBe("ignore");
+    expect(decide({ ...sig, pid: 100 }, self())).toBe("ignore");
   });
 
   it.each(["json", "print", "rpc"])("ignores the signal in %s mode", (mode) => {

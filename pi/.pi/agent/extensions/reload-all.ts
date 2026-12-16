@@ -37,7 +37,7 @@ export default function (pi: ExtensionAPI) {
       mkdirSync(dir(), { recursive: true });
       const ts = Date.now();
       const tmp = join(dir(), `.${FILE}.${process.pid}.tmp`);
-      writeFileSync(tmp, encodeSignal({ pid: process.pid, ts }));
+      writeFileSync(tmp, encodeSignal({ pid: process.pid, ts, kind: "reload" }));
       renameSync(tmp, join(dir(), FILE));
       await ctx.reload();
     },
