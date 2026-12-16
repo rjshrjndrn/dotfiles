@@ -164,6 +164,21 @@ tmux set -pu -t "$B" @pi_state
 "$SCRIPT" jump "$(client)"
 eq "jump does nothing when no pane waits" "$(where)" "$B"
 
+echo "notify"
+setup_many
+"$SCRIPT" notify "$C"
+has "notification has an Open action" "-A default=Open"
+has "notification names the state and window" "prompt · s:1"
+has "notification shows the folder and title" "~ — Allow rm?"
+eq "a dismissed notification does not move you" "$(where)" "$A"
+lacks "a dismissed notification does not focus a window" dispatch
+
+# The tmux client runs inside script(1): call that process the terminal window.
+term=$(ps -o ppid= -p "$(tmux list-clients -F '#{client_pid}' | head -1)" | tr -d ' ')
+NOTIFY_ACTION=default WIN_PID=$term "$SCRIPT" notify "$C"
+has "a click focuses the terminal window of the client" "hyprctl dispatch focuswindow pid:$term"
+eq "a click moves the client to the pane" "$(where)" "$C"
+
 echo
 echo "pass=$pass fail=$fail"
 [[ $fail -eq 0 ]]

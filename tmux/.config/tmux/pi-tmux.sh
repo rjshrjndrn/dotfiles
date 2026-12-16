@@ -107,10 +107,36 @@ jump() {
 	return 0
 }
 
+# Focus the desktop window of the terminal that runs a tmux client:
+# walk up from the client process until hyprctl knows the pid.
+focus_terminal() {
+	local pid=$1 wins
+	wins=$(hyprctl clients -j 2>/dev/null) || return 0
+	while [[ -n $pid && $pid -gt 1 ]]; do
+		if grep -Eq "\"pid\": ?${pid}[,} ]" <<<"$wins"; then
+			hyprctl dispatch focuswindow "pid:$pid" >/dev/null
+			return 0
+		fi
+		pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+	done
+}
+
+# Desktop notification. It waits for a click, then goes to the pane
+# on the client that you used last.
 notify() {
-	local pane=$1 where st title
-	IFS=$'\t' read -r where st title < <(tmux display -p -t "$pane" '#{session_name}:#{window_index}	#{@pi_state}	#{@pi_title}')
-	notify-send -a pi "π $st · $where" "$title"
+	local pane=$1 where st title path body action client cpid
+	IFS=$'\t' read -r where st path title < <(
+		tmux display -p -t "$pane" '#{session_name}:#{window_index}	#{@pi_state}	#{pane_current_path}	#{@pi_title}'
+	)
+	[[ $path == "$HOME"* ]] && path="~${path#"$HOME"}"
+	body=$path
+	[[ -n $title ]] && body="$path — $title"
+	action=$(notify-send -a pi -A default=Open "π $st · $where" "$body")
+	[[ $action == default ]] || return 0
+	read -r _ client cpid < <(tmux list-clients -F '#{client_activity} #{client_name} #{client_pid}' | sort -n | tail -1)
+	[[ -n ${client:-} ]] || return 0
+	focus_terminal "$cpid"
+	go "$pane" "$client"
 }
 
 cmd=${1:-}
