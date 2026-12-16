@@ -13,6 +13,10 @@
 #   pi-tmux.sh state <pane> idle|running|prompt|done|clear [title]
 #   pi-tmux.sh focus <pane>
 #   pi-tmux.sh refresh
+#   pi-tmux.sh list                 pi panes: waiting first, oldest first
+#   pi-tmux.sh go <pane> [client]
+#   pi-tmux.sh pick [client]        fzf over list, then go
+#   pi-tmux.sh jump [client]        go to the first waiting pane
 set -u
 
 SELF=$(readlink -f "$0")
@@ -68,6 +72,41 @@ focus() {
 	refresh
 }
 
+list() {
+	tmux list-panes -a -f '#{@pi_state}' \
+		-F '#{pane_id}	#{@pi_state}	#{@pi_since}	#{session_name}:#{window_index}	#{pane_current_path}	#{@pi_title}' |
+		awk -F'\t' -v home="$HOME" 'BEGIN {
+			OFS = "\t"
+			rank["prompt"] = 0; rank["done"] = 1; rank["running"] = 2; rank["idle"] = 3
+			icon["prompt"] = "?"; icon["done"] = "✓"; icon["running"] = "…"; icon["idle"] = "·"
+		}
+		{
+			path = $5
+			if (index(path, home) == 1) path = "~" substr(path, length(home) + 1)
+			print rank[$2] + 0, $3 + 0, $1, icon[$2] " " $2, $4, path, $6
+		}' |
+		sort -t$'\t' -k1,1n -k2,2n | cut -f3-
+}
+
+go() {
+	local pane=$1 client=${2:-}
+	tmux select-window -t "$pane" \; select-pane -t "$pane"
+	tmux switch-client ${client:+-c "$client"} -t "$pane"
+}
+
+pick() {
+	local sel
+	sel=$(list | fzf --delimiter=$'\t' --with-nth=2.. --prompt='π ' --reverse --no-sort) || return 0
+	[[ -n $sel ]] && go "${sel%%$'\t'*}" "${1:-}"
+}
+
+jump() {
+	local pane
+	pane=$(list | awk -F'\t' '$2 ~ / (prompt|done)$/ { print $1; exit }')
+	[[ -n $pane ]] && go "$pane" "${1:-}"
+	return 0
+}
+
 notify() {
 	local pane=$1 where st title
 	IFS=$'\t' read -r where st title < <(tmux display -p -t "$pane" '#{session_name}:#{window_index}	#{@pi_state}	#{@pi_title}')
@@ -77,9 +116,9 @@ notify() {
 cmd=${1:-}
 shift || true
 case $cmd in
-state | focus | refresh | notify) "$cmd" "$@" ;;
+state | focus | refresh | list | go | pick | jump | notify) "$cmd" "$@" ;;
 *)
-	sed -n '2,/^set -u/p' "$SELF" | sed '$d; s/^# \{0,1\}//'
+	sed -n '2,/^set -u/p' "$SELF" | sed '$d; s/^# \{0,1\}//' >&2
 	exit 2
 	;;
 esac

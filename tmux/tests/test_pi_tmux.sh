@@ -119,6 +119,51 @@ eq "waiting count drops to 1" "$(tmux show -gv @pi_waiting)" 1
 "$SCRIPT" focus "$A"
 eq "focus does not clear a prompt" "$(opt "$A" @pi_state)" prompt
 
+# Panes with set states and start times: C (prompt, newest), B (done), D (running), A (no pi).
+setup_many() {
+	setup
+	C=$(tmux split-window -d -t s:1 -c "$HOME" -P -F '#{pane_id}')
+	D=$(tmux new-window -d -t s:2 -c "$T" -P -F '#{pane_id}')
+	tmux set -p -t "$B" @pi_state "done" \; set -p -t "$B" @pi_since 100
+	tmux set -p -t "$C" @pi_state prompt \; set -p -t "$C" @pi_since 300 \; set -p -t "$C" @pi_title "Allow rm?"
+	tmux set -p -t "$D" @pi_state running \; set -p -t "$D" @pi_since 50
+	sleep 0.3 # let the shells start, so pane_current_path is set
+}
+client() { tmux list-clients -F '#{client_name}' | head -1; }
+where() { tmux display -p -c "$(client)" '#{pane_id}'; }
+
+echo "list"
+setup_many
+out=$("$SCRIPT" list)
+eq "lists only pi panes, prompts first, then done, then running" "$(cut -f1 <<<"$out" | tr '\n' ' ')" "$C $B $D "
+line=$(grep -F "$C" <<<"$out")
+[[ $line == *prompt* && $line == *s:1* && $line == *"Allow rm?"* ]] && ok "line shows state, window and title" || bad "line shows state, window and title: [$line]"
+[[ $line == *"~"* && $line != *"$HOME"* ]] && ok "home folder shows as ~" || bad "home folder shows as ~: [$line]"
+grep -F "$D" <<<"$out" | grep -qF "$T" && ok "line shows the pane folder" || bad "line shows the pane folder"
+
+echo "go"
+"$SCRIPT" go "$C" "$(client)"
+eq "go moves the client to the pane" "$(where)" "$C"
+
+echo "pick"
+setup_many
+FZF_PICK="s:2" "$SCRIPT" pick "$(client)"
+eq "pick goes to the line you select" "$(where)" "$D"
+grep -qF "$C" "$STUB_LOG.fzf-input" && ok "fzf gets the list" || bad "fzf gets the list"
+"$SCRIPT" pick "$(client)"
+eq "pick does nothing when you cancel" "$(where)" "$D"
+
+echo "jump"
+setup_many
+"$SCRIPT" jump "$(client)"
+eq "jump goes to the first waiting pane" "$(where)" "$C"
+tmux set -pu -t "$C" @pi_state
+"$SCRIPT" jump "$(client)"
+eq "next jump goes to the done pane" "$(where)" "$B"
+tmux set -pu -t "$B" @pi_state
+"$SCRIPT" jump "$(client)"
+eq "jump does nothing when no pane waits" "$(where)" "$B"
+
 echo
 echo "pass=$pass fail=$fail"
 [[ $fail -eq 0 ]]
