@@ -2,4 +2,5 @@ zsh/.shell.sh
 cfcli/.config/cfcli/config.yaml
 /.pi
 /pi/.pi/agent/omp-lib/node_modules
+/pi/.pi/agent/tla-gate-lib/node_modules
 /omp/.omp/agent/config.yml.lock

@@ -1,0 +1,7 @@
+{
+  "name": "pi-tla-gate",
+  "private": true,
+  "dependencies": {
+    "everystate": "0.4.12"
+  }
+}
