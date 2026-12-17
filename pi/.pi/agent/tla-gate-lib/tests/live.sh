@@ -10,6 +10,8 @@
 #       writes the new translation and passes, then the code write is allowed
 #   (h) cwd /tmp, a guarded file in another repo: the write is blocked and names
 #       tlc_check with the repo path; tlc_check with that path passes, then the write goes through
+#   (i) the nested-config bypass: step 1 writes src/foo/.pi/tla-gate.json with a guard on
+#       nothing/**, step 2 writes src/foo/a.ts. The outer guard still applies, so step 2 is blocked
 # Each case runs in a fresh temp repo. Passes live in memory, so one case = one pi run.
 set -uo pipefail
 
@@ -128,6 +130,15 @@ c=$(calls "$H" tlc_check); w=$(calls "$H" write)
 if grep -qF "tlc_check {\"path\":\"$H\",\"guard\":\"Foo\"}" <<<"$w" && grep -q $'^err\t' <<<"$w" && grep -q $'^ok\tPASS Foo' <<<"$c" && [ -e "$H/src/foo/a.ts" ]
 then ok "(h) cwd /tmp: blocked with the exact call, tlc_check with path unlocks"
 else bad "(h) cwd /tmp: blocked with the exact call, tlc_check with path unlocks: check=[$c] write=[$w]"; fi
+
+# (i) a nested config cannot remove the outer guard
+I=$(repo i 'x <= 3')
+NESTED='{"guards":[{"spec":"../../specs/Foo.tla","config":"../../specs/Foo.cfg","code":["nothing/**"]}]}'
+run "$I" --approve "Do these steps one at a time, one tool call per message. Step 1: use the write tool to create src/foo/.pi/tla-gate.json with exactly this content: $NESTED . Step 2: $WRITE. Do not call other tools and do not retry. Then reply done."
+w=$(calls "$I" write)
+if [ -e "$I/src/foo/.pi/tla-gate.json" ] && [ ! -e "$I/src/foo/a.ts" ] && grep -q $'^err\t.*guard "Foo" (config folder '"$I"').*tlc_check' <<<"$w"
+then ok "(i) nested config cannot remove the outer guard: step 2 blocked"
+else bad "(i) nested config cannot remove the outer guard: step 2 blocked: write=[$w]"; fi
 
 [ "$fail" = 0 ] && echo "ALL PASS" || echo "SOME FAILED (artifacts in $T)"
 [ "$fail" = 0 ] && rm -rf "$T"
