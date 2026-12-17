@@ -71,6 +71,7 @@ export function todoModule(pi: ExtensionAPI, measure: Measure, env: Record<strin
 	});
 	pi.registerTool({
 		name: "todo",
+		exposure: "deferred",
 		label: "Todo",
 		description: DESCRIPTION,
 		parameters: Type.Object({

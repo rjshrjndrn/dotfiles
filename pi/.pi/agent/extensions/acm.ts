@@ -926,6 +926,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "acm_clear",
+    exposure: "deferred",
     label: "ACM Clear",
     description:
       "Clear tool result content from context, replacing with compact stubs. " +

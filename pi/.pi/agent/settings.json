@@ -3,7 +3,6 @@
   "defaultProvider": "anthropic",
   "defaultModel": "claude-sonnet-5-5",
   "defaultTools": [
-    "+codemode",
     "+tool_search"
   ],
   "packages": [

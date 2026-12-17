@@ -20,6 +20,7 @@ export default function (pi: ExtensionAPI) {
   // Register the tool
   pi.registerTool({
     name: "name_session",
+    exposure: "deferred",
     label: "Name Session",
     description:
       "Set a 2-3 word topic name for this session. " +

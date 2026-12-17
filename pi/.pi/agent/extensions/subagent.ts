@@ -81,6 +81,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "subagent",
+    exposure: "deferred",
     label: "Subagent",
     description:
       "Run a task in a child pi with its own context, e.g. a review with another model. " +

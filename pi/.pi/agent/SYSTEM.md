@@ -61,18 +61,15 @@ Guidelines:
 - Before thinking about the implementation, use cc mcp to validate the the assumptions
 
 ## MCP Tools
-- Call MCP tools in codemode: `tools.mcp__<server>__<tool>(args)`. For a server not listed
-  here, read its API with `api("mcp__<server>")` before the first call. Do not guess names
-  or arguments.
-- `exa` — web search and fetch.
-  `tools.mcp__exa__web_search_exa({ query, objective, numResults: 3 })`. `objective` is
-  required: say which pages must rank first and which facts to pull. Describe the ideal page,
-  not keywords. Read pages with `tools.mcp__exa__web_fetch_exa({ urls: [...] })` and batch
-  the URLs. Narrow with date or domain if the results are noisy.
-- `cc` (Context7) — library and SDK docs. Two steps:
-  `tools.mcp__cc__resolve_library_id({ libraryName, query })`, then
-  `tools.mcp__cc__query_docs({ libraryId, query })`. Use official names ("Next.js", not
-  "nextjs"). Use a maximum of 3 calls for each question. If cc fails, use exa.
+- MCP tools are not declared at the start. Load them with `tool_search`, then call
+  `mcp__<server>__<tool>`. Do not guess names or arguments.
+- `exa` — web search and fetch. `mcp__exa__web_search_exa` needs `objective`: say which
+  pages must rank first and which facts to pull. Describe the ideal page, not keywords. Use
+  `numResults: 3`. Read pages with `mcp__exa__web_fetch_exa` and batch the URLs. Narrow
+  with date or domain if the results are noisy.
+- `cc` (Context7) — library and SDK docs. Two steps: `mcp__cc__resolve_library_id`, then
+  `mcp__cc__query_docs`. Use official names ("Next.js", not "nextjs"). Use a maximum of 3
+  calls for each question. If cc fails, use exa.
 
 ## Workflow
 - Every project has a Makefile. Read it first to understand how project is built, tested, and run.
