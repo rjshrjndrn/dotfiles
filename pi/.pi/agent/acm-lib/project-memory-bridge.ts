@@ -304,45 +304,16 @@ export class ProjectMemoryBridge {
   async formatSessionBriefing(): Promise<string> {
     if (!this.graph) return "";
 
-    const briefing = await this.getSessionBriefing();
-    if (briefing.hotFiles.length === 0 && briefing.recentSessions.length === 0 && briefing.userNotes.length === 0) return "";
+    // Lean start: the briefing sits in the cached first message, so it keeps
+    // only the notes the user saved. acm_recall finds files, sessions, errors.
+    const { userNotes } = await this.getSessionBriefing();
+    if (userNotes.length === 0) return "";
 
-    const lines: string[] = [
-      "📁 Project Memory:",
-      "  Use acm_recall(query) to search prior session history for any file or topic.",
-    ];
-
-    // Sessions (exclude current)
-    const priorSessions = briefing.recentSessions.filter((s) => s.id !== this.sessionId);
-    if (priorSessions.length > 0) {
-      lines.push(`  ${priorSessions.length} prior session(s)`);
+    const lines: string[] = ["📁 Project Memory:", "  📝 Notes:"];
+    for (const n of userNotes) {
+      const fileStr = n.files.length > 0 ? ` (${n.files.join(", ")})` : "";
+      lines.push(`    - ${n.summary}${fileStr}`);
     }
-
-    // Hot files
-    if (briefing.hotFiles.length > 0) {
-      lines.push("  Hot files:");
-      for (const f of briefing.hotFiles) {
-        lines.push(`    ${f.path} (${f.refCount} refs)`);
-      }
-    }
-
-    // User notes
-    if (briefing.userNotes.length > 0) {
-      lines.push("  📝 Notes:");
-      for (const n of briefing.userNotes) {
-        const fileStr = n.files.length > 0 ? ` (${n.files.join(", ")})` : "";
-        lines.push(`    - ${n.summary}${fileStr}`);
-      }
-    }
-
-    // Recent errors
-    if (briefing.recentErrors.length > 0) {
-      lines.push("  Recent errors:");
-      for (const e of briefing.recentErrors) {
-        lines.push(`    ${e.files.join(", ")}: ${e.summary}`);
-      }
-    }
-
     return lines.join("\n");
   }
 

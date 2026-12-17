@@ -155,10 +155,10 @@ describe("ProjectMemoryBridge — user notes in briefing", () => {
     bridge = new ProjectMemoryBridge({});
     mockGraph = {
       isReady: () => true,
-      getHotFiles: vi.fn().mockResolvedValue([]),
-      getSessions: vi.fn().mockResolvedValue([]),
+      getHotFiles: vi.fn().mockResolvedValue([{ path: "src/hot.ts", refCount: 9 }]),
+      getSessions: vi.fn().mockResolvedValue([{ id: "old", cwd: "/w", startedAt: 1, lastActiveAt: 2 }]),
       queryByKeyword: vi.fn().mockImplementation(async (kw: string) => {
-        if (kw === "error fail") return [];
+        if (kw === "error fail") return [{ ...userNoteEvent, id: "e1", eventType: "error", files: ["src/x.ts"], summary: "boom" }];
         return [];
       }),
       queryByEventType: vi.fn().mockResolvedValue([userNoteEvent]),
@@ -171,6 +171,7 @@ describe("ProjectMemoryBridge — user notes in briefing", () => {
     const briefing = await bridge.formatSessionBriefing();
     expect(briefing).toContain("Notes:");
     expect(briefing).toContain("SSH tunnel: port 5432 via bastion");
+    expect(briefing).not.toMatch(/Hot files|Recent errors|prior session/);
   });
 });
 

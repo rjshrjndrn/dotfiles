@@ -90,21 +90,11 @@ describe("Project memory surfacing", () => {
   // ── 1. Session start briefing ────────────────────────────────────
 
   describe("formatSessionBriefing", () => {
-    it("returns formatted string with hot files", async () => {
+    // Lean start: the briefing goes into the cached first message, so it
+    // keeps only user notes. acm_recall finds files, sessions and errors.
+    it("is empty when there are no user notes, even with hot files, sessions and errors", async () => {
       const text = await bridge.formatSessionBriefing();
-      expect(text).toContain("src/auth.ts");
-      expect(text).toContain("src/db.ts");
-    });
-
-    it("mentions prior session count", async () => {
-      const text = await bridge.formatSessionBriefing();
-      // Should reference that there were prior sessions
-      expect(text).toMatch(/2.*session|session.*2/i);
-    });
-
-    it("surfaces recent errors", async () => {
-      const text = await bridge.formatSessionBriefing();
-      expect(text).toMatch(/mock.*reset|auth.*fail/i);
+      expect(text).toBe("");
     });
 
     it("returns empty string when no project graph", async () => {
