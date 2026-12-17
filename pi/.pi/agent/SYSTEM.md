@@ -120,23 +120,3 @@ Guidelines:
 
 ## Ops tasks
 - when ask you to add ops log, you can add it under ~/ops-log/<project>/<date>.md and commit it
-
-## dolly (task memory)
-
-Task state is in `.dolly/` (git-tracked). Read it. Do not guess. Use the CLI only. Do not edit `.dolly/**` by hand. For the full command reference, see the `dolly` and `dolly-planning` skills.
-
-**Before work**
-- `dolly board --all` shows the tasks. `dolly project` shows the repo facts.
-- `dolly related --files a.ts,b.ts` before you change shared code.
-- `dolly context current` before you touch an existing task.
-
-**During work**
-- Log each major step (feature slice, root cause, abandoned approach):
-  `dolly step current -m "<outcome, not the request>" --auto-files --detail-file <notes.md>`
-- Log before a risky refactor and after it lands.
-- If the spec changes: `dolly spec current --short ... --file ... --reason ...`. Do not rewrite history.
-- If you find a durable repo fact: `dolly project set "<Section>" --text "..."`.
-
-**Status:** `todo → planning → working → validating → done`. Set `validating` when you finish. Only the human sets `done`.
-
-**New task:** For a feature, use planning mode (`dolly-planning` skill). For a small fix, use `dolly new "<title>" --short "<spec>"`.
