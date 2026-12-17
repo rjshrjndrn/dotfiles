@@ -6,7 +6,7 @@
 //   - a broken config blocks only edits under its own folder
 //   - configs count in every repo; an untrusted session (--no-approve) has no gate
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -215,5 +215,60 @@ describe("nested configs", () => {
 		const r = boot(tmp()).write(join(repo, "src/foo/a.ts"));
 		expect(r.reason).toContain(`guard "Foo" (config folder ${repo})`);
 		expect(r.reason).not.toContain("::");
+	});
+});
+
+// pi's write and edit tools call fs.writeFile on the path as given, and writeFile
+// follows a file symlink (also a dangling one: it creates the target). So the gate
+// must use the link target for the config lookup and for the globs.
+describe("symlinked files", () => {
+	it("blocks a write through a link outside the repo to a guarded file", () => {
+		const t = tmp();
+		const repo = project(join(t, "repo"));
+		writeFileSync(join(repo, "src/foo/a.ts"), "x");
+		mkdirSync(join(t, "out"));
+		symlinkSync(join(repo, "src/foo/a.ts"), join(t, "out/a.ts"));
+		const r = boot(t).write(join(t, "out/a.ts"));
+		expect(r).toMatchObject({ block: true });
+		expect(r.reason).toContain(`guard "Foo" (config folder ${repo})`);
+	});
+
+	it("blocks a write through a dangling link to a new guarded file", () => {
+		const t = tmp();
+		const repo = project(join(t, "repo"));
+		mkdirSync(join(t, "out"));
+		symlinkSync(join(repo, "src/foo/new.ts"), join(t, "out/new.ts"));
+		expect(existsSync(join(repo, "src/foo/new.ts"))).toBe(false);
+		expect(boot(t).write(join(t, "out/new.ts"))).toMatchObject({ block: true });
+	});
+
+	it("follows a chain of links with a relative hop and a dangling end", () => {
+		const t = tmp();
+		const repo = project(join(t, "repo"));
+		mkdirSync(join(t, "out"));
+		symlinkSync("../repo/src/foo/new.ts", join(t, "out/b.ts"));
+		symlinkSync(join(t, "out/b.ts"), join(t, "out/a.ts"));
+		expect(boot(t).write(join(t, "out/a.ts"))).toMatchObject({ block: true });
+	});
+
+	it("blocks a write through a link loop and names the loop", () => {
+		const t = tmp();
+		project(join(t, "repo"));
+		mkdirSync(join(t, "out"));
+		symlinkSync(join(t, "out/b.ts"), join(t, "out/a.ts"));
+		symlinkSync(join(t, "out/a.ts"), join(t, "out/b.ts"));
+		const r = boot(t).write(join(t, "out/a.ts"));
+		expect(r).toMatchObject({ block: true });
+		expect(r.reason).toMatch(/symlink/i);
+	});
+
+	it("allows a write through a link to an unguarded file", () => {
+		const t = tmp();
+		const repo = project(join(t, "repo"));
+		mkdirSync(join(repo, "lib"));
+		writeFileSync(join(repo, "lib/b.ts"), "x");
+		mkdirSync(join(t, "out"));
+		symlinkSync(join(repo, "lib/b.ts"), join(t, "out/b.ts"));
+		expect(boot(t).write(join(t, "out/b.ts"))).toBeUndefined();
 	});
 });
