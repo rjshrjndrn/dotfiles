@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Guard } from "./config.ts";
+import { translatePlusCal } from "./engine.ts";
 
 export type Snapshot = {
 	hash: string;
@@ -44,6 +45,29 @@ export function snapshot(guard: Guard): Snapshot {
 	const h = createHash("sha256");
 	for (const f of Object.keys(files).sort()) h.update(`${f}\0${files[f]}\0`);
 	return { hash: h.digest("hex"), files, root: basename(guard.spec), config: basename(guard.config) };
+}
+
+export type PlusCalIssue =
+	| { file: string; problem: "stale" | "missing"; output: string }
+	| { file: string; problem: "error"; errors: string[] };
+
+// The translator fails on a module without an algorithm, so find the algorithm first.
+const ALGORITHM = /--(fair\s+)?algorithm\b/;
+
+/**
+ * The .tla files of the snapshot whose TLA+ translation is not the translation of
+ * their PlusCal. The model checker reads only the translation. In memory only:
+ * the pcal CLI also writes the .cfg file and a .old file.
+ */
+export function plusCalIssues(snap: Snapshot): PlusCalIssue[] {
+	const issues: PlusCalIssue[] = [];
+	for (const [file, text] of Object.entries(snap.files)) {
+		if (extname(file) !== ".tla" || !ALGORITHM.test(text)) continue;
+		const r = translatePlusCal(text);
+		if (r.output === null) issues.push({ file, problem: "error", errors: r.errors });
+		else if (r.output !== text) issues.push({ file, problem: text.includes("BEGIN TRANSLATION") ? "stale" : "missing", output: r.output });
+	}
+	return issues;
 }
 
 export async function runCheck(

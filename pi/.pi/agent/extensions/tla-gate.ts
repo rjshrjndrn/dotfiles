@@ -4,10 +4,12 @@
 //   {"guards":[{"spec":"specs/Foo.tla","config":"specs/Foo.cfg","code":["src/foo/**"]}]}
 // A broken config blocks every edit and write, except to the config file.
 // Covers only the edit and write tools. bash and LSP edits are not gated.
+// tlc_check {translate: true} writes the PlusCal translation, so it is a spec edit.
 import { CONFIG_DIR_NAME, isToolCallEventType, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { join, resolve } from "node:path";
+import { writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { Type } from "typebox";
-import { runCheck, snapshot, type CheckOutcome } from "../tla-gate-lib/check.ts";
+import { plusCalIssues, runCheck, snapshot, type CheckOutcome, type PlusCalIssue } from "../tla-gate-lib/check.ts";
 import { CONFIG_FILE, loadConfig, type Guard } from "../tla-gate-lib/config.ts";
 import { classify, MessageGate, PassStore, type Call } from "../tla-gate-lib/gate.ts";
 
@@ -19,6 +21,7 @@ export default function tlaGate(pi: ExtensionAPI) {
 	let configPath = "";
 	const gate = new MessageGate();
 	const passes = new PassStore();
+	const pickGuard = (name?: string) => (name ? guards.find((g) => g.name === name) : guards.length === 1 ? guards[0] : undefined);
 
 	pi.on("session_start", (_event, ctx) => {
 		configPath = join(ctx.cwd, CONFIG_DIR_NAME, CONFIG_FILE);
@@ -37,6 +40,14 @@ export default function tlaGate(pi: ExtensionAPI) {
 	pi.on("turn_start", () => gate.reset());
 
 	pi.on("tool_call", (event, ctx) => {
+		if (event.toolName === "tlc_check") {
+			const input = event.input as { guard?: string; translate?: boolean };
+			const guard = !configError && input.translate ? pickGuard(input.guard) : undefined;
+			if (!guard) return;
+			const decision = gate.decide([{ name: guard.name, kind: "spec", passed: false }]);
+			if (!decision.allow) return { block: true, reason: `tlc_check with translate: true changes the spec. ${decision.reason}` };
+			return;
+		}
 		if (!isToolCallEventType("edit", event) && !isToolCallEventType("write", event)) return;
 		const path = event.input.path;
 		if (configError) {
@@ -65,22 +76,39 @@ export default function tlaGate(pi: ExtensionAPI) {
 		description:
 			"Model-check the TLA+ spec of a tla-gate guard with everystate (TLC-compatible). " +
 			"A pass unlocks edits to the code that the guard covers, until the spec files change. " +
-			"On a failure it returns the violated property and the counterexample trace.",
+			"On a failure it returns the violated property and the counterexample trace. " +
+			"A spec with PlusCal fails when its TLA+ translation is stale or missing; translate: true writes the new translation into the .tla file, then checks it.",
 		parameters: Type.Object({
 			guard: Type.Optional(Type.String({ description: "Guard name. Optional when the project has one guard." })),
+			translate: Type.Optional(
+				Type.Boolean({ description: "Write the PlusCal translation into the .tla file before the check. This is a spec edit." }),
+			),
 		}),
 		async execute(_toolCallId, params, signal) {
 			const text = (t: string, details: Record<string, unknown> = {}) => ({ content: [{ type: "text" as const, text: t }], details });
 			if (configError) return text(`tla-gate config is broken: ${configError}`);
 			if (!guards.length) return text(`No tla-gate guards here. Add them to ${configPath} (trusted projects only).`);
-			const guard = params.guard ? guards.find((g) => g.name === params.guard) : guards.length === 1 ? guards[0] : undefined;
+			const guard = pickGuard(params.guard);
 			if (!guard) return text(`Name a guard: ${guards.map((g) => g.name).join(", ")}`);
-			const snap = snapshot(guard);
+			let snap = snapshot(guard);
+			const issues = plusCalIssues(snap);
+			const errors = issues.filter((i) => i.problem === "error");
+			if (errors.length || (issues.length && !params.translate)) {
+				return text(`FAIL ${guard.name}: ${issues.map(plusCalText).join("\n")}`, { guard: guard.name, status: "pluscal" });
+			}
+			for (const i of issues) if (i.problem !== "error") writeFileSync(join(dirname(guard.spec), i.file), i.output);
+			if (issues.length) snap = snapshot(guard);
 			const r = await runCheck(snap, { signal, timeoutMs: CHECK_TIMEOUT_MS });
 			if (r.status === "ok") passes.record(guard.name, snap.hash);
 			return text(format(guard, r), { guard: guard.name, status: r.status, distinct: r.distinct });
 		},
 	});
+}
+
+function plusCalText(i: PlusCalIssue): string {
+	if (i.problem === "error") return `cannot translate the PlusCal in ${i.file}:\n${i.errors.join("\n")}`;
+	const what = i.problem === "stale" ? `the TLA+ translation in ${i.file} is out of date` : `${i.file} has PlusCal but no translation`;
+	return `${what}. Run tlc_check with translate: true to write the translation and check it.`;
 }
 
 function format(guard: Guard, r: CheckOutcome): string {
