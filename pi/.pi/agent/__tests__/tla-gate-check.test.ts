@@ -1,12 +1,12 @@
 // tla-gate check: snapshot the spec files, then run everystate on that snapshot.
 // The fixtures use the gate's own model, so the extension checks its own design.
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Guard } from "../tla-gate-lib/config.ts";
-import { runCheck, snapshot } from "../tla-gate-lib/check.ts";
+import { runCheck, snapshot, workerCount } from "../tla-gate-lib/check.ts";
 
 const model = join(dirname(fileURLToPath(import.meta.url)), "../tla-gate-lib/model/TlaGate.tla");
 
@@ -83,5 +83,46 @@ describe("runCheck", () => {
 		setTimeout(() => ac.abort(), 200);
 		const r = await runCheck(snapshot(guard(cfg(3, 3, true))), { signal: ac.signal });
 		expect(r.status).toBe("aborted");
+	});
+});
+
+// A check must not take every core: half the cores as workers (TLA_GATE_WORKERS
+// sets another number), and the child runs at nice 10 so the desktop stays quick.
+describe("CPU limit", () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it("uses half the cores, at least 1", () => {
+		expect(workerCount({}, 16)).toBe(8);
+		expect(workerCount({}, 3)).toBe(1);
+		expect(workerCount({}, 1)).toBe(1);
+	});
+
+	it("takes TLA_GATE_WORKERS when it is a positive whole number", () => {
+		expect(workerCount({ TLA_GATE_WORKERS: "3" }, 16)).toBe(3);
+		expect(workerCount({ TLA_GATE_WORKERS: "0" }, 16)).toBe(8);
+		expect(workerCount({ TLA_GATE_WORKERS: "abc" }, 16)).toBe(8);
+		expect(workerCount({ TLA_GATE_WORKERS: "2.5" }, 16)).toBe(8);
+	});
+
+	// The fake binary prints its nice value and its arguments as the check message.
+	const fakeBin = () => {
+		const bin = join(mkdtempSync(join(tmpdir(), "tla-gate-bin-")), "everystate");
+		writeFileSync(bin, `#!/bin/sh\nprintf '{"status":"ok","message":"%s|%s"}' "$(nice)" "$*"\n`);
+		chmodSync(bin, 0o755);
+		return bin;
+	};
+
+	it.skipIf(process.platform === "win32")("runs everystate at nice 10 with half the cores", async () => {
+		const r = await runCheck(snapshot(guard(cfg(1, 1, true))), { bin: fakeBin() });
+		const [nice, args] = (r.message ?? "").split("|");
+		expect(Number(nice)).toBe(10);
+		expect(args).toContain(`-workers ${workerCount(process.env, availableParallelism())}`);
+		expect(args).not.toContain("auto");
+	});
+
+	it.skipIf(process.platform === "win32")("passes TLA_GATE_WORKERS to everystate", async () => {
+		vi.stubEnv("TLA_GATE_WORKERS", "3");
+		const r = await runCheck(snapshot(guard(cfg(1, 1, true))), { bin: fakeBin() });
+		expect(r.message).toContain("-workers 3 ");
 	});
 });
