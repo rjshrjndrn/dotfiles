@@ -2,7 +2,7 @@
 // Pi idiom: the extension passes CONFIG_DIR_NAME as dirName.
 // findConfigDir finds <dir> from the edited file; ConfigCache reads each config one time.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 export type Guard = {
@@ -16,9 +16,9 @@ export const CONFIG_FILE = "tla-gate.json";
 
 export type Lookup = { dir: string; guards: Guard[] } | { dir: string; error: string };
 
-/** The real path of the file's folder, or of its nearest folder that exists. */
+/** The real path of the file's folder, or of its nearest folder that exists. A folder path is its own folder. */
 function existingFolder(file: string): string {
-	let dir = dirname(resolve(file));
+	let dir = existsSync(file) && statSync(file).isDirectory() ? resolve(file) : dirname(resolve(file));
 	for (;;) {
 		try {
 			return realpathSync(dir);

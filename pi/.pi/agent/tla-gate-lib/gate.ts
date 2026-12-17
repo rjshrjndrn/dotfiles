@@ -9,11 +9,13 @@ import type { Guard } from "./config.ts";
 
 export type Kind = "spec" | "code";
 export type Match = { guard: Guard; kind: Kind };
-export type Call = { name: string; kind: Kind; passed: boolean };
+// name: the key of the guard (the extension uses "<config folder>::<guard>").
+// check: the exact tlc_check call that a block names.
+export type Call = { name: string; kind: Kind; passed: boolean; check?: string };
 export type Decision = { allow: true } | { allow: false; reason: string };
 
 /** The path that pi's edit and write tools use (resolveToCwd in pi's path-utils). */
-function toolPath(path: string, cwd: string): string {
+export function toolPath(path: string, cwd: string): string {
 	let p = path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
 	if (p.startsWith("@")) p = p.slice(1);
 	if (p === "~") p = homedir();
@@ -23,7 +25,7 @@ function toolPath(path: string, cwd: string): string {
 }
 
 /** The real path through symlinks. For a file that does not exist yet, use its nearest folder that exists. */
-function realPath(abs: string): string {
+export function realPath(abs: string): string {
 	try {
 		return realpathSync(abs);
 	} catch {
@@ -32,19 +34,18 @@ function realPath(abs: string): string {
 	}
 }
 
-/** The guards that a file path belongs to, as spec file or as guarded code. */
-export function classify(path: string, cwd: string, guards: Guard[]): Match[] {
-	const realCwd = realPath(resolve(cwd));
+/** The guards that a file path belongs to, as spec file or as guarded code. Code globs are relative to base. */
+export function classify(path: string, cwd: string, guards: Guard[], base = cwd): Match[] {
 	const abs = realPath(toolPath(path, cwd));
-	const rel = relative(realCwd, abs);
-	const inCwd = rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+	const rel = relative(realPath(resolve(base)), abs);
+	const inBase = rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 	const matches: Match[] = [];
 	for (const guard of guards) {
 		const config = realPath(guard.config);
 		const specDir = realPath(dirname(guard.spec));
 		const specFile = abs === config || (dirname(abs) === specDir && [".tla", ".cfg"].includes(extname(abs)));
 		if (specFile) matches.push({ guard, kind: "spec" });
-		else if (inCwd && guard.code.some((g) => matchesGlob(rel, g))) matches.push({ guard, kind: "code" });
+		else if (inBase && guard.code.some((g) => matchesGlob(rel, g))) matches.push({ guard, kind: "code" });
 	}
 	return matches;
 }
@@ -71,7 +72,7 @@ export class MessageGate {
 	decide(calls: Call[]): Decision {
 		for (const c of calls) {
 			if (c.kind === "code" && !c.passed) {
-				return { allow: false, reason: `The spec of guard "${c.name}" has not passed since its last change. Run tlc_check first.` };
+				return { allow: false, reason: `The spec of guard "${c.name}" has not passed since its last change. Run ${c.check ?? "tlc_check"} first.` };
 			}
 			const other: Kind = c.kind === "code" ? "spec" : "code";
 			if (this.allowed.has(`${c.name}:${other}`)) {
