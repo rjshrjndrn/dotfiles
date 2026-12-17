@@ -155,6 +155,25 @@ describe("/restart-self", () => {
     expect(fake.spawned[0].args[1]).toContain("send-keys -t '%7' ' pi' Enter");
   });
 
+  // pi runs extension commands at once, also while the agent streams, and a busy
+  // pi does not exit on shutdown(). A helper started then can time out (300 s)
+  // and leave the pane dead.
+  it("busy: starts nothing, logs wait once, then one /restart-self after agent_settled", async () => {
+    fake.parent = "tmux: server";
+    const x = load();
+    x.state.sessionFile = sessionFile();
+    x.state.idle = false;
+    await x.commands["restart-self"].handler("", x.ctx());
+    await x.commands["restart-self"].handler("", x.ctx());
+    expect(fake.events).toEqual([]);
+    expect(logEntries()).toEqual([{ pid: process.pid, pane: "%7", action: "wait" }]);
+    expect(x.notify).toHaveBeenCalledWith(expect.stringContaining("after the agent run"), "info");
+    x.state.idle = true;
+    x.handlers["agent_settled"]({}, x.ctx());
+    expect(x.send).toHaveBeenCalledTimes(1);
+    expect(x.send).toHaveBeenCalledWith(...restartSelf);
+  });
+
   it("skips under nvim: warns, logs skip, and keeps running", async () => {
     fake.parent = "nvim";
     const x = load();
@@ -177,6 +196,19 @@ describe("/restart-all (sender)", () => {
     expect(sig).toMatchObject({ pid: process.pid, kind: "restart", from: x.state.sessionFile });
     expect(logEntries()).toEqual([{ pid: process.pid, pane: "%7", action: "restart" }]);
     expect(fake.events).toEqual(["spawn", "shutdown"]);
+  });
+
+  it("busy: writes the signal, but restarts itself only after agent_settled", async () => {
+    const x = load();
+    x.state.sessionFile = sessionFile();
+    x.state.idle = false;
+    await x.commands["restart-all"].handler("", x.ctx());
+    expect(JSON.parse(readFileSync(signalFile(), "utf8"))).toMatchObject({ pid: process.pid, kind: "restart" });
+    expect(fake.events).toEqual([]);
+    expect(logEntries()).toEqual([{ pid: process.pid, pane: "%7", action: "wait" }]);
+    x.state.idle = true;
+    x.handlers["agent_settled"]({}, x.ctx());
+    expect(x.send).toHaveBeenCalledWith(...restartSelf);
   });
 
   it("reports the summary 3 s after the restarted copy starts", async () => {

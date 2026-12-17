@@ -11,7 +11,8 @@
  *       idle ──▶ "/reload-self" or "/restart-self" dispatched as a command
  *       busy ──▶ wait for agent_settled, then the same (restart wins over reload)
  *
- *   /restart-self ──▶ restartPlan() ──▶ log 1 line ──▶ detached helper ──▶ ctx.shutdown()
+ *   /restart-self ──▶ busy ──▶ log wait, run it again after agent_settled
+ *                 ──▶ idle ──▶ restartPlan() ──▶ log 1 line ──▶ detached helper ──▶ ctx.shutdown()
  *       helper: wait for the exit ──▶ "pi --session <file>" in the same pane
  *   restarted tab A ──▶ 3 s later: notify the summary of restart.log
  *
@@ -67,8 +68,16 @@ export default function (pi: ExtensionAPI) {
     writeFileSync(tmp, encodeSignal({ pid: process.pid, ts: Date.now(), kind, from }));
     renameSync(tmp, join(dir(), FILE));
   };
+  let deferred: Kind | undefined;
   /** Starts the helper and shuts down; on a skip, warns and keeps running. Returns true on a restart. */
   const restartSelf = (ctx: ExtensionContext): boolean => {
+    // A busy pi does not exit on shutdown(), so the helper could time out and leave the pane dead.
+    if (!ctx.isIdle()) {
+      if (deferred !== "restart") log({ pid: process.pid, pane: process.env.TMUX_PANE, action: "wait" });
+      deferred = "restart";
+      ctx.ui.notify("restart after the agent run", "info");
+      return false;
+    }
     const file = ctx.sessionManager.getSessionFile();
     const pane = process.env.TMUX_PANE;
     const plan = restartPlan({
@@ -93,7 +102,6 @@ export default function (pi: ExtensionAPI) {
   let watcher: FSWatcher | undefined;
   let reportTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSeenTs = 0;
-  let deferred: Kind | undefined;
 
   pi.registerCommand("reload-all", {
     description: "Reload all interactive pi instances on this machine",
