@@ -89,6 +89,9 @@ Guidelines:
 - Follow STRICT TDD from Behaviour section above. No exceptions.
 - After each logical change, do atomic commits.
 - LSP findings after an edit can be false (a setup error, a half-done change). Make sure a finding is real before you change code for it.
+- PlusCal/TLA+ model: use one only when 2+ processes or events can interleave (races, retries, timeouts, watchers). For a one-process input→output rule, use table tests, and tell the user before you model it.
+- Model the risk, not the happy path: list each actor and shared state, then let each step fail, time out, repeat, get lost or crash between 2 writes. The code is fixed; the environment does all of that.
+- Each model has a variant .cfg with the known bug (must fail) and the design .cfg (must pass). If the bug variant passes, the model is too ideal. Take the constants from measured facts.
 
 ## Docs
 - Docs are read by humans. Keep them short and simple, not like a EULA.
