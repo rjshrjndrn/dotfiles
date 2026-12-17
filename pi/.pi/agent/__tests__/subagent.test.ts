@@ -40,9 +40,18 @@ describe("buildArgs", () => {
     ).toEqual([
       "--mode", "json", "-p", "--no-session",
       "--model", "anthropic/claude-fable-5-2",
-      "--tools", "read,grep",
+      "--tools", "read,grep,tool_search",
       "Task: review X",
     ]);
+  });
+
+  // Deferred tools, skills and MCP tools are reachable only through tool_search.
+  it("adds tool_search to a plain allowlist one time", () => {
+    expect(buildArgs({ task: "t", tools: "read,tool_search" }, {})).toContain("read,tool_search");
+  });
+
+  it("does not change a +/- list, which keeps the default tools", () => {
+    expect(buildArgs({ task: "t", tools: "+grep,-write" }, {})).toContain("+grep,-write");
   });
 
   it("falls back to parent model and thinking level", () => {

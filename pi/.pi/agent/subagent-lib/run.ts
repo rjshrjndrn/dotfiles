@@ -14,12 +14,21 @@ const MAX_BYTES = 50_000;
 const REPEATS = /^\{"type":"(message_update|message_start|tool_execution_update|turn_end|agent_end)"/;
 const STDERR_TAIL = 4000;
 
+// Deferred tools, hidden skills and MCP tools are reachable only through
+// tool_search. A plain allowlist replaces the defaults, so add it there.
+// A +/- list keeps the defaults, which have it.
+function withToolSearch(tools: string): string {
+  const names = tools.split(",").map((s) => s.trim());
+  if (names.every((n) => /^[+-]/.test(n)) || names.includes("tool_search")) return tools;
+  return `${tools},tool_search`;
+}
+
 export function buildArgs(t: Task, parent: Parent): string[] {
   const args = ["--mode", "json", "-p", ...(t.sessionFile ? ["--session", t.sessionFile] : ["--no-session"])];
   const model = t.model ?? parent.model;
   if (model) args.push("--model", model);
   if (!t.model && parent.thinking) args.push("--thinking", parent.thinking);
-  if (t.tools) args.push("--tools", t.tools);
+  if (t.tools) args.push("--tools", withToolSearch(t.tools));
   args.push(`Task: ${t.task}`); // a leading "-" or "@" would be parsed as a flag or file
   return args;
 }
