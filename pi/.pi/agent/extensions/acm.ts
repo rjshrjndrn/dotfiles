@@ -70,6 +70,7 @@ import { alignEntryIds, projectedIds, slideStart, type Projection } from "../acm
 import { collectEphemeralToolCallIds } from "../acm-lib/ephemeral.ts";
 import { hashMessages, firstChangedIndex } from "../acm-lib/prefix-diff.ts";
 import { buildAcmContext } from "../acm-lib/acm-context.ts";
+import { withPruneTools } from "../acm-lib/prune-tools.ts";
 
 // ── Re-exports for backward compatibility (tests import from acm.ts) ──
 
@@ -811,6 +812,8 @@ export default function (pi: ExtensionAPI) {
   const startPrune = () => {
     if (acmState.pruneGate) return; // one prune pending at a time
     acmState.pruneGate = { mapped: false, pinned: false };
+    const tools = withPruneTools(pi.getActiveTools());
+    if (tools) pi.setActiveTools(tools);
     pi.sendUserMessage(PRUNE_PROMPT, { deliverAs: "steer" });
   };
   const PRUNE_PROMPT = [

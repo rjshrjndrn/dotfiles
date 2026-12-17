@@ -1324,6 +1324,8 @@ describe("pin + prune + slide combinations", () => {
   const commands: Record<string, Function> = {};
   const mockSendMessage = vi.fn();
   const mockSendUserMessage = vi.fn();
+  let activeTools: string[] = [];
+  const mockSetActiveTools = vi.fn((names: string[]) => { activeTools = names; });
   let mockAppendEntry: ReturnType<typeof vi.fn>;
   let mockAppendCompaction: ReturnType<typeof vi.fn>;
   let notifications: string[];
@@ -1389,6 +1391,8 @@ describe("pin + prune + slide combinations", () => {
       }),
       sendMessage: mockSendMessage,
       sendUserMessage: mockSendUserMessage,
+      getActiveTools: () => activeTools,
+      setActiveTools: mockSetActiveTools,
     };
     registerExtension(mockPi);
   });
@@ -2146,6 +2150,24 @@ describe("pin + prune + slide combinations", () => {
     });
 
     const refused = (r: any) => r.details?.success === false && /acm-prune/.test(r.content[0].text);
+
+    // Lean start: the prune tools are deferred. The prompt names them, so
+    // they must be declared before it is sent (LeanStart.tla).
+    it("declares the missing prune tools before it sends the prompt", async () => {
+      activeTools = ["read", "acm_recall", "acm_pin"];
+      mockSetActiveTools.mockClear();
+      mockSendUserMessage.mockClear();
+      await prune(createCtx());
+      expect(mockSetActiveTools).toHaveBeenCalledWith(["read", "acm_recall", "acm_pin", "acm_map", "acm_slide"]);
+      expect(mockSetActiveTools.mock.invocationCallOrder[0]).toBeLessThan(mockSendUserMessage.mock.invocationCallOrder[0]);
+    });
+
+    it("does not set the tools when the prune tools are active", async () => {
+      activeTools = ["acm_map", "acm_pin", "acm_slide"];
+      mockSetActiveTools.mockClear();
+      await prune(createCtx());
+      expect(mockSetActiveTools).not.toHaveBeenCalled();
+    });
 
     it("refuses slide when map not called", async () => {
       const ctx = createCtx();
