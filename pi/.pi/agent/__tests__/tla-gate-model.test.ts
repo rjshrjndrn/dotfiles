@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { check } from "../tla-gate-lib/node_modules/everystate/wasm/everystate.mjs";
+import { check } from "../tla-gate-lib/engine.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const lib = join(here, "../tla-gate-lib");

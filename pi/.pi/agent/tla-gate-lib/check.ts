@@ -1,0 +1,90 @@
+// Runs everystate (native binary, -json) on a snapshot of the spec files.
+// The check runs in a temp folder that holds only the snapshot, so a pass is
+// always for the files that were read (the `seen` variable of the model).
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Guard } from "./config.ts";
+
+export type Snapshot = {
+	hash: string;
+	files: Record<string, string>; // file name -> text
+	root: string; // file name of the root module
+	config: string; // file name of the .cfg
+};
+
+export type CheckOutcome = {
+	status: string; // everystate status, or "error" | "timeout" | "aborted"
+	name?: string;
+	message?: string;
+	distinct?: number;
+	depth?: number;
+	trace?: unknown[];
+};
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const DEFAULT_BIN = join(
+	here,
+	"node_modules/everystate/native",
+	`${process.platform}-${process.arch}`,
+	process.platform === "win32" ? "everystate.exe" : "everystate",
+);
+
+/** Every .tla and .cfg file in the spec folder, plus the config file. */
+export function snapshot(guard: Guard): Snapshot {
+	const dir = dirname(guard.spec);
+	const files: Record<string, string> = {};
+	for (const f of readdirSync(dir)) {
+		if ([".tla", ".cfg"].includes(extname(f))) files[f] = readFileSync(join(dir, f), "utf8");
+	}
+	files[basename(guard.config)] = readFileSync(guard.config, "utf8");
+	const h = createHash("sha256");
+	for (const f of Object.keys(files).sort()) h.update(`${f}\0${files[f]}\0`);
+	return { hash: h.digest("hex"), files, root: basename(guard.spec), config: basename(guard.config) };
+}
+
+export async function runCheck(
+	snap: Snapshot,
+	opts: { bin?: string; timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<CheckOutcome> {
+	if (opts.signal?.aborted) return { status: "aborted" };
+	const dir = mkdtempSync(join(tmpdir(), "tla-gate-run-"));
+	try {
+		for (const [f, text] of Object.entries(snap.files)) writeFileSync(join(dir, f), text);
+		return await new Promise<CheckOutcome>((done) => {
+			const child = spawn(opts.bin ?? DEFAULT_BIN, ["-json", "-workers", "auto", "-config", snap.config, snap.root], { cwd: dir });
+			let out = "";
+			let err = "";
+			let stopped: CheckOutcome | undefined;
+			const stop = (why: CheckOutcome) => {
+				stopped ??= why;
+				child.kill("SIGKILL");
+			};
+			const timer = opts.timeoutMs ? setTimeout(() => stop({ status: "timeout", message: `no result after ${opts.timeoutMs} ms` }), opts.timeoutMs) : undefined;
+			const onAbort = () => stop({ status: "aborted" });
+			opts.signal?.addEventListener("abort", onAbort, { once: true });
+			child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+			child.stderr.setEncoding("utf8").on("data", (d) => (err += d));
+			child.on("error", (e) => {
+				stopped ??= { status: "error", message: `cannot run ${opts.bin ?? DEFAULT_BIN}: ${e.message}` };
+			});
+			child.on("close", (code) => {
+				clearTimeout(timer);
+				opts.signal?.removeEventListener("abort", onAbort);
+				if (stopped) return done(stopped);
+				try {
+					const r = JSON.parse(out) as CheckOutcome & { status: string };
+					if (r.status === "setup-error") return done({ status: "error", message: r.message });
+					done({ status: r.status, name: r.name, message: r.message, distinct: r.distinct, depth: r.depth, trace: r.trace });
+				} catch {
+					done({ status: "error", message: `everystate exit ${code}: ${(err || out).trim().slice(0, 2000)}` });
+				}
+			});
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
