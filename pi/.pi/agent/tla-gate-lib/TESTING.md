@@ -20,17 +20,19 @@ The rules come from the model `model/TlaGate.tla`.
   naive model finds a race in 17 steps.
 - Each edit finds its config from the file, not from the cwd. Git gives
   the root on every edit (no cache), and the walk goes up from the
-  file's folder to that root. The first `.pi/tla-gate.json` wins.
-  Outside git, or under a broken `.git` file, only the file's folder is
+  file's folder to that root. Every `.pi/tla-gate.json` on that walk
+  applies, and a file is guarded if any of them guards it. So a nested
+  config cannot remove an outer guard. Outside git, or under a broken `.git` file, only the file's folder is
   checked. A worktree inside the main repo folder has its own root.
 - Paths and globs are relative to the folder that holds `.pi/`. Passes
-  and the batch rule use the key `<config folder>::<guard>`.
+  and the batch rule use the key `<config folder>::<guard>`. A block
+  names the guard and its config folder apart, not the key.
 - A config is read one time per session. A change or delete has no
   effect until `/reload`, so one message cannot remove a guard and then
   edit its code.
 - No config, or an untrusted session: the gate does nothing. A broken
-  config blocks every edit under its own folder, except to the config
-  file.
+  config blocks every edit under its own folder, also under a valid
+  nested config, except to its own file.
 
 ## Model
 
@@ -69,11 +71,13 @@ extension (`--no-extensions -e`) and `anthropic/claude-haiku-4-5`.
 | f | `--no-approve`: the gate is off |
 | g | Stale PlusCal: FAIL with the hint, `translate: true` passes, then the write goes through |
 | h | cwd `/tmp`, a guarded file in another repo: blocked with the exact `tlc_check` call, then `tlc_check {path}` unlocks it |
+| i | Nested-config bypass: a write of `src/foo/.pi/tla-gate.json` with a guard on `nothing/**`, then a write of `src/foo/a.ts`. The second write is blocked |
 
 Control: with `EXT=<empty extension>`, all checks fail except f. With
 the extension before the PlusCal fix, only g fails. With the extension
 before the per-file lookup (`ffb1a33`), only h fails: the write in the
-other repo goes through.
+other repo goes through. With the extension before the all-configs
+rule (`5525ad9`), i fails: both writes go through with no `tlc_check`.
 
 The model can stop after a step and ask to go on. If one case fails
 with no tool call, run the suite again before you look for a bug.
@@ -86,6 +90,9 @@ with no tool call, run the suite again before you look for a bug.
 - Passes live in memory. After a restart, run `tlc_check` again.
 - Outside git, a config covers only files in its own folder, not in
   subfolders.
+- Code globs do not match dot files or dot folders: `src/foo/**` does
+  not match `src/foo/.env` or `src/foo/.pi/tla-gate.json`. So step 1 of
+  case i is allowed, and a guarded dot file has no gate.
 - A spec outside its config folder is found from its own folder, so
   the batch rule can miss a spec edit there. Keep specs under the
   config folder.
@@ -94,6 +101,6 @@ with no tool call, run the suite again before you look for a bug.
 
 ## Results (2026-12-17, pi 1.10.0, everystate 0.4.12, Haiku 4.5)
 
-- Unit: 79 tests pass in 8 s.
-- Live: a to h pass in 50 s. One earlier run failed c: the model
-  stopped after step 1. The controls fail as expected.
+- Unit: 88 tests pass in 8 s.
+- Live: a to i pass. Case c failed in 2 of 6 runs: the model stopped
+  after step 1. The controls fail as expected.
