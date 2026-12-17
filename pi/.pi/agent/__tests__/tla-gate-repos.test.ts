@@ -164,3 +164,56 @@ describe("tla-gate across repos", () => {
 		expect(await pi.check()).toMatch(/off|untrusted|No tla-gate/i);
 	});
 });
+
+// The bypass: a nested config with {"code":["nothing/**"]} was the nearest
+// config, so it replaced the outer guard. Now every config up to the git root applies.
+describe("nested configs", () => {
+	const nested = (dir: string, code: string[], text?: string) => {
+		mkdirSync(join(dir, ".pi"), { recursive: true });
+		writeFileSync(join(dir, ".pi/tla-gate.json"), text ?? JSON.stringify({ guards: [{ spec: "../../specs/Foo.tla", config: "../../specs/Foo.cfg", code }] }));
+	};
+
+	it("a nested config added mid-session does not remove the outer guard", async () => {
+		const repo = project(join(tmp(), "repo"));
+		const pi = boot(tmp());
+		expect(pi.write(join(repo, "src/foo/a.ts"))).toMatchObject({ block: true });
+		nested(join(repo, "src/foo"), ["nothing/**"]);
+		pi.turn();
+		const r = pi.write(join(repo, "src/foo/a.ts"));
+		expect(r).toMatchObject({ block: true });
+		expect(r.reason).toContain(call(repo));
+		expect(await pi.check({ path: repo })).toMatch(/^PASS Foo/);
+		pi.turn();
+		expect(pi.write(join(repo, "src/foo/a.ts"))).toBeUndefined();
+	});
+
+	it("a file that two configs guard needs a pass from each", async () => {
+		const repo = project(join(tmp(), "repo"));
+		const inner = join(repo, "src/foo");
+		nested(inner, ["**"]);
+		const pi = boot(tmp());
+		expect(await pi.check({ path: repo })).toMatch(/^PASS Foo/);
+		pi.turn();
+		const r = pi.write(join(inner, "a.ts"));
+		expect(r).toMatchObject({ block: true });
+		expect(r.reason).toContain(call(inner));
+		expect(await pi.check({ path: inner })).toMatch(/^PASS Foo/);
+		pi.turn();
+		expect(pi.write(join(inner, "a.ts"))).toBeUndefined();
+	});
+
+	it("a broken config blocks files under a valid nested config", () => {
+		const repo = project(join(tmp(), "repo"), { config: "{oops" });
+		nested(join(repo, "src/foo"), ["**"]);
+		const r = boot(tmp()).write(join(repo, "src/foo/a.ts"));
+		expect(r).toMatchObject({ block: true });
+		expect(r.reason).toMatch(/config is broken.*JSON/s);
+	});
+
+	it("names the guard and the config folder apart in a block", () => {
+		const repo = project(join(tmp(), "repo"));
+		const r = boot(tmp()).write(join(repo, "src/foo/a.ts"));
+		expect(r.reason).toContain(`guard "Foo" (config folder ${repo})`);
+		expect(r.reason).not.toContain("::");
+	});
+});

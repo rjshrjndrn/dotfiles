@@ -149,3 +149,23 @@ describe("MessageGate", () => {
 		expect(gate.decide(code("Bar", true)).allow).toBe(true);
 	});
 });
+
+describe("MessageGate block reasons", () => {
+	const at = (kind: "spec" | "code", passed: boolean) => [
+		{ name: "/r::Foo", guard: "Foo", dir: "/r", kind, passed, check: 'tlc_check {"path":"/r","guard":"Foo"}' },
+	];
+
+	it("names the guard and its config folder apart, not the key", () => {
+		const r = new MessageGate().decide(at("code", false));
+		expect(r.allow === false && r.reason).toMatch(/guard "Foo" \(config folder \/r\).*tlc_check \{"path":"\/r","guard":"Foo"\}/);
+		expect(r.allow === false && r.reason).not.toContain("::");
+	});
+
+	it("does the same in the batch rule", () => {
+		const gate = new MessageGate();
+		expect(gate.decide(at("spec", false)).allow).toBe(true);
+		const r = gate.decide(at("code", true));
+		expect(r.allow === false && r.reason).toMatch(/guard "Foo" \(config folder \/r\)/i);
+		expect(r.allow === false && r.reason).not.toContain("::");
+	});
+});

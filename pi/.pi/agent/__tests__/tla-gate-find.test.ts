@@ -132,3 +132,33 @@ describe("ConfigCache", () => {
 		expect(cache.lookup(join(main, "src/a.ts"))).toMatchObject({ error: expect.any(String) });
 	});
 });
+
+// Every config from the file's folder up to the git root applies, so a nested
+// config cannot remove an outer guard.
+describe("ConfigCache.lookupAll", () => {
+	it("returns every config up to the git root, nearest first", () => {
+		const main = gitRepo();
+		const cache = new ConfigCache(".pi");
+		expect(cache.lookupAll(join(main, "src/foo/a.ts")).map((l) => l.dir)).toEqual([main]);
+		config(join(main, "src/foo"));
+		expect(cache.lookupAll(join(main, "src/foo/a.ts")).map((l) => l.dir)).toEqual([join(main, "src/foo"), main]);
+	});
+
+	it("checks only the file's folder outside git", () => {
+		const plain = tmp();
+		config(plain);
+		mkdirSync(join(plain, "src"));
+		const cache = new ConfigCache(".pi");
+		expect(cache.lookupAll(join(plain, "a.ts")).map((l) => l.dir)).toEqual([plain]);
+		expect(cache.lookupAll(join(plain, "src/a.ts"))).toEqual([]);
+	});
+
+	it("keeps a broken config in the list", () => {
+		const main = gitRepo();
+		config(join(main, "src/foo"), "{oops");
+		expect(new ConfigCache(".pi").lookupAll(join(main, "src/foo/a.ts"))).toEqual([
+			{ dir: join(main, "src/foo"), error: expect.stringMatching(/JSON/) },
+			expect.objectContaining({ dir: main }),
+		]);
+	});
+});
