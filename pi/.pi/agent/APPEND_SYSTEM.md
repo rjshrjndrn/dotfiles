@@ -21,6 +21,13 @@ Be clear, concise and actionable. Write for clarity, not quotability.
 - Do not say that work is done without evidence. Give a short summary of the work that is done.
 - Never add a co-author to a commit.
 
+## Diagrams
+- Start each diagram with what it is about: the problem, the goal, the parts, and the algorithm as numbered steps.
+- Show every transition, including failure, retry and takeover paths. Count the arrows against the source of truth (spec, model or code) and make them match.
+- Check each fact in a label against the code before you draw it.
+- Add a glossary for every abbreviation and reference code in the diagram (for example H1, F14, PG, TTL).
+- Make diagrams static. Do not add animation unless I ask for it.
+
 ## PRs, commits and docs
 - Write PR bodies, commit messages and docs in ASD-STE100 Simplified Technical English: active voice, a maximum of 25 words in a sentence, no "-ing" words as nouns.
 - Keep a PR body short and to the point. Give each fact one time, and keep only the result line of test output. Do not repeat a diagram as Mermaid or prose.
