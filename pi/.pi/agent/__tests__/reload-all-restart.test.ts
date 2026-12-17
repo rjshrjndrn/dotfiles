@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   encodeLogLine,
+  parentComm,
   parseLog,
   restartPlan,
   summarize,
@@ -23,6 +24,9 @@ import {
  *   into a pane where pi still runs.
  *
  * Each pi appends one log line; summarize() gives the sender's report.
+ *
+ * parentComm() finds the parent name on Linux (/proc) and macOS (ps, which
+ * can give a path such as /bin/sh). Design: reload-all-lib/model/RestartParent.tla.
  */
 
 const input = (o: Partial<RestartInput> = {}): RestartInput => ({
@@ -49,7 +53,7 @@ async function piArgsAfterRestart(helper: string): Promise<string[]> {
 const DEAD_PID = 999_999_999;
 
 describe("restartPlan", () => {
-  it.each(["zsh", "bash", "fish", "sh", "-zsh"])("types the command into the pane when the parent is %s", (parent) => {
+  it.each(["zsh", "bash", "fish", "sh", "-zsh", "/bin/sh", "/bin/zsh"])("types the command into the pane when the parent is %s", (parent) => {
     const plan = restartPlan(input({ parent }));
     expect(plan.action).toBe("restart");
     if (plan.action !== "restart") return;
@@ -91,6 +95,22 @@ describe("restartPlan", () => {
 
   it("skips an unknown parent", () => {
     expect(restartPlan(input({ parent: "nvim" }))).toEqual({ action: "skip", reason: "parent nvim" });
+  });
+
+  it("respawns the pane when the macOS tmux server is the parent", () => {
+    expect(restartPlan(input({ parent: "/opt/homebrew/bin/tmux" })).action).toBe("restart");
+  });
+});
+
+describe("parentComm", () => {
+  it("gives the real name of a live process on this OS", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const ps = execFileSync("ps", ["-o", "comm=", "-p", String(process.ppid)], { encoding: "utf8" }).trim();
+    expect(parentComm(process.ppid)).toBe(ps);
+  });
+
+  it("gives unknown when no process has the pid", () => {
+    expect(parentComm(DEAD_PID)).toBe("unknown");
   });
 });
 

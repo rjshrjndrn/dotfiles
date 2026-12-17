@@ -3,7 +3,12 @@
  * again, so restartPlan() gives the commands for a detached helper that
  * starts "pi --session <file>" in the same tmux pane after the old pi exits.
  * See __tests__/reload-all-restart.test.ts for the rules.
+ * Parent lookup design: model/RestartParent.tla.
  */
+
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 
 export type RestartInput = {
   pid: number;
@@ -11,7 +16,7 @@ export type RestartInput = {
   sessionFile?: string;
   /** $TMUX_PANE */
   pane?: string;
-  /** /proc/<ppid>/comm */
+  /** parentComm(ppid): a name, or a path on macOS */
   parent: string;
   cwd: string;
 };
@@ -35,10 +40,11 @@ export function restartPlan(i: RestartInput): RestartPlan {
     `n=0; while kill -0 ${i.pid} 2>/dev/null && [ $n -lt ${MAX_WAIT_STEPS} ]; do sleep 0.1; n=$((n+1)); done; ` +
     `if kill -0 ${i.pid} 2>/dev/null; then exit 1; fi; `;
 
-  if (SHELLS.has(i.parent.replace(/^-/, ""))) {
+  const name = basename(i.parent);
+  if (SHELLS.has(name.replace(/^-/, ""))) {
     return { action: "restart", setup: [], helper: `${wait}tmux send-keys -t ${pane} ${quote(` ${pi}`)} Enter` };
   }
-  if (i.parent.startsWith("tmux")) {
+  if (name.startsWith("tmux")) {
     return {
       action: "restart",
       setup: [["tmux", "set", "-p", "-t", i.pane, "remain-on-exit", "on"]],
@@ -48,6 +54,14 @@ export function restartPlan(i: RestartInput): RestartPlan {
     };
   }
   return { action: "skip", reason: `parent ${i.parent}` };
+}
+
+/** Name of process <pid>: /proc on Linux, ps on macOS (no /proc). "unknown" if both fail. */
+export function parentComm(pid: number): string {
+  try { return readFileSync(`/proc/${pid}/comm`, "utf8").trim(); } catch {}
+  try {
+    return execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || "unknown";
+  } catch { return "unknown"; }
 }
 
 export function encodeLogLine(e: LogEntry): string {

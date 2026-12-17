@@ -34,7 +34,7 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { encodeLogLine, parseLog, restartPlan, summarize } from "../reload-all-lib/restart.ts";
+import { encodeLogLine, parentComm, parseLog, restartPlan, summarize } from "../reload-all-lib/restart.ts";
 import { decide, encodeSignal, parseSignal, type Kind } from "../reload-all-lib/signal.ts";
 
 const FILE = "reload.signal";
@@ -67,10 +67,6 @@ export default function (pi: ExtensionAPI) {
     writeFileSync(tmp, encodeSignal({ pid: process.pid, ts: Date.now(), kind, from }));
     renameSync(tmp, join(dir(), FILE));
   };
-  const parentName = () => {
-    try { return readFileSync(`/proc/${process.ppid}/comm`, "utf8").trim(); } catch { return "unknown"; }
-  };
-
   /** Starts the helper and shuts down; on a skip, warns and keeps running. Returns true on a restart. */
   const restartSelf = (ctx: ExtensionContext): boolean => {
     const file = ctx.sessionManager.getSessionFile();
@@ -79,7 +75,7 @@ export default function (pi: ExtensionAPI) {
       pid: process.pid,
       sessionFile: file && existsSync(file) ? file : undefined,
       pane,
-      parent: parentName(),
+      parent: parentComm(process.ppid),
       cwd: ctx.cwd,
     });
     if (plan.action === "skip") {
