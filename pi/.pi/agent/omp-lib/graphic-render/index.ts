@@ -56,7 +56,7 @@ import {
 	replaceImagePaths,
 	replaceImageTokens,
 } from "./attachments.ts";
-import { isPlaceholderTerminal, parseKittyImage, stripKittyApc } from "./kitty-tmux.ts";
+import { isPlaceholderTerminal, noImageTerminal, parseKittyImage, stripKittyApc } from "./kitty-tmux.ts";
 import { TmuxImages } from "./tmux-images.ts";
 import { type Embed, fetchSource, sniffImageMime } from "./embed.ts";
 import { FigureOrder, type Picture, replyView } from "./figure.ts";
@@ -276,8 +276,14 @@ class AttachmentStrip implements Component {
 }
 
 export function graphicRenderModule(pi: ExtensionAPI) {
-	const tmuxBlocker = process.env.TMUX ? tmuxImageBlocker() : undefined;
-	if (process.env.TMUX && !tmuxBlocker) enableTmuxImages();
+	const noImages = noImageTerminal(process.env);
+	if (noImages) {
+		// pi picked kitty from a leaked KITTY_WINDOW_ID: show the text label, not empty rows.
+		process.env.PI_IMAGE_PROTOCOL ??= "none";
+		resetCapabilitiesCache();
+	}
+	const tmuxBlocker = process.env.TMUX && !noImages ? tmuxImageBlocker() : undefined;
+	if (process.env.TMUX && !noImages && !tmuxBlocker) enableTmuxImages();
 
 	/** False after session_shutdown: pi's session objects then throw, and replies drawn earlier must not use them. */
 	let alive = true;

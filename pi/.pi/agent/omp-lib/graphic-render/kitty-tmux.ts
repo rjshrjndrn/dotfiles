@@ -144,6 +144,19 @@ export function stripKittyApc(text: string): string {
 	return text.replace(/(?<!\x1b)\x1b_G[^\x1b]*\x1b\\/g, "");
 }
 
+/**
+ * True where nothing draws kitty images: inside nvim :terminal (it drops kitty
+ * APCs), or where KITTY_WINDOW_ID leaked through another program. pi-tui then
+ * picks kitty and keeps empty rows. omp trusts KITTY_WINDOW_ID only with
+ * TERM=xterm-kitty, no TERM_PROGRAM, or a multiplexer; this uses the same rule.
+ */
+export function noImageTerminal(env: Record<string, string | undefined>): boolean {
+	if (env.NVIM) return true;
+	if (!env.KITTY_WINDOW_ID || env.TMUX || env.TERM === "xterm-kitty") return false;
+	const program = env.TERM_PROGRAM?.toLowerCase();
+	return !!program && !["kitty", "ghostty", "wezterm"].includes(program);
+}
+
 /** True when the terminal outside tmux draws kitty Unicode placeholders. */
 export function isPlaceholderTerminal(tmuxClient: string): boolean {
 	return /kitty|ghostty/i.test(tmuxClient);
