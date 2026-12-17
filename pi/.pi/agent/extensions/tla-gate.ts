@@ -59,8 +59,13 @@ export default function tlaGate(pi: ExtensionAPI) {
 		}
 		if (!isToolCallEventType("edit", event) && !isToolCallEventType("write", event)) return;
 		const abs = toolPath(event.input.path, ctx.cwd);
-		const all = configs.lookupAll(abs);
-		const real = realPath(abs);
+		let real: string;
+		try {
+			real = realPath(abs); // the file that the write changes, through symlinks
+		} catch (e) {
+			return { block: true, reason: `tla-gate cannot resolve the path: ${(e as Error).message}` };
+		}
+		const all = configs.lookupAll(real);
 		const broken = all.find((l) => "error" in l && real !== join(l.dir, CONFIG_DIR_NAME, CONFIG_FILE));
 		if (broken && "error" in broken) {
 			return { block: true, reason: `tla-gate config is broken. Fix it, then run /reload: ${broken.error}` };
@@ -70,7 +75,7 @@ export default function tlaGate(pi: ExtensionAPI) {
 			calls = all.flatMap((l) =>
 				"error" in l
 					? []
-					: classify(abs, ctx.cwd, l.guards, l.dir).map(({ guard, kind }) => ({
+					: classify(real, ctx.cwd, l.guards, l.dir).map(({ guard, kind }) => ({
 							name: key(l.dir, guard),
 							guard: guard.name,
 							dir: l.dir,

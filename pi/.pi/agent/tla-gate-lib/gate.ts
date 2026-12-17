@@ -1,7 +1,7 @@
 // Gate decisions. The rules come from the batch-aware model (model/TlaGate.tla):
 //   - block a code edit when the spec on disk has not passed (NoUncheckedCodeWrite)
 //   - never allow a spec edit and a code edit of one guard in one message
-import { realpathSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, matchesGlob, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,13 +27,30 @@ export function toolPath(path: string, cwd: string): string {
 	return resolve(cwd, p);
 }
 
-/** The real path through symlinks. For a file that does not exist yet, use its nearest folder that exists. */
-export function realPath(abs: string): string {
+const MAX_HOPS = 40; // Linux follows at most 40 links in one path
+
+/**
+ * The real path through symlinks: the file that fs.writeFile changes. For a file that
+ * does not exist yet, use its nearest folder that exists. A dangling link is followed
+ * to its target, because writeFile creates the target. Throws on a link loop.
+ */
+export function realPath(abs: string, hops = 0): string {
 	try {
 		return realpathSync(abs);
-	} catch {
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ELOOP") throw new Error(`symlink loop at ${abs}`);
 		const parent = dirname(abs);
-		return parent === abs ? abs : join(realPath(parent), basename(abs));
+		if (parent === abs) return abs;
+		const here = join(realPath(parent, hops), basename(abs));
+		let link: string;
+		try {
+			if (!lstatSync(here).isSymbolicLink()) return here;
+			link = readlinkSync(here);
+		} catch {
+			return here;
+		}
+		if (hops >= MAX_HOPS) throw new Error(`symlink loop at ${abs}: more than ${MAX_HOPS} links`);
+		return realPath(resolve(dirname(here), link), hops + 1);
 	}
 }
 
