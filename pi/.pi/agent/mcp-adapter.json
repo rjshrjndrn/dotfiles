@@ -1,4 +1,5 @@
 {
+  "settings": { "namespaceProxyTools": false },
   "mcpServers": {
     "exa": { "includeTools": ["web_search_exa", "web_fetch_exa"] },
     "tinyfish": { "includeTools": ["search", "fetch_content"] },
