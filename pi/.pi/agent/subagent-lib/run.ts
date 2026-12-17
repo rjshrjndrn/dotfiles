@@ -6,7 +6,7 @@ import { type Activity, callLabel, errorSummary } from "../omp-lib/line.ts";
 
 export type Task = { task: string; model?: string; tools?: string; sessionFile?: string };
 export type Parent = { model?: string; thinking?: string };
-export type Usage = { input: number; output: number; cost: number; turns: number };
+export type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; cost: number; turns: number };
 export type Parsed = { text: string; model?: string; usage: Usage; error?: string; stopReason?: string };
 export type Exit = { exitCode: number | null; signal: string | null; parsed: Parsed; stderr: string; killed: boolean };
 
@@ -24,7 +24,7 @@ export function buildArgs(t: Task, parent: Parent): string[] {
   return args;
 }
 
-const newParsed = (): Parsed => ({ text: "", usage: { input: 0, output: 0, cost: 0, turns: 0 } });
+const newParsed = (): Parsed => ({ text: "", usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, cost: 0, turns: 0 } });
 
 const parseJson = (line: string): any => {
   try {
@@ -40,6 +40,8 @@ function foldUsage(r: Parsed, ev: any): void {
   if (m?.role !== "assistant") return;
   r.usage.turns++;
   r.usage.input += m.usage?.input ?? 0;
+  r.usage.cacheRead += m.usage?.cacheRead ?? 0;
+  r.usage.cacheWrite += m.usage?.cacheWrite ?? 0;
   r.usage.output += m.usage?.output ?? 0;
   r.usage.cost += m.usage?.cost?.total ?? 0;
   r.model ??= m.model;
@@ -63,8 +65,12 @@ function cutBytes(text: string, maxBytes: number): string {
   return `${head}\n\n[truncated: ${total} bytes, showing first ${maxBytes}]`;
 }
 
-const costLine = (id: string, r: Parsed) =>
-  `[${id}: ${r.model ?? "?"}, ${r.usage.input} in / ${r.usage.output} out, $${r.usage.cost.toFixed(2)}]`;
+/** "in" is the full input; the cache split shows whether a resumed child used the cache. */
+const costLine = (id: string, r: Parsed) => {
+  const { input, cacheRead, cacheWrite, output, cost } = r.usage;
+  const split = cacheRead || cacheWrite ? ` (${cacheRead} cache read, ${cacheWrite} cache write)` : "";
+  return `[${id}: ${r.model ?? "?"}, ${input + cacheRead + cacheWrite} in${split} / ${output} out, $${cost.toFixed(2)}]`;
+};
 
 export function formatResult(id: string, r: Parsed): string {
   return `${r.text}\n\n${costLine(id, r)}`;

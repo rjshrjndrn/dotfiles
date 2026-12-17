@@ -80,7 +80,14 @@ describe("parseOutput", () => {
     const r = parseOutput(out);
     expect(r.text).toBe("final");
     expect(r.model).toBe("claude-fable-5-2");
-    expect(r.usage).toEqual({ input: 2000, output: 400, cost: 0.30000000000000004, turns: 2 });
+    expect(r.usage).toEqual({ input: 2000, cacheRead: 0, cacheWrite: 0, output: 400, cost: 0.30000000000000004, turns: 2 });
+  });
+
+  it("sums cache read and cache write over turns", () => {
+    const turn = (cacheRead: number, cacheWrite: number) =>
+      JSON.stringify({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 1, cacheRead, cacheWrite, output: 5, cost: { total: 0 } } } });
+    const r = parseOutput([turn(0, 4000), turn(4000, 300)].join("\n"));
+    expect(r.usage).toMatchObject({ input: 2, cacheRead: 4000, cacheWrite: 4300 });
   });
 
   it("reports an error stop", () => {
@@ -96,6 +103,17 @@ describe("formatResult", () => {
   it("appends one cost line", () => {
     const r = parseOutput(ev("looks good", 0.41));
     expect(formatResult("sub-3", r)).toBe("looks good\n\n[sub-3: claude-fable-5-2, 1000 in / 200 out, $0.41]");
+  });
+
+  /** A resumed child sends most of its input from the cache: the line must show it, or reuse cannot be judged. */
+  it("counts cache tokens as input and shows the split", () => {
+    const r = parseOutput(
+      JSON.stringify({
+        type: "message_end",
+        message: { role: "assistant", model: "claude-fable-5-2", content: [{ type: "text", text: "ok" }], usage: { input: 2, cacheRead: 50000, cacheWrite: 4000, output: 200, cost: { total: 0.41 } } },
+      }),
+    );
+    expect(formatResult("sub-3", r)).toBe("ok\n\n[sub-3: claude-fable-5-2, 54002 in (50000 cache read, 4000 cache write) / 200 out, $0.41]");
   });
 });
 
