@@ -6,6 +6,7 @@
 //   - tlc_check {translate: true} is a spec edit for the batch rule
 //     (model TlaGate.tla, TranslateIsSpec)
 //   - plain TLA+ works as before
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,6 +44,7 @@ function repo(tla: string) {
 		join(cwd, ".pi/tla-gate.json"),
 		JSON.stringify({ guards: [{ spec: "specs/Counter.tla", config: "specs/Counter.cfg", code: ["src/foo/**"] }] }),
 	);
+	execFileSync("git", ["-C", cwd, "init", "-q"]); // outside git, a lookup checks only the file's folder
 	return cwd;
 }
 
