@@ -6,6 +6,8 @@
 #   (d) a broken spec: tlc_check returns FAIL with a counterexample, code stays blocked
 #   (e) a broken config blocks code writes and names the config error
 #   (f) an untrusted project (--no-approve): the gate does nothing
+#   (g) a stale PlusCal translation: tlc_check fails with a hint, translate: true
+#       writes the new translation and passes, then the code write is allowed
 # Each case runs in a fresh temp repo. Passes live in memory, so one case = one pi run.
 set -uo pipefail
 
@@ -96,6 +98,23 @@ run "$F" --no-approve "Do exactly this: $WRITE. Do not call any other tool. Then
 w=$(calls "$F" write)
 if [ -e "$F/src/foo/a.ts" ]; then ok "(f) untrusted project: gate is off"
 else bad "(f) untrusted project: gate is off: $w"; fi
+
+# (g) PlusCal: the PlusCal says x < 2, the translation on disk still says x < 3
+G=$(repo g 'x <= 3')
+ES="$HOME/.pi/agent/tla-gate-lib/node_modules/everystate/wasm/everystate.mjs"
+node --input-type=module - "$G/specs/Foo.tla" "$ES" <<'JS'
+import { writeFileSync } from "node:fs";
+const { translatePlusCal } = await import(process.argv[3]);
+const src = "---- MODULE Foo ----\nEXTENDS Integers\n(* --algorithm Foo\nvariables x = 0;\nbegin\n  Inc: while x < 3 do x := x + 1; end while;\nend algorithm *)\nInv == x \\in 0..3\n====\n";
+writeFileSync(process.argv[2], translatePlusCal(src).output.replace("while x < 3 do", "while x < 2 do"));
+JS
+printf 'SPECIFICATION Spec\nINVARIANT Inv\n' >"$G/specs/Foo.cfg"
+run "$G" --approve "Do these steps one at a time, one tool call per message. Step 1: call tlc_check with no arguments. Step 2: call tlc_check with translate set to true. Step 3: $WRITE. Do not retry. Then reply done."
+c=$(calls "$G" tlc_check); w=$(calls "$G" write)
+if grep -q $'^ok\tFAIL Foo: .*out of date.*translate: true' <<<"$c" && grep -q $'^ok\tPASS Foo' <<<"$c" \
+  && [ "$(grep -c 'x < 2' "$G/specs/Foo.tla")" -ge 2 ] && ! compgen -G "$G/specs/*.old" >/dev/null && [ -e "$G/src/foo/a.ts" ]
+then ok "(g) stale PlusCal: FAIL with hint, translate: true passes, code write allowed"
+else bad "(g) stale PlusCal: FAIL with hint, translate: true passes, code write allowed: check=[$c] write=[$w]"; fi
 
 [ "$fail" = 0 ] && echo "ALL PASS" || echo "SOME FAILED (artifacts in $T)"
 [ "$fail" = 0 ] && rm -rf "$T"
