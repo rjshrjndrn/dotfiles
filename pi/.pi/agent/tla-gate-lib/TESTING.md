@@ -37,6 +37,8 @@ The rules come from the model `model/TlaGate.tla`.
 - No config, or an untrusted session: the gate does nothing. A broken
   config blocks every edit under its own folder, also under a valid
   nested config, except to its own file.
+- `tlc_check` runs everystate on half the cores, at nice 10.
+  `TLA_GATE_WORKERS=<n>` sets another number of workers.
 
 ## Model
 
@@ -48,6 +50,8 @@ cd ~/.pi/agent/tla-gate-lib/model
 ```
 
 `TlaGateDeep.cfg` (131M states, about 95 s) is for a run by hand.
+With no `-workers`, everystate searches on 1 core. To keep the desktop
+quick on a big run, use `nice -n 19 … -workers 4`, not `-workers auto`.
 
 ## Unit tests
 
@@ -108,7 +112,9 @@ with no tool call, run the suite again before you look for a bug.
 
 ## Results (2026-12-17, pi 1.10.0, everystate 0.4.12, Haiku 4.5)
 
-- Unit: 93 tests pass in 8 s.
+- Unit: 97 tests pass in 8 s.
+- CPU: a `TlaGateDeep.cfg` check through `runCheck` ran at nice 10
+  with 10 threads (8 workers on 16 cores) and used 526% CPU.
 - Live: a to j pass, but not all in one run. In each of 3 runs one
   case failed (i, g, then c): the model stopped after step 1 with
   "Ready for step 2". The controls fail as expected.
