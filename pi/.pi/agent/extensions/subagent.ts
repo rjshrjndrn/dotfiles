@@ -158,6 +158,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "subagent_ctl",
+    exposure: "deferred",
     label: "Subagent control",
     description:
       "Manage subagents of this session. list: all subagents with state, age, model and task. " +

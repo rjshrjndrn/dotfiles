@@ -47,6 +47,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "switch_session",
+    exposure: "deferred",
     label: "Switch Session",
     description:
       "Switch pi to another session, like /resume. Use when the user asks to switch, go to, " +

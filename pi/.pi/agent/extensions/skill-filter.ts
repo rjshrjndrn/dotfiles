@@ -47,6 +47,7 @@ export default function skillFilter(pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "skill_search",
+    exposure: "deferred",
     label: "Skill Search",
     description:
       "Search the skills that are hidden in this project by plain words about the task. " +

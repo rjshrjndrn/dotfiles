@@ -852,6 +852,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "acm_status",
+    exposure: "deferred",
     label: "ACM Status",
     description: "Show current ACM state: context usage, cleared tool results, tokens saved.",
     promptSnippet: "acm_status: Show context usage, cleared entries, tokens saved by ACM.",
@@ -884,6 +885,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "acm_graph_status",
+    exposure: "deferred",
     label: "ACM Graph Status",
     description: "Show session graph stats: node/edge counts, top files, recent tool results.",
     promptSnippet: "acm_graph_status: Show the session graph database stats.",
@@ -975,6 +977,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "acm_slide",
+    exposure: "deferred",
     label: "ACM Slide",
     description:
       "Sliding window compaction. Resets branch head to cutoff point. " +
@@ -1219,6 +1222,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "acm_map",
+    exposure: "deferred",
     label: "ACM Map",
     description: "Show all context entries with their IDs, roles, and content previews. Use before acm_pin to discover entry IDs.",
     promptSnippet: "acm_map: List entries with IDs. Call before acm_pin.",
@@ -1243,6 +1247,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "acm_pin",
+    exposure: "deferred",
     label: "ACM Pin",
     description: `Pin/unpin messages to protect from clearing and sliding. Use acm_map first to discover entry IDs. Supports prefix matching (first 4+ chars).
 Single: { entryId: "abc123", action: "pin" }
@@ -1304,6 +1309,7 @@ Batch:   { entryIds: ["abc1", "def2", "ghi3"], action: "pin" }`,
 
   pi.registerTool({
     name: "acm_compact_messages",
+    exposure: "deferred",
     label: "ACM Compact Messages",
     description:
       "Compact large assistant/user messages to keyword summaries with entry ID pointers. " +
@@ -1390,6 +1396,7 @@ Batch:   { entryIds: ["abc1", "def2", "ghi3"], action: "pin" }`,
 
   pi.registerTool({
     name: "acm_save_memory",
+    exposure: "deferred",
     label: "Save to Project Memory",
     description:
       "Save a note to project memory. Persists across sessions and appears in session briefing. " +
@@ -1421,6 +1428,7 @@ Batch:   { entryIds: ["abc1", "def2", "ghi3"], action: "pin" }`,
 
   pi.registerTool({
     name: "acm_collect_garbage",
+    exposure: "deferred",
     label: "ACM Collect Garbage",
     description:
       "Garbage-collect the project memory: remove stale sessions (dead worktrees), old tool events, " +
@@ -1459,6 +1467,7 @@ Batch:   { entryIds: ["abc1", "def2", "ghi3"], action: "pin" }`,
 
   pi.registerTool({
     name: "acm_forget",
+    exposure: "deferred",
     label: "ACM Forget",
     description:
       "Delete specific entries from recall index and project graph by query or ID. " +
