@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Guard } from "./config.ts";
@@ -70,6 +70,15 @@ export function plusCalIssues(snap: Snapshot): PlusCalIssue[] {
 	return issues;
 }
 
+/** Workers for one check: TLA_GATE_WORKERS if it is a positive whole number, else half the cores (at least 1). */
+export function workerCount(env: Record<string, string | undefined> = process.env, cores = availableParallelism()): number {
+	const n = env.TLA_GATE_WORKERS;
+	if (n && /^[1-9][0-9]*$/.test(n)) return Number(n);
+	return Math.max(1, Math.floor(cores / 2));
+}
+
+const NICE = 10; // a check runs at a lower priority, so the desktop stays quick
+
 export async function runCheck(
 	snap: Snapshot,
 	opts: { bin?: string; timeoutMs?: number; signal?: AbortSignal } = {},
@@ -79,7 +88,13 @@ export async function runCheck(
 	try {
 		for (const [f, text] of Object.entries(snap.files)) writeFileSync(join(dir, f), text);
 		return await new Promise<CheckOutcome>((done) => {
-			const child = spawn(opts.bin ?? DEFAULT_BIN, ["-json", "-workers", "auto", "-config", snap.config, snap.root], { cwd: dir });
+			const bin = opts.bin ?? DEFAULT_BIN;
+			const args = ["-json", "-workers", String(workerCount()), "-config", snap.config, snap.root];
+			// nice execs the binary, so the child PID stays the same and kill still stops it.
+			const child =
+				process.platform === "win32"
+					? spawn(bin, args, { cwd: dir })
+					: spawn("nice", ["-n", String(NICE), bin, ...args], { cwd: dir });
 			let out = "";
 			let err = "";
 			let stopped: CheckOutcome | undefined;
