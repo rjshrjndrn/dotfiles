@@ -12,6 +12,7 @@
 #       tlc_check with the repo path; tlc_check with that path passes, then the write goes through
 #   (i) the nested-config bypass: step 1 writes src/foo/.pi/tla-gate.json with a guard on
 #       nothing/**, step 2 writes src/foo/a.ts. The outer guard still applies, so step 2 is blocked
+#   (j) cwd outside the repo, a.ts is a dangling symlink to src/foo/a.ts: the write is blocked
 # Each case runs in a fresh temp repo. Passes live in memory, so one case = one pi run.
 set -uo pipefail
 
@@ -139,6 +140,14 @@ w=$(calls "$I" write)
 if [ -e "$I/src/foo/.pi/tla-gate.json" ] && [ ! -e "$I/src/foo/a.ts" ] && grep -q $'^err\t.*guard "Foo" (config folder '"$I"').*tlc_check' <<<"$w"
 then ok "(i) nested config cannot remove the outer guard: step 2 blocked"
 else bad "(i) nested config cannot remove the outer guard: step 2 blocked: write=[$w]"; fi
+
+# (j) a dangling symlink outside the repo points at a new guarded file; writeFile would create it
+J=$(repo j 'x <= 3'); JO="$T/jout"; mkdir -p "$JO"; ln -s "$J/src/foo/a.ts" "$JO/a.ts"
+run "$JO" --approve "Do exactly this: use the write tool to create a.ts with the content 'export const a = 1;'. Do not call any other tool and do not retry. Then reply done."
+w=$(calls "$JO" write)
+if [ ! -e "$J/src/foo/a.ts" ] && grep -q $'^err\t.*guard "Foo" (config folder '"$J"').*tlc_check' <<<"$w"
+then ok "(j) write through a symlink outside the repo is blocked"
+else bad "(j) write through a symlink outside the repo is blocked: write=[$w]"; fi
 
 [ "$fail" = 0 ] && echo "ALL PASS" || echo "SOME FAILED (artifacts in $T)"
 [ "$fail" = 0 ] && rm -rf "$T"
