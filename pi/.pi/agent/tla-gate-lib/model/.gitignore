@@ -1,0 +1,2 @@
+# Backup that the PlusCal translator writes on each run.
+*.old
