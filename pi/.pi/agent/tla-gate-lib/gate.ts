@@ -1,7 +1,10 @@
 // Gate decisions. The rules come from the batch-aware model (model/TlaGate.tla):
 //   - block a code edit when the spec on disk has not passed (NoUncheckedCodeWrite)
 //   - never allow a spec edit and a code edit of one guard in one message
-import { dirname, extname, isAbsolute, matchesGlob, relative, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, extname, isAbsolute, join, matchesGlob, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Guard } from "./config.ts";
 
 export type Kind = "spec" | "code";
@@ -9,14 +12,37 @@ export type Match = { guard: Guard; kind: Kind };
 export type Call = { name: string; kind: Kind; passed: boolean };
 export type Decision = { allow: true } | { allow: false; reason: string };
 
+/** The path that pi's edit and write tools use (resolveToCwd in pi's path-utils). */
+function toolPath(path: string, cwd: string): string {
+	let p = path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
+	if (p.startsWith("@")) p = p.slice(1);
+	if (p === "~") p = homedir();
+	else if (p.startsWith("~/")) p = join(homedir(), p.slice(2));
+	else if (p.startsWith("file://")) p = fileURLToPath(p);
+	return resolve(cwd, p);
+}
+
+/** The real path through symlinks. For a file that does not exist yet, use its nearest folder that exists. */
+function realPath(abs: string): string {
+	try {
+		return realpathSync(abs);
+	} catch {
+		const parent = dirname(abs);
+		return parent === abs ? abs : join(realPath(parent), basename(abs));
+	}
+}
+
 /** The guards that a file path belongs to, as spec file or as guarded code. */
 export function classify(path: string, cwd: string, guards: Guard[]): Match[] {
-	const abs = resolve(cwd, path);
-	const rel = relative(cwd, abs);
+	const realCwd = realPath(resolve(cwd));
+	const abs = realPath(toolPath(path, cwd));
+	const rel = relative(realCwd, abs);
 	const inCwd = rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 	const matches: Match[] = [];
 	for (const guard of guards) {
-		const specFile = abs === guard.config || (dirname(abs) === dirname(guard.spec) && [".tla", ".cfg"].includes(extname(abs)));
+		const config = realPath(guard.config);
+		const specDir = realPath(dirname(guard.spec));
+		const specFile = abs === config || (dirname(abs) === specDir && [".tla", ".cfg"].includes(extname(abs)));
 		if (specFile) matches.push({ guard, kind: "spec" });
 		else if (inCwd && guard.code.some((g) => matchesGlob(rel, g))) matches.push({ guard, kind: "code" });
 	}

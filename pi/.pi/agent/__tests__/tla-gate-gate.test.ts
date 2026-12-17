@@ -1,5 +1,8 @@
 // tla-gate decisions. Each test maps to the model (tla-gate-lib/model/TlaGate.tla).
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Guard } from "../tla-gate-lib/config.ts";
 import { classify, MessageGate, PassStore } from "../tla-gate-lib/gate.ts";
 
@@ -27,6 +30,54 @@ describe("classify", () => {
 		expect(classify("src/bar/deep/x.ts", cwd, guards)).toEqual([]);
 		expect(classify("specs/README.md", cwd, guards)).toEqual([]);
 		expect(classify("/elsewhere/src/foo/a.ts", cwd, guards)).toEqual([]);
+	});
+});
+
+// The same file can have many paths: through a symlink (~/.pi/agent links into
+// ~/dotfiles), or in the forms that pi's edit and write tools accept (~, @, file://).
+// The gate must see the file, not the path.
+describe("classify: one file, many paths", () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "tla-gate-paths-")));
+	const repo = join(root, "repo");
+	mkdirSync(join(repo, "specs"), { recursive: true });
+	mkdirSync(join(repo, "src/foo"), { recursive: true });
+	writeFileSync(join(repo, "specs/Foo.tla"), "");
+	writeFileSync(join(repo, "specs/Foo.cfg"), "");
+	writeFileSync(join(repo, "src/foo/a.ts"), "");
+	symlinkSync(join(repo, "src"), join(root, "srclink"));
+	symlinkSync(repo, join(root, "repolink"));
+	const g: Guard = { name: "Foo", spec: join(repo, "specs/Foo.tla"), config: join(repo, "specs/Foo.cfg"), code: ["src/foo/**"] };
+	const home = process.env.HOME;
+	afterEach(() => {
+		process.env.HOME = home;
+	});
+
+	it("finds code through a symlinked folder", () => {
+		expect(classify(join(root, "srclink/foo/a.ts"), repo, [g])).toEqual([{ guard: g, kind: "code" }]);
+	});
+
+	it("finds a new code file through a symlinked folder", () => {
+		expect(classify(join(root, "srclink/foo/new/b.ts"), repo, [g])).toEqual([{ guard: g, kind: "code" }]);
+	});
+
+	it("finds a spec file through a symlinked folder", () => {
+		expect(classify(join(root, "repolink/specs/Foo.tla"), repo, [g])).toEqual([{ guard: g, kind: "spec" }]);
+	});
+
+	it("works when pi runs in a symlinked folder", () => {
+		expect(classify("src/foo/a.ts", join(root, "repolink"), [g])).toEqual([{ guard: g, kind: "code" }]);
+		const linked: Guard = { ...g, spec: join(root, "repolink/specs/Foo.tla"), config: join(root, "repolink/specs/Foo.cfg") };
+		expect(classify(join(repo, "specs/Foo.tla"), join(root, "repolink"), [linked])).toEqual([{ guard: linked, kind: "spec" }]);
+	});
+
+	it("reads ~, @ and file:// paths the way pi's tools do", () => {
+		process.env.HOME = root;
+		expect(classify("~/repo/src/foo/a.ts", repo, [g])).toEqual([{ guard: g, kind: "code" }]);
+		expect(classify("@src/foo/a.ts", repo, [g])).toEqual([{ guard: g, kind: "code" }]);
+		expect(classify(`file://${join(repo, "src/foo/a.ts")}`, repo, [g])).toEqual([{ guard: g, kind: "code" }]);
+		// pi writes "foo\u00A0bar" to the folder "foo bar".
+		const spaced: Guard = { ...g, code: ["src/foo bar/**"] };
+		expect(classify("src/foo\u00A0bar/x.ts", repo, [spaced])).toEqual([{ guard: spaced, kind: "code" }]);
 	});
 });
 
