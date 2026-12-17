@@ -285,31 +285,42 @@ describe("next rule in the system prompt", () => {
 		expect(NEXT_RULE.trim().split(/\s+/).length).toBeLessThanOrEqual(40);
 	});
 
-	it("adds the rule in the TUI", async () => {
+	// Spec: omp-lib/model/PromptChain.tla. A returned systemPrompt is a forced prompt, and
+	// pi then drops the edits of later handlers (skill-filter). So the rule is a section.
+	const turn = (sections?: Record<string, string>) => ({ systemPrompt: base, systemPromptOptions: { sections } });
+
+	it("adds the rule as a section in the TUI, and returns no prompt", async () => {
 		const pi = fakePi();
 		predictionModule(pi as any, deps, {});
-		const out: any = await pi.call("before_agent_start", { systemPrompt: base }, fakeCtx().ctx);
-		expect(out.systemPrompt).toBe(base + NEXT_RULE);
+		const ev = turn({ hidden_skills: "x" });
+		expect(await pi.call("before_agent_start", ev, fakeCtx().ctx)).toBeUndefined();
+		expect(ev.systemPromptOptions.sections).toEqual({ hidden_skills: "x", next_message: NEXT_RULE.trim() });
 	});
 
-	it("gives the same prompt on each turn", async () => {
+	it("makes the sections object when it is missing", async () => {
 		const pi = fakePi();
 		predictionModule(pi as any, deps, {});
-		const a: any = await pi.call("before_agent_start", { systemPrompt: base }, fakeCtx().ctx);
-		const b: any = await pi.call("before_agent_start", { systemPrompt: base }, fakeCtx().ctx);
-		expect(b.systemPrompt).toBe(a.systemPrompt);
+		const ev = turn(undefined);
+		await pi.call("before_agent_start", ev, fakeCtx().ctx);
+		expect(ev.systemPromptOptions.sections).toEqual({ next_message: NEXT_RULE.trim() });
 	});
 
-	it("does not add the rule two times", async () => {
+	it("gives the same section on each turn", async () => {
 		const pi = fakePi();
 		predictionModule(pi as any, deps, {});
-		expect(await pi.call("before_agent_start", { systemPrompt: base + NEXT_RULE }, fakeCtx().ctx)).toBeUndefined();
+		const a = turn({});
+		const b = turn({});
+		await pi.call("before_agent_start", a, fakeCtx().ctx);
+		await pi.call("before_agent_start", b, fakeCtx().ctx);
+		expect(b.systemPromptOptions.sections).toEqual(a.systemPromptOptions.sections);
 	});
 
 	it.each(["print", "rpc", "json"])("adds no rule in %s mode (no input box)", async (mode) => {
 		const pi = fakePi();
 		predictionModule(pi as any, deps, {});
-		expect(await pi.call("before_agent_start", { systemPrompt: base }, fakeCtx({ mode }).ctx)).toBeUndefined();
+		const ev = turn({});
+		expect(await pi.call("before_agent_start", ev, fakeCtx({ mode }).ctx)).toBeUndefined();
+		expect(ev.systemPromptOptions.sections).toEqual({});
 	});
 
 	it("adds no rule in a subagent", () => {

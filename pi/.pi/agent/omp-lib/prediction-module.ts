@@ -56,9 +56,12 @@ export function predictionModule(
 	});
 
 	// O17: the main agent writes the guess in a <next> tag. The rule text is fixed (cache).
+	// A section, not a returned systemPrompt: pi treats that as a forced prompt and drops
+	// the edits of later handlers, such as skill-filter (spec: model/PromptChain.tla).
 	pi.on("before_agent_start", (event, ctx) => {
-		if (!inTui(ctx) || event.systemPrompt.endsWith(NEXT_RULE)) return;
-		return { systemPrompt: event.systemPrompt + NEXT_RULE };
+		if (!inTui(ctx)) return;
+		const opts = event.systemPromptOptions;
+		opts.sections = { ...opts.sections, next_message: NEXT_RULE.trim() };
 	});
 
 	// Remove the tag in every mode, so the history never holds it (same prefix next turn).
