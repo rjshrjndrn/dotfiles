@@ -1,17 +1,88 @@
-// Reads <cwd>/<dirName>/tla-gate.json. A guard maps a TLA+ spec to the code it guards.
-// Pi idiom: the extension passes CONFIG_DIR_NAME as dirName, and the config counts
-// only in a trusted project (ctx.isProjectTrusted()).
-import { existsSync, readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+// Reads <dir>/<dirName>/tla-gate.json. A guard maps a TLA+ spec to the code it guards.
+// Pi idiom: the extension passes CONFIG_DIR_NAME as dirName.
+// findConfigDir finds <dir> from the edited file; ConfigCache reads each config one time.
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 
 export type Guard = {
 	name: string;
 	spec: string; // absolute path of the root .tla module
 	config: string; // absolute path of the .cfg file
-	code: string[]; // globs, relative to cwd
+	code: string[]; // globs, relative to the folder that holds the config folder
 };
 
 export const CONFIG_FILE = "tla-gate.json";
+
+export type Lookup = { dir: string; guards: Guard[] } | { dir: string; error: string };
+
+/** The real path of the file's folder, or of its nearest folder that exists. */
+function existingFolder(file: string): string {
+	let dir = dirname(resolve(file));
+	for (;;) {
+		try {
+			return realpathSync(dir);
+		} catch {
+			const up = dirname(dir);
+			if (up === dir) return dir;
+			dir = up;
+		}
+	}
+}
+
+/** The git root of a folder, or null (no repo, broken .git file, no git). No cache. */
+function gitRoot(dir: string): string | null {
+	try {
+		const out = execFileSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { stdio: ["ignore", "pipe", "ignore"], encoding: "utf8" });
+		return realpathSync(out.trim());
+	} catch {
+		return null;
+	}
+}
+
+/** The folders to search for a config, nearest first. */
+function searchPath(file: string): string[] {
+	const start = existingFolder(file);
+	const root = gitRoot(start);
+	if (!root) return [start];
+	const dirs = [start];
+	for (let d = start; d !== root; ) {
+		const up = dirname(d);
+		if (up === d) return [start]; // the root is not above the folder
+		dirs.push((d = up));
+	}
+	return dirs;
+}
+
+/** The folder that holds <dirName>/tla-gate.json for a file, or null. */
+export function findConfigDir(file: string, dirName: string, known?: (dir: string) => boolean): string | null {
+	return searchPath(file).find((d) => known?.(d) || existsSync(join(d, dirName, CONFIG_FILE))) ?? null;
+}
+
+/**
+ * Each config is read one time and kept by its folder, also when it is broken.
+ * A change or delete in the session has no effect: otherwise one message could
+ * remove a guard and then edit its code. /reload makes a new cache.
+ */
+export class ConfigCache {
+	private byDir = new Map<string, Lookup>();
+	constructor(private dirName: string) {}
+
+	lookup(file: string): Lookup | null {
+		const dir = findConfigDir(file, this.dirName, (d) => this.byDir.has(d));
+		if (!dir) return null;
+		let found = this.byDir.get(dir);
+		if (!found) {
+			try {
+				found = { dir, guards: loadConfig(dir, { trusted: true, dirName: this.dirName }) ?? [] };
+			} catch (e) {
+				found = { dir, error: (e as Error).message };
+			}
+			this.byDir.set(dir, found);
+		}
+		return found;
+	}
+}
 
 export function loadConfig(cwd: string, opts: { trusted: boolean; dirName: string }): Guard[] | null {
 	if (!opts.trusted) return null;
