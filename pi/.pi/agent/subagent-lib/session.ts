@@ -19,14 +19,21 @@ export const checkName = (name: string) =>
  * The session name for a call, or undefined for a throwaway child.
  * Default: one session for each model, so a later review round resumes it.
  * "none" asks for a throwaway child; so does a default name when the parent is not saved.
+ * A busy default goes to the first free "-2", "-3", …; a busy explicit name stays (prepare gives the error).
  */
-export function resolveSession(session: string | undefined, o: { model: string | undefined; parentSaved: boolean }): string | undefined {
+export function resolveSession(
+	session: string | undefined,
+	o: { model: string | undefined; parentSaved: boolean; busy?: (name: string) => boolean },
+): string | undefined {
 	if (session === "none") return undefined;
 	if (session !== undefined) return session;
 	if (!o.parentSaved) return undefined;
 	const id = (o.model ?? "").split("/").pop()!;
 	const slug = id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
-	return slug || "default";
+	const base = slug || "default";
+	let name = base;
+	for (let n = 2; o.busy?.(name); n++) name = `${base.slice(0, 40 - `-${n}`.length).replace(/-+$/, "")}-${n}`;
+	return name;
 }
 
 export const sessionPath = (root: string, parentId: string, name: string) => path.join(root, parentId, `${name}.jsonl`);

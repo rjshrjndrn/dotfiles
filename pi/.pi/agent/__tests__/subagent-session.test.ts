@@ -140,6 +140,25 @@ describe("resolveSession", () => {
 	it("'none' asks for a throwaway child", () => {
 		expect(resolveSession("none", saved)).toBeUndefined();
 	});
+
+	/** Two reviews at one time with one model: the second goes to the next free session, it does not fail. */
+	const busyOn = (...names: string[]) => (n: string) => names.includes(n);
+	it("no name and the default is busy: the first free -N suffix", () => {
+		expect(resolveSession(undefined, { ...saved, busy: busyOn("claude-fable-5-2") })).toBe("claude-fable-5-2-2");
+		expect(resolveSession(undefined, { ...saved, busy: busyOn("claude-fable-5-2", "claude-fable-5-2-2") })).toBe("claude-fable-5-2-3");
+	});
+	it("no name and the default is free: the default, also when a -N one is busy", () => {
+		expect(resolveSession(undefined, { ...saved, busy: busyOn("claude-fable-5-2-2") })).toBe("claude-fable-5-2");
+	});
+	it("a suffix on a 40-character default cuts the base, so the name stays valid", () => {
+		const base = "a".repeat(40);
+		const name = resolveSession(undefined, { ...saved, model: `x/${base}`, busy: busyOn(base) })!;
+		expect(name).toBe(`${"a".repeat(38)}-2`);
+		expect(checkName(name)).toBeUndefined();
+	});
+	it("an explicit busy name is kept (prepare gives the busy error)", () => {
+		expect(resolveSession("todo-review", { ...saved, busy: busyOn("todo-review") })).toBe("todo-review");
+	});
 });
 
 describe("markerFor", () => {

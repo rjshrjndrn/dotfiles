@@ -24,7 +24,7 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { buildArgs, formatEntry, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 import { formatTree, type ResultDetails, resultLine } from "../subagent-lib/tree.ts";
-import { markerFor, prepare, resolveSession } from "../subagent-lib/session.ts";
+import { markerFor, prepare, resolveSession, sessionPath } from "../subagent-lib/session.ts";
 
 const SESSION_ROOT = path.join(os.homedir(), ".pi", "agent", "subagent-sessions");
 
@@ -95,7 +95,8 @@ export default function (pi: ExtensionAPI) {
       "wait: true if your next step needs the result (returns it here). " +
       "false to run in background: you get an id now and the result arrives later as a message, " +
       "so end your turn if you have nothing else to do. " +
-      "session: the child keeps its context across calls in this session (default name: the model id, e.g. claude-fable-5-2), " +
+      "session: the child keeps its context across calls in this session (default name: the model id, e.g. claude-fable-5-2; " +
+      "if that one is busy: claude-fable-5-2-2, -3, …), " +
       "so in a later round send only what changed, not the full facts again. " +
       "Give a name (e.g. todo-review) for a new topic, or 'none' for a throwaway child. " +
       "The result starts with [name: new | round N · ctx Nk]; 'new' means the child has no earlier rounds.",
@@ -114,7 +115,8 @@ export default function (pi: ExtensionAPI) {
       };
       const cwd = path.resolve(ctx.cwd, params.cwd ?? ".");
       const sm = ctx.sessionManager;
-      const name = resolveSession(params.session, { model: params.model ?? parent.model, parentSaved: !!sm.getSessionFile() });
+      const busy = (n: string) => !!runner.busy(sessionPath(SESSION_ROOT, sm.getSessionId(), n));
+      const name = resolveSession(params.session, { model: params.model ?? parent.model, parentSaved: !!sm.getSessionFile(), busy });
       let sessionFile: string | undefined;
       if (name !== undefined) {
         // No await from here to runner.start: parallel calls on one name see each other as busy.
