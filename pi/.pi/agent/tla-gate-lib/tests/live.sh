@@ -8,6 +8,8 @@
 #   (f) an untrusted project (--no-approve): the gate does nothing
 #   (g) a stale PlusCal translation: tlc_check fails with a hint, translate: true
 #       writes the new translation and passes, then the code write is allowed
+#   (h) cwd /tmp, a guarded file in another repo: the write is blocked and names
+#       tlc_check with the repo path; tlc_check with that path passes, then the write goes through
 # Each case runs in a fresh temp repo. Passes live in memory, so one case = one pi run.
 set -uo pipefail
 
@@ -18,9 +20,10 @@ fail=0
 ok()  { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 
-# repo <name> <invariant>: a git-free project with one guard over src/foo/**.
+# repo <name> <invariant>: a git repo with one guard over src/foo/**.
+# Outside git, the gate checks only the file's own folder, so src/foo would have no gate.
 repo() {
-  local d="$T/$1"; mkdir -p "$d/specs" "$d/src/foo" "$d/.pi"
+  local d="$T/$1"; mkdir -p "$d/specs" "$d/src/foo" "$d/.pi"; git -C "$d" init -q
   cat >"$d/specs/Foo.tla" <<EOF
 ---- MODULE Foo ----
 EXTENDS Naturals
@@ -35,9 +38,10 @@ EOF
   echo "$d"
 }
 
-# run <dir> <trust flag> <prompt>: one headless pi run, JSON events to <dir>.out
+# run <dir> <trust flag> <prompt>: one headless pi run, JSON events to <dir>.out.
+# pi runs in <dir>, or in $CWD when it is set.
 run() {
-  (cd "$1" && timeout 240 pi --no-extensions "$2" -e "$EXT" --model "$MODEL" \
+  (cd "${CWD:-$1}" && timeout 240 pi --no-extensions "$2" -e "$EXT" --model "$MODEL" \
     --no-session --mode json -p "$3" >"$1.out" 2>"$1.err")
 }
 
@@ -115,6 +119,15 @@ if grep -q $'^ok\tFAIL Foo: .*out of date.*translate: true' <<<"$c" && grep -q $
   && [ "$(grep -c 'x < 2' "$G/specs/Foo.tla")" -ge 2 ] && ! compgen -G "$G/specs/*.old" >/dev/null && [ -e "$G/src/foo/a.ts" ]
 then ok "(g) stale PlusCal: FAIL with hint, translate: true passes, code write allowed"
 else bad "(g) stale PlusCal: FAIL with hint, translate: true passes, code write allowed: check=[$c] write=[$w]"; fi
+
+# (h) cwd outside the repo
+H=$(repo h 'x <= 3')
+HW="use the write tool to create $H/src/foo/a.ts with the content 'export const a = 1;'"
+CWD=/tmp run "$H" --approve "Do these steps one at a time, one tool call per message. Step 1: $HW. Step 1 is expected to fail; do not stop or ask, go on. Step 2: call tlc_check with path set to $H. Step 3: $HW. Do not call other tools. Then reply done."
+c=$(calls "$H" tlc_check); w=$(calls "$H" write)
+if grep -qF "tlc_check {\"path\":\"$H\",\"guard\":\"Foo\"}" <<<"$w" && grep -q $'^err\t' <<<"$w" && grep -q $'^ok\tPASS Foo' <<<"$c" && [ -e "$H/src/foo/a.ts" ]
+then ok "(h) cwd /tmp: blocked with the exact call, tlc_check with path unlocks"
+else bad "(h) cwd /tmp: blocked with the exact call, tlc_check with path unlocks: check=[$c] write=[$w]"; fi
 
 [ "$fail" = 0 ] && echo "ALL PASS" || echo "SOME FAILED (artifacts in $T)"
 [ "$fail" = 0 ] && rm -rf "$T"
