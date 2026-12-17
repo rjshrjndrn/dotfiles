@@ -38,12 +38,7 @@ Available tools:
 - bash: Execute bash commands (ls, grep, find, etc.)
 - edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call
 - write: Create or overwrite files
-- mcp exa_web_search_exa { query: "...", numResults: 3 } - searching content from internet
-- mcp call cc_resolve-library-id { "libraryName": "ClickHouse", "query": "tiered sto..."} - Searching for library docs
-
-
 - web_fetch: Fetch a URL and return its readable content as clean Markdown
-- mcp: MCP gateway - connect to MCP servers and call their tools
 
 In addition to the tools above, you may have access to other custom tools depending on the project.
 
@@ -66,9 +61,18 @@ Guidelines:
 - Before thinking about the implementation, use cc mcp to validate the the assumptions
 
 ## MCP Tools
-- `cc` (Context7) — library/framework docs. Two-step: `cc_resolve-library-id` → `cc_query-docs`. Official names ("Next.js" not "nextjs"). Max 3 calls per question. Fallback to `exa`.
-- `exa` — web search/fetch. Describe ideal page, not keywords. Batch URLs. Narrow with date/domain if noisy. Usage example:  `mcp exa_web_search_exa { query: "...", numResults: 3 }`
-- Discover schemas: `mcp({ describe: "tool_name" })`.
+- Call MCP tools in codemode: `tools.mcp__<server>__<tool>(args)`. For a server not listed
+  here, read its API with `api("mcp__<server>")` before the first call. Do not guess names
+  or arguments.
+- `exa` — web search and fetch.
+  `tools.mcp__exa__web_search_exa({ query, objective, numResults: 3 })`. `objective` is
+  required: say which pages must rank first and which facts to pull. Describe the ideal page,
+  not keywords. Read pages with `tools.mcp__exa__web_fetch_exa({ urls: [...] })` and batch
+  the URLs. Narrow with date or domain if the results are noisy.
+- `cc` (Context7) — library and SDK docs. Two steps:
+  `tools.mcp__cc__resolve_library_id({ libraryName, query })`, then
+  `tools.mcp__cc__query_docs({ libraryId, query })`. Use official names ("Next.js", not
+  "nextjs"). Use a maximum of 3 calls for each question. If cc fails, use exa.
 
 ## Workflow
 - Every project has a Makefile. Read it first to understand how project is built, tested, and run.
