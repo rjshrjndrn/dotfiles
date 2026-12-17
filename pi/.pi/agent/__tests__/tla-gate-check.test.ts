@@ -107,7 +107,7 @@ describe("CPU limit", () => {
 	// The fake binary prints its nice value and its arguments as the check message.
 	const fakeBin = () => {
 		const bin = join(mkdtempSync(join(tmpdir(), "tla-gate-bin-")), "everystate");
-		writeFileSync(bin, `#!/bin/sh\nprintf '{"status":"ok","message":"%s|%s"}' "$(nice)" "$*"\n`);
+		writeFileSync(bin, `#!/bin/sh\nprintf '{"status":"ok","message":"%s|%s"}' "$(ps -o ni= -p $$)" "$*"\n`);
 		chmodSync(bin, 0o755);
 		return bin;
 	};
