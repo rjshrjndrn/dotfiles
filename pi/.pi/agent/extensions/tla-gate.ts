@@ -11,14 +11,15 @@
 // Covers only the edit and write tools. bash and LSP edits are not gated.
 // tlc_check {translate: true} writes the PlusCal translation, so it is a spec edit.
 import { CONFIG_DIR_NAME, isToolCallEventType, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { Type } from "typebox";
 import { plusCalIssues, runCheck, snapshot, type CheckOutcome, type PlusCalIssue } from "../tla-gate-lib/check.ts";
 import { CONFIG_FILE, ConfigCache, type Guard } from "../tla-gate-lib/config.ts";
 import { classify, MessageGate, PassStore, realPath, toolPath, type Call } from "../tla-gate-lib/gate.ts";
 
 const CHECK_TIMEOUT_MS = 120_000;
+const GUARD_FORMAT = '{"guards":[{"name":"Foo","spec":"specs/Foo.tla","config":"specs/Foo.cfg","code":["src/foo/**"]}]}';
 
 const key = (dir: string, g: Guard) => `${dir}::${g.name}`;
 const checkCall = (dir: string, g: Guard) => `tlc_check ${JSON.stringify({ path: dir, guard: g.name })}`;
@@ -105,6 +106,9 @@ export default function tlaGate(pi: ExtensionAPI) {
 				Type.String({ description: "A file or folder in the repo whose .pi/tla-gate.json to use. Default: the cwd." }),
 			),
 			guard: Type.Optional(Type.String({ description: "Guard name. Optional when the config has one guard." })),
+			config: Type.Optional(
+				Type.String({ description: "A .cfg file name next to the guard spec, e.g. a bug variant that must fail. The run reports the result and never unlocks edits." }),
+			),
 			translate: Type.Optional(
 				Type.Boolean({ description: "Write the PlusCal translation into the .tla file before the check. This is a spec edit." }),
 			),
@@ -114,10 +118,18 @@ export default function tlaGate(pi: ExtensionAPI) {
 			if (!trusted) return text("tla-gate is off: this project is not trusted.");
 			const target = toolPath(params.path ?? ".", cwd);
 			const found = configs.lookup(target);
-			if (!found) return text(`No tla-gate config found for ${target}. Add one at <repo>/${CONFIG_DIR_NAME}/${CONFIG_FILE}.`);
+			if (!found) return text(`No tla-gate config found for ${target}. Add one at <repo>/${CONFIG_DIR_NAME}/${CONFIG_FILE}: ${GUARD_FORMAT}`);
 			if ("error" in found) return text(`tla-gate config is broken: ${found.error}`);
-			const guard = pickGuard(found.guards, params.guard);
-			if (!guard) return text(`Name a guard: ${found.guards.map((g) => g.name).join(", ")}`);
+			const picked = pickGuard(found.guards, params.guard);
+			if (!picked) return text(`Name a guard: ${found.guards.map((g) => g.name).join(", ")}`);
+			let guard = picked;
+			if (params.config !== undefined) {
+				const cfg = join(dirname(picked.spec), params.config);
+				const ok = basename(params.config) === params.config && params.config.endsWith(".cfg") && existsSync(cfg);
+				if (!ok) return text(`config must be the name of a .cfg file next to ${basename(picked.spec)}, e.g. ${basename(picked.config)}`);
+				guard = { ...picked, config: cfg };
+			}
+			const variant = guard !== picked;
 			let snap = snapshot(guard);
 			const issues = plusCalIssues(snap);
 			const errors = issues.filter((i) => i.problem === "error");
@@ -127,8 +139,9 @@ export default function tlaGate(pi: ExtensionAPI) {
 			for (const i of issues) if (i.problem !== "error") writeFileSync(join(dirname(guard.spec), i.file), i.output);
 			if (issues.length) snap = snapshot(guard);
 			const r = await runCheck(snap, { signal, timeoutMs: CHECK_TIMEOUT_MS });
-			if (r.status === "ok") passes.record(key(found.dir, guard), snap.hash);
-			return text(format(guard, r), { guard: guard.name, path: found.dir, status: r.status, distinct: r.distinct });
+			// The snapshot hash covers every .cfg, so only the guard's own config may record a pass.
+			if (r.status === "ok" && !variant) passes.record(key(found.dir, guard), snap.hash);
+			return text(format(guard, r, variant), { guard: guard.name, path: found.dir, status: r.status, distinct: r.distinct });
 		},
 	});
 }
@@ -139,11 +152,13 @@ function plusCalText(i: PlusCalIssue): string {
 	return `${what}. Run tlc_check with translate: true to write the translation and check it.`;
 }
 
-function format(guard: Guard, r: CheckOutcome): string {
+function format(guard: Guard, r: CheckOutcome, variant = false): string {
+	const name = variant ? `${guard.name} (${basename(guard.config)})` : guard.name;
 	if (r.status === "ok") {
-		return `PASS ${guard.name}: ${r.distinct} distinct states, depth ${r.depth}. Code edits for this guard are allowed until a spec file changes.`;
+		const unlock = variant ? "A variant run does not unlock code edits." : "Code edits for this guard are allowed until a spec file changes.";
+		return `PASS ${name}: ${r.distinct} distinct states, depth ${r.depth}. ${unlock}`;
 	}
-	const head = `FAIL ${guard.name}: ${r.status}${r.name ? ` ${r.name}` : ""}${r.message ? `: ${r.message}` : ""}`;
+	const head = `FAIL ${name}: ${r.status}${r.name ? ` ${r.name}` : ""}${r.message ? `: ${r.message}` : ""}`;
 	if (!r.trace?.length) return head;
 	const steps = (r.trace as { action: string | null; state: Record<string, string> }[]).map((s, i) => {
 		const vars = Object.entries(s.state).map(([k, v]) => `  ${k} = ${v}`).join("\n");
