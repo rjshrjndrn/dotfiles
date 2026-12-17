@@ -27,4 +27,19 @@ describe("tla-gate model", () => {
 		expect(result.status).toBe("invariant");
 		expect(result.name).toBe("NoUncheckedCodeWrite");
 	});
+
+	// Batch-aware gate: in one message, it does not allow both a spec edit and a code edit.
+	it("batch-aware gate: no code write on an unchecked spec", () => {
+		const result = run("TlaGate.cfg");
+		expect(result.status, result.message).toBe("ok");
+		expect(result.distinct).toBeGreaterThan(1000);
+	});
+
+	// A gate that blocks every code edit also passes the test above. This one shows
+	// that code writes still happen with the batch-aware gate.
+	it("batch-aware gate still lets a code write happen", () => {
+		const result = run("TlaGateReach.cfg");
+		expect(result.status).toBe("invariant");
+		expect(result.name).toBe("NoCodeWrite");
+	});
 });

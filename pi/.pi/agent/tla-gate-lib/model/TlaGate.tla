@@ -12,7 +12,10 @@
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
-CONSTANTS K, MaxMessages
+CONSTANTS
+  K,            \* tool calls in one message
+  MaxMessages,  \* messages in one behavior
+  BatchAware    \* FALSE: naive gate. TRUE: the gate remembers its decisions in the message
 
 Slots == 1..K
 Kinds == {"spec", "code", "check"}
@@ -33,8 +36,15 @@ variables
 
 define
   Passed == passVer = specVer
+  \* An earlier call in this message is of this kind and the gate allowed it.
+  AllowedBefore(kind, s) == \E t \in 1..(s - 1) : calls[t] = kind /\ allowed[t]
+
   \* Naive gate: block a code edit when the spec on disk has not passed.
-  Gate(kind, s) == IF kind = "code" THEN Passed ELSE TRUE
+  \* Batch-aware gate: also never allow a spec edit and a code edit in one message.
+  Gate(kind, s) ==
+    CASE kind = "code" -> Passed /\ ~(BatchAware /\ AllowedBefore("spec", s))
+      [] kind = "spec" -> ~(BatchAware /\ AllowedBefore("code", s))
+      [] OTHER         -> TRUE
 
   TypeOK ==
     /\ specVer \in 0..MaxVer
@@ -44,6 +54,9 @@ define
     /\ finished \subseteq Slots
 
   NoUncheckedCodeWrite == ~badWrite
+
+  \* Expected to fail: it shows that the gate does not block every code write.
+  NoCodeWrite == codeWrites = 0
 end define;
 
 process agent = 0
@@ -100,7 +113,14 @@ VARIABLES pc, good, specVer, passVer, calls, allowed, running, finished, msgs,
 (* define statement *)
 Passed == passVer = specVer
 
-Gate(kind, s) == IF kind = "code" THEN Passed ELSE TRUE
+AllowedBefore(kind, s) == \E t \in 1..(s - 1) : calls[t] = kind /\ allowed[t]
+
+
+
+Gate(kind, s) ==
+  CASE kind = "code" -> Passed /\ ~(BatchAware /\ AllowedBefore("spec", s))
+    [] kind = "spec" -> ~(BatchAware /\ AllowedBefore("code", s))
+    [] OTHER         -> TRUE
 
 TypeOK ==
   /\ specVer \in 0..MaxVer
@@ -110,6 +130,9 @@ TypeOK ==
   /\ finished \subseteq Slots
 
 NoUncheckedCodeWrite == ~badWrite
+
+
+NoCodeWrite == codeWrites = 0
 
 VARIABLES s, seen
 
