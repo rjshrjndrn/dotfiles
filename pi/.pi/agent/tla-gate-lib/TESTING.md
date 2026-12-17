@@ -18,8 +18,19 @@ The rules come from the model `model/TlaGate.tla`.
   translation into the `.tla` file only, then checks it. The gate counts
   this call as a spec edit (`TranslateIsSpec`). As a plain check, the
   naive model finds a race in 17 steps.
-- No config, or an untrusted project: the gate does nothing. A broken
-  config blocks every edit and write, except to the config file.
+- Each edit finds its config from the file, not from the cwd. Git gives
+  the root on every edit (no cache), and the walk goes up from the
+  file's folder to that root. The first `.pi/tla-gate.json` wins.
+  Outside git, or under a broken `.git` file, only the file's folder is
+  checked. A worktree inside the main repo folder has its own root.
+- Paths and globs are relative to the folder that holds `.pi/`. Passes
+  and the batch rule use the key `<config folder>::<guard>`.
+- A config is read one time per session. A change or delete has no
+  effect until `/reload`, so one message cannot remove a guard and then
+  edit its code.
+- No config, or an untrusted session: the gate does nothing. A broken
+  config blocks every edit under its own folder, except to the config
+  file.
 
 ## Model
 
@@ -45,7 +56,7 @@ node acm-lib/node_modules/vitest/vitest.mjs run __tests__/tla-gate
 ~/.pi/agent/tla-gate-lib/tests/live.sh
 ```
 
-Each case is one headless pi run in a fresh temp repo, with only this
+Each case is one headless pi run in a fresh temp git repo, with only this
 extension (`--no-extensions -e`) and `anthropic/claude-haiku-4-5`.
 
 | Check | What it proves |
@@ -57,10 +68,15 @@ extension (`--no-extensions -e`) and `anthropic/claude-haiku-4-5`.
 | e | A broken config blocks writes and names the config file |
 | f | `--no-approve`: the gate is off |
 | g | Stale PlusCal: FAIL with the hint, `translate: true` passes, then the write goes through |
+| h | cwd `/tmp`, a guarded file in another repo: blocked with the exact `tlc_check` call, then `tlc_check {path}` unlocks it |
 
-Control: with `EXT=<empty extension>`, checks a to e and g fail, and f
-passes. With the extension before the PlusCal fix, only g fails: the
-first check passes the stale spec.
+Control: with `EXT=<empty extension>`, all checks fail except f. With
+the extension before the PlusCal fix, only g fails. With the extension
+before the per-file lookup (`ffb1a33`), only h fails: the write in the
+other repo goes through.
+
+The model can stop after a step and ask to go on. If one case fails
+with no tool call, run the suite again before you look for a bug.
 
 ## Limits
 
@@ -68,10 +84,16 @@ first check passes the stale spec.
   `lsp_rename` and codemode can change guarded code without a check.
 - The hash covers only the spec folder. A module outside it is not covered.
 - Passes live in memory. After a restart, run `tlc_check` again.
+- Outside git, a config covers only files in its own folder, not in
+  subfolders.
+- A spec outside its config folder is found from its own folder, so
+  the batch rule can miss a spec edit there. Keep specs under the
+  config folder.
 - The PlusCal check uses the options in the module only. A translation
   made with command-line options (for example `-wf`) shows as stale.
 
 ## Results (2026-12-17, pi 1.10.0, everystate 0.4.12, Haiku 4.5)
 
-- Unit: 55 tests pass in 8 s.
-- Live: a to g pass in 51 s. The controls fail as expected.
+- Unit: 79 tests pass in 8 s.
+- Live: a to h pass in 50 s. One earlier run failed c: the model
+  stopped after step 1. The controls fail as expected.
