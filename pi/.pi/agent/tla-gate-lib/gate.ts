@@ -11,7 +11,10 @@ export type Kind = "spec" | "code";
 export type Match = { guard: Guard; kind: Kind };
 // name: the key of the guard (the extension uses "<config folder>::<guard>").
 // check: the exact tlc_check call that a block names.
-export type Call = { name: string; kind: Kind; passed: boolean; check?: string };
+// guard, dir: the guard name and its config folder, for block reasons.
+export type Call = { name: string; kind: Kind; passed: boolean; check?: string; guard?: string; dir?: string };
+
+const label = (c: Call) => `guard "${c.guard ?? c.name}"${c.dir ? ` (config folder ${c.dir})` : ""}`;
 export type Decision = { allow: true } | { allow: false; reason: string };
 
 /** The path that pi's edit and write tools use (resolveToCwd in pi's path-utils). */
@@ -72,13 +75,13 @@ export class MessageGate {
 	decide(calls: Call[]): Decision {
 		for (const c of calls) {
 			if (c.kind === "code" && !c.passed) {
-				return { allow: false, reason: `The spec of guard "${c.name}" has not passed since its last change. Run ${c.check ?? "tlc_check"} first.` };
+				return { allow: false, reason: `The spec of ${label(c)} has not passed since its last change. Run ${c.check ?? "tlc_check"} first.` };
 			}
 			const other: Kind = c.kind === "code" ? "spec" : "code";
 			if (this.allowed.has(`${c.name}:${other}`)) {
 				return {
 					allow: false,
-					reason: `Guard "${c.name}": this message already changes its ${other}. Edit the spec and the code in separate messages, and run tlc_check between them.`,
+					reason: `In ${label(c)}, this message already changes its ${other}. Edit the spec and the code in separate messages, and run tlc_check between them.`,
 				};
 			}
 		}

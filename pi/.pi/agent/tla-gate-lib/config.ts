@@ -54,15 +54,25 @@ function searchPath(file: string): string[] {
 	return dirs;
 }
 
-/** The folder that holds <dirName>/tla-gate.json for a file, or null. */
+const hasConfig = (dir: string, dirName: string, known?: (dir: string) => boolean) =>
+	known?.(dir) || existsSync(join(dir, dirName, CONFIG_FILE));
+
+/** Every folder from the file's folder up to the git root that holds a config, nearest first. */
+export function findConfigDirs(file: string, dirName: string, known?: (dir: string) => boolean): string[] {
+	return searchPath(file).filter((d) => hasConfig(d, dirName, known));
+}
+
+/** The nearest folder that holds <dirName>/tla-gate.json for a file, or null. */
 export function findConfigDir(file: string, dirName: string, known?: (dir: string) => boolean): string | null {
-	return searchPath(file).find((d) => known?.(d) || existsSync(join(d, dirName, CONFIG_FILE))) ?? null;
+	return searchPath(file).find((d) => hasConfig(d, dirName, known)) ?? null;
 }
 
 /**
  * Each config is read one time and kept by its folder, also when it is broken.
  * A change or delete in the session has no effect: otherwise one message could
  * remove a guard and then edit its code. /reload makes a new cache.
+ * lookup gives the nearest config (for tlc_check {path}); lookupAll gives every
+ * config up to the git root (for the gate), so a nested config cannot remove a guard.
  */
 export class ConfigCache {
 	private byDir = new Map<string, Lookup>();
@@ -70,7 +80,14 @@ export class ConfigCache {
 
 	lookup(file: string): Lookup | null {
 		const dir = findConfigDir(file, this.dirName, (d) => this.byDir.has(d));
-		if (!dir) return null;
+		return dir ? this.load(dir) : null;
+	}
+
+	lookupAll(file: string): Lookup[] {
+		return findConfigDirs(file, this.dirName, (d) => this.byDir.has(d)).map((d) => this.load(d));
+	}
+
+	private load(dir: string): Lookup {
 		let found = this.byDir.get(dir);
 		if (!found) {
 			try {

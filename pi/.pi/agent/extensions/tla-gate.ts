@@ -2,9 +2,11 @@
 // the model checker (everystate). Design: tla-gate-lib/model/TlaGate.tla.
 // Config: <dir>/.pi/tla-gate.json, found from the edited file (config.ts: findConfigDir),
 // so one session can edit many repos and worktrees. Paths are relative to <dir>.
+// Every config from the file's folder up to the git root applies: a file is guarded
+// if any of them guards it, so a nested config cannot remove an outer guard.
 //   {"guards":[{"spec":"specs/Foo.tla","config":"specs/Foo.cfg","code":["src/foo/**"]}]}
 // Passes and the batch rule use the key "<dir>::<guard>".
-// A broken config blocks every edit under its folder, except to the config file.
+// A broken config blocks every edit under its folder, except to its own file.
 // An untrusted session (--no-approve) has no gate.
 // Covers only the edit and write tools. bash and LSP edits are not gated.
 // tlc_check {translate: true} writes the PlusCal translation, so it is a spec edit.
@@ -51,28 +53,32 @@ export default function tlaGate(pi: ExtensionAPI) {
 			const found = configs.lookup(toolPath(input.path ?? ".", ctx.cwd));
 			const guard = found && !("error" in found) ? pickGuard(found.guards, input.guard) : undefined;
 			if (!found || !guard) return;
-			const decision = gate.decide([{ name: key(found.dir, guard), kind: "spec", passed: false }]);
+			const decision = gate.decide([{ name: key(found.dir, guard), guard: guard.name, dir: found.dir, kind: "spec", passed: false }]);
 			if (!decision.allow) return { block: true, reason: `tlc_check with translate: true changes the spec. ${decision.reason}` };
 			return;
 		}
 		if (!isToolCallEventType("edit", event) && !isToolCallEventType("write", event)) return;
 		const abs = toolPath(event.input.path, ctx.cwd);
-		const found = configs.lookup(abs);
-		if (!found) return;
-		if ("error" in found) {
-			if (realPath(abs) === join(found.dir, CONFIG_DIR_NAME, CONFIG_FILE)) return;
-			return { block: true, reason: `tla-gate config is broken. Fix it, then run /reload: ${found.error}` };
+		const all = configs.lookupAll(abs);
+		const real = realPath(abs);
+		const broken = all.find((l) => "error" in l && real !== join(l.dir, CONFIG_DIR_NAME, CONFIG_FILE));
+		if (broken && "error" in broken) {
+			return { block: true, reason: `tla-gate config is broken. Fix it, then run /reload: ${broken.error}` };
 		}
-		const matches = classify(abs, ctx.cwd, found.guards, found.dir);
-		if (!matches.length) return;
 		let calls: Call[];
 		try {
-			calls = matches.map(({ guard, kind }) => ({
-				name: key(found.dir, guard),
-				kind,
-				passed: kind === "code" && passes.passed(key(found.dir, guard), snapshot(guard).hash),
-				check: checkCall(found.dir, guard),
-			}));
+			calls = all.flatMap((l) =>
+				"error" in l
+					? []
+					: classify(abs, ctx.cwd, l.guards, l.dir).map(({ guard, kind }) => ({
+							name: key(l.dir, guard),
+							guard: guard.name,
+							dir: l.dir,
+							kind,
+							passed: kind === "code" && passes.passed(key(l.dir, guard), snapshot(guard).hash),
+							check: checkCall(l.dir, guard),
+						})),
+			);
 		} catch (e) {
 			return { block: true, reason: `tla-gate cannot read the spec files: ${(e as Error).message}` };
 		}
