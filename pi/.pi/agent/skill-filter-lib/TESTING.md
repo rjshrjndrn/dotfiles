@@ -4,8 +4,8 @@ General method: `~/.pi/agent/TESTING.md`.
 
 ## Rules under test
 
-- List a skill only when its file is inside cwd (raw or real path), or its
-  name is in `alwaysLoad`. Hide all other skills.
+- List a skill only when its name is in `alwaysLoad`. Hide all other skills,
+  also the skills inside cwd.
 - Hidden skills keep `/skill:name`. The model finds them with the
   `skill_search` tool (BM25 over name and description).
 - A missing config is valid. A broken config throws, so pi exits 1 at start.

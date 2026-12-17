@@ -1,5 +1,4 @@
 // Pure logic for the per-project skill filter. No pi imports: unit-testable.
-import { realpathSync } from "node:fs";
 import type { SearchHit } from "./search.ts";
 
 export interface AlwaysLoadConfig {
@@ -21,24 +20,14 @@ function shortenHome(p: string, home: string): string {
   return p === home ? "~" : p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
 }
 
-function realOrSelf(p: string): string {
-  try {
-    return realpathSync(p);
-  } catch {
-    return p;
-  }
-}
-
 function isInside(path: string, root: string): boolean {
   return path === root || path.startsWith(root.endsWith("/") ? root : root + "/");
 }
 
-/** cwd-only rule: listed when the raw or real skill path is inside the raw or real cwd, or the name is in alwaysLoad. */
-export function selectSkills<T extends SkillLike>(skills: T[], cwd: string, alwaysLoad: string[]): { visible: T[]; hidden: T[] } {
-  const roots = [...new Set([cwd, realOrSelf(cwd)])];
+/** Lean start: listed only when the name is in alwaysLoad. skill_search finds the rest. */
+export function selectSkills<T extends SkillLike>(skills: T[], alwaysLoad: string[]): { visible: T[]; hidden: T[] } {
   const keep = new Set(alwaysLoad);
-  const listed = (s: T) =>
-    keep.has(s.name) || [s.filePath, realOrSelf(s.filePath)].some((p) => roots.some((r) => isInside(p, r)));
+  const listed = (s: T) => keep.has(s.name);
   return { visible: skills.filter(listed), hidden: skills.filter((s) => !listed(s)) };
 }
 

@@ -1,4 +1,4 @@
-// Skill filter. Lists only skills inside the work dir (plus alwaysLoad names),
+// Skill filter. Lists only the alwaysLoad skills (none by default),
 // hides the rest from the system prompt, and gives the model a skill_search
 // tool (BM25) to find hidden skills. /skill:name commands are untouched.
 // Config: ~/.pi/agent/skill-filter.json (override: SKILL_FILTER_CONFIG).
@@ -35,7 +35,7 @@ export default function skillFilter(pi: ExtensionAPI) {
       else console.error(msg);
     }
 
-    const { visible, hidden } = selectSkills(skills, opts.cwd, keep);
+    const { visible, hidden } = selectSkills(skills, keep);
     const searchable = hidden.filter((s) => !s.disableModelInvocation);
     index = buildIndex(searchable);
     opts.skills = visible;

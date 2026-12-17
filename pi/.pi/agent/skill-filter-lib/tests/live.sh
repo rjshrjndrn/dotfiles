@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Live headless test for extensions/skill-filter.ts (real pi pipeline).
-#   (a) cwd rule: only the project skill and alwaysLoad names are listed;
+#   (a) only alwaysLoad names are listed, also the project skill is hidden;
 #       the pointer names skill_search; the tool is registered
 #   (b) /skill:<hidden> commands still exist (RPC get_commands)
 #   (c) skill_search returns valen-swing for "swing breakout" (one model call)
@@ -57,7 +57,7 @@ def check(name, cond):
     global res
     print(("PASS " if cond else "FAIL ") + name); res |= (not cond)
 check("(a0) baseline lists valen-swing and local-skill", "<name>valen-swing</name>" in base and "<name>local-skill</name>" in base)
-check(f"(a1) filtered lists only local-skill + dolly, got {listed}", sorted(listed) == ["dolly", "local-skill"])
+check(f"(a1) filtered lists only dolly, got {listed}", sorted(listed) == ["dolly"])
 check("(a2) pointer names skill_search", re.search(r"<hidden_skills>[^<]*skill_search", filt) is not None)
 check("(a3) skill_search tool registered", any(x.get("name") == "skill_search" for x in tools))
 print(f"INFO (d) system chars: base={len(base)} filtered={len(filt)} saved={len(base)-len(filt)} (~{(len(base)-len(filt))//4} tokens)")
