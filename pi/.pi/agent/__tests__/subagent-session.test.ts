@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkName, markerFor, prepare, readSession, sessionMarker, sessionPath } from "../subagent-lib/session.ts";
+import { checkName, markerFor, prepare, readSession, resolveSession, sessionMarker, sessionPath } from "../subagent-lib/session.ts";
 
 /**
  * A named subagent keeps its pi session across calls, scoped to the parent
@@ -99,6 +99,46 @@ describe("prepare", () => {
 		writeFileSync(path.join(root, "p1", "review.jsonl"), JSON.stringify({ type: "session", cwd: realpathSync(work) }) + "\n");
 		expect(prepare("review", base)).toEqual({ file: path.join(root, "p1", "review.jsonl") });
 		expect(prepare("review", { ...base, cwd: tmpdir() })).toEqual({ error: expect.stringMatching(/started in/) });
+	});
+});
+
+/**
+ * Every child keeps a session by default, so a later review round does not
+ * send the same data again. With no name, the name comes from the model:
+ * "review with fable" twice in one parent session resumes one child.
+ * "none" asks for a throwaway child. A parent with no session file (pi
+ * --no-session) cannot own a child session, so a default name falls back
+ * to a throwaway child; an explicit name stays an error in prepare.
+ */
+describe("resolveSession", () => {
+	const saved = { model: "anthropic/claude-fable-5-2", parentSaved: true };
+
+	it("an explicit name is kept", () => {
+		expect(resolveSession("todo-review", saved)).toBe("todo-review");
+	});
+	it("an explicit name is kept also when the parent is not saved (prepare gives the error)", () => {
+		expect(resolveSession("todo-review", { ...saved, parentSaved: false })).toBe("todo-review");
+	});
+	it("no name: the name is the model id without the provider", () => {
+		expect(resolveSession(undefined, saved)).toBe("claude-fable-5-2");
+	});
+	it("no name: the model id becomes a valid name (lowercase, a-z0-9 and -, max 40)", () => {
+		const name = resolveSession(undefined, { ...saved, model: "openrouter/Qwen/Qwen3.5_Coder:Free" });
+		expect(name).toBe("qwen3-5-coder-free");
+		expect(checkName(name!)).toBeUndefined();
+		const long = resolveSession(undefined, { ...saved, model: `x/${"a".repeat(60)}` });
+		expect(long).toHaveLength(40);
+		expect(checkName(long!)).toBeUndefined();
+	});
+	it("no name and no model: the name is 'default'", () => {
+		expect(resolveSession(undefined, { ...saved, model: undefined })).toBe("default");
+		expect(resolveSession(undefined, { ...saved, model: "x/:::" })).toBe("default");
+	});
+	it("no name and the parent is not saved: a throwaway child", () => {
+		expect(resolveSession(undefined, { ...saved, parentSaved: false })).toBeUndefined();
+	});
+	it("'none' asks for a throwaway child", () => {
+		expect(resolveSession("none", saved)).toBeUndefined();
 	});
 });
 

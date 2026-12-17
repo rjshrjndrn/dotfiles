@@ -15,6 +15,20 @@ const LARGE = 100_000;
 export const checkName = (name: string) =>
 	NAME.test(name) ? undefined : `Bad session name "${name}": use 1-40 of a-z, 0-9 and "-", starting with a letter or digit.`;
 
+/**
+ * The session name for a call, or undefined for a throwaway child.
+ * Default: one session for each model, so a later review round resumes it.
+ * "none" asks for a throwaway child; so does a default name when the parent is not saved.
+ */
+export function resolveSession(session: string | undefined, o: { model: string | undefined; parentSaved: boolean }): string | undefined {
+	if (session === "none") return undefined;
+	if (session !== undefined) return session;
+	if (!o.parentSaved) return undefined;
+	const id = (o.model ?? "").split("/").pop()!;
+	const slug = id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
+	return slug || "default";
+}
+
 export const sessionPath = (root: string, parentId: string, name: string) => path.join(root, parentId, `${name}.jsonl`);
 
 /** The start directory, the rounds (user messages) and the context size of the last answer. */

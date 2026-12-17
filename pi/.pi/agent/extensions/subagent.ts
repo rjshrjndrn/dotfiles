@@ -1,12 +1,13 @@
 /**
  * Subagent Extension
  *
- * Lets the main agent hand a task to an ephemeral child pi, e.g.
- * "review the arch with fable". No roles, no session: the main agent
- * writes the full instruction and picks model, tools and cwd.
+ * Lets the main agent hand a task to a child pi, e.g. "review the arch
+ * with fable". No roles: the main agent writes the full instruction and
+ * picks model, tools and cwd. The child keeps a session for each parent
+ * session and name (default name: the model id; "none": throwaway).
  *
  *   subagent {task, model?, tools?, cwd?, wait?, session?}
- *        │ spawn pi --mode json -p --no-session  (session: --session ~/.pi/agent/subagent-sessions/<parent>/<name>.jsonl)
+ *        │ spawn pi --mode json -p --session ~/.pi/agent/subagent-sessions/<parent>/<name>.jsonl  (none: --no-session)
  *        ├─ wait: true  ──▶ await child ──▶ tool result (Esc: move to background)
  *        └─ wait: false ──▶ return id now ──▶ on close: sendMessage(followUp, triggerTurn)
  *   subagent_ctl {action: list|status|kill, id?}
@@ -23,7 +24,7 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { buildArgs, formatEntry, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 import { formatTree, type ResultDetails, resultLine } from "../subagent-lib/tree.ts";
-import { markerFor, prepare } from "../subagent-lib/session.ts";
+import { markerFor, prepare, resolveSession } from "../subagent-lib/session.ts";
 
 const SESSION_ROOT = path.join(os.homedir(), ".pi", "agent", "subagent-sessions");
 
@@ -82,7 +83,7 @@ export default function (pi: ExtensionAPI) {
     name: "subagent",
     label: "Subagent",
     description:
-      "Run a task in a child pi with its own context (fresh, unless you give a session name), e.g. a review with another model. " +
+      "Run a task in a child pi with its own context, e.g. a review with another model. " +
       "The child sees nothing of this conversation. Write `task` like a reference paper: " +
       "(1) known facts with exact file paths, line numbers, values and decisions already made, " +
       "marked 'verify, do not trust' where unproven, so the child does not spend turns finding them again; " +
@@ -94,16 +95,17 @@ export default function (pi: ExtensionAPI) {
       "wait: true if your next step needs the result (returns it here). " +
       "false to run in background: you get an id now and the result arrives later as a message, " +
       "so end your turn if you have nothing else to do. " +
-      "session: a name (e.g. review) to keep the child's context across calls in this session, for review rounds on one topic. " +
-      "The result starts with [name: new | round N · ctx Nk]; 'new' means the child has no earlier rounds. " +
-      "Use a new name for a new topic. In a later round, say which files changed since the last one.",
+      "session: the child keeps its context across calls in this session (default name: the model id, e.g. claude-fable-5-2), " +
+      "so in a later round send only what changed, not the full facts again. " +
+      "Give a name (e.g. todo-review) for a new topic, or 'none' for a throwaway child. " +
+      "The result starts with [name: new | round N · ctx Nk]; 'new' means the child has no earlier rounds.",
     parameters: Type.Object({
       task: Type.String({ description: "Known facts (paths, lines, decisions) + open questions + expected output" }),
       model: Type.Optional(Type.String({ description: "Model id, e.g. anthropic/claude-fable-5-2" })),
       tools: Type.Optional(Type.String({ description: "Comma-separated tool allowlist" })),
       cwd: Type.Optional(Type.String({ description: "Working directory for the child" })),
       wait: Type.Optional(Type.Boolean({ description: "Wait for the result (default false)" })),
-      session: Type.Optional(Type.String({ description: "Name of a session to keep across calls, e.g. review" })),
+      session: Type.Optional(Type.String({ description: "Session name to keep across calls (default: model id), or 'none' for a throwaway child" })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const parent = {
@@ -111,10 +113,10 @@ export default function (pi: ExtensionAPI) {
         thinking: ctx.thinkingLevel,
       };
       const cwd = path.resolve(ctx.cwd, params.cwd ?? ".");
-      const name = params.session;
+      const sm = ctx.sessionManager;
+      const name = resolveSession(params.session, { model: params.model ?? parent.model, parentSaved: !!sm.getSessionFile() });
       let sessionFile: string | undefined;
       if (name !== undefined) {
-        const sm = ctx.sessionManager;
         // No await from here to runner.start: parallel calls on one name see each other as busy.
         const p = prepare(name, { parentId: sm.getSessionId(), parentFile: sm.getSessionFile(), root: SESSION_ROOT, cwd, busy: (f) => runner.busy(f) });
         if ("error" in p) return { content: [{ type: "text", text: p.error }], details: {}, isError: true };
