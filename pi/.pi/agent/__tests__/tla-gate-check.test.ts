@@ -11,7 +11,7 @@ import { runCheck, snapshot } from "../tla-gate-lib/check.ts";
 const model = join(dirname(fileURLToPath(import.meta.url)), "../tla-gate-lib/model/TlaGate.tla");
 
 const cfg = (k: number, m: number, batchAware: boolean) =>
-	`SPECIFICATION Spec\nCONSTANTS\n  K = ${k}\n  MaxMessages = ${m}\n  BatchAware = ${batchAware ? "TRUE" : "FALSE"}\nINVARIANTS TypeOK NoUncheckedCodeWrite\nCHECK_DEADLOCK FALSE\n`;
+	`SPECIFICATION Spec\nCONSTANTS\n  K = ${k}\n  MaxMessages = ${m}\n  BatchAware = ${batchAware ? "TRUE" : "FALSE"}\n  TranslateIsSpec = ${batchAware ? "TRUE" : "FALSE"}\nINVARIANTS TypeOK NoUncheckedCodeWrite\nCHECK_DEADLOCK FALSE\n`;
 
 function guard(config: string): Guard {
 	const cwd = mkdtempSync(join(tmpdir(), "tla-gate-check-"));

@@ -9,16 +9,19 @@
 (*   spec  = edit the spec file                                           *)
 (*   code  = edit code that the spec guards                               *)
 (*   check = run the model checker on the spec on disk                    *)
+(*   translate = write the PlusCal translation into the spec file, then   *)
+(*               read the spec on disk and check it                       *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS
   K,            \* tool calls in one message
   MaxMessages,  \* messages in one behavior
-  BatchAware    \* FALSE: naive gate. TRUE: the gate remembers its decisions in the message
+  BatchAware,   \* FALSE: naive gate. TRUE: the gate remembers its decisions in the message
+  TranslateIsSpec \* FALSE: the gate counts translate as a check. TRUE: as a spec write
 
 Slots == 1..K
-Kinds == {"spec", "code", "check"}
+Kinds == {"spec", "code", "check", "translate"}
 MaxVer == K * MaxMessages
 
 (* --algorithm TlaGate
@@ -41,10 +44,14 @@ define
 
   \* Naive gate: block a code edit when the spec on disk has not passed.
   \* Batch-aware gate: also never allow a spec edit and a code edit in one message.
+  \* With TranslateIsSpec, a translate call counts as a spec edit.
+  SpecWriteBefore(s) ==
+    AllowedBefore("spec", s) \/ (TranslateIsSpec /\ AllowedBefore("translate", s))
   Gate(kind, s) ==
-    CASE kind = "code" -> Passed /\ ~(BatchAware /\ AllowedBefore("spec", s))
-      [] kind = "spec" -> ~(BatchAware /\ AllowedBefore("code", s))
-      [] OTHER         -> TRUE
+    CASE kind = "code"      -> Passed /\ ~(BatchAware /\ SpecWriteBefore(s))
+      [] kind = "spec"      -> ~(BatchAware /\ AllowedBefore("code", s))
+      [] kind = "translate" -> ~(BatchAware /\ TranslateIsSpec /\ AllowedBefore("code", s))
+      [] OTHER              -> TRUE
 
   TypeOK ==
     /\ specVer \in 0..MaxVer
@@ -96,6 +103,14 @@ Idle:
       codeWrites := codeWrites + 1;
       badWrite := badWrite \/ ~Passed;
       finished := finished \cup {self};
+    elsif calls[self] = "translate" then
+      \* The new translation can be the same as the old one.
+      either specVer := specVer + 1 or skip end either;
+TranslateRead:
+      seen := specVer;
+TranslateDone:
+      if good[seen] then passVer := seen end if;
+      finished := finished \cup {self};
     else
       seen := specVer;
 CheckDone:
@@ -117,10 +132,14 @@ AllowedBefore(kind, s) == \E t \in 1..(s - 1) : calls[t] = kind /\ allowed[t]
 
 
 
+
+SpecWriteBefore(s) ==
+  AllowedBefore("spec", s) \/ (TranslateIsSpec /\ AllowedBefore("translate", s))
 Gate(kind, s) ==
-  CASE kind = "code" -> Passed /\ ~(BatchAware /\ AllowedBefore("spec", s))
-    [] kind = "spec" -> ~(BatchAware /\ AllowedBefore("code", s))
-    [] OTHER         -> TRUE
+  CASE kind = "code"      -> Passed /\ ~(BatchAware /\ SpecWriteBefore(s))
+    [] kind = "spec"      -> ~(BatchAware /\ AllowedBefore("code", s))
+    [] kind = "translate" -> ~(BatchAware /\ TranslateIsSpec /\ AllowedBefore("code", s))
+    [] OTHER              -> TRUE
 
 TypeOK ==
   /\ specVer \in 0..MaxVer
@@ -213,14 +232,37 @@ Idle(self) == /\ pc[self] = "Idle"
                                                /\ badWrite' = (badWrite \/ ~Passed)
                                                /\ finished' = (finished \cup {self})
                                                /\ pc' = [pc EXCEPT ![self] = "Idle"]
-                                               /\ seen' = seen
-                                          ELSE /\ seen' = [seen EXCEPT ![self] = specVer]
-                                               /\ pc' = [pc EXCEPT ![self] = "CheckDone"]
+                                               /\ UNCHANGED << specVer, seen >>
+                                          ELSE /\ IF calls[self] = "translate"
+                                                     THEN /\ \/ /\ specVer' = specVer + 1
+                                                             \/ /\ TRUE
+                                                                /\ UNCHANGED specVer
+                                                          /\ pc' = [pc EXCEPT ![self] = "TranslateRead"]
+                                                          /\ seen' = seen
+                                                     ELSE /\ seen' = [seen EXCEPT ![self] = specVer]
+                                                          /\ pc' = [pc EXCEPT ![self] = "CheckDone"]
+                                                          /\ UNCHANGED specVer
                                                /\ UNCHANGED << finished, 
                                                                codeWrites, 
                                                                badWrite >>
-                                    /\ UNCHANGED specVer
               /\ UNCHANGED << good, passVer, calls, allowed, running, msgs, s >>
+
+TranslateRead(self) == /\ pc[self] = "TranslateRead"
+                       /\ seen' = [seen EXCEPT ![self] = specVer]
+                       /\ pc' = [pc EXCEPT ![self] = "TranslateDone"]
+                       /\ UNCHANGED << good, specVer, passVer, calls, allowed, 
+                                       running, finished, msgs, codeWrites, 
+                                       badWrite, s >>
+
+TranslateDone(self) == /\ pc[self] = "TranslateDone"
+                       /\ IF good[seen[self]]
+                             THEN /\ passVer' = seen[self]
+                             ELSE /\ TRUE
+                                  /\ UNCHANGED passVer
+                       /\ finished' = (finished \cup {self})
+                       /\ pc' = [pc EXCEPT ![self] = "Idle"]
+                       /\ UNCHANGED << good, specVer, calls, allowed, running, 
+                                       msgs, codeWrites, badWrite, s, seen >>
 
 CheckDone(self) == /\ pc[self] = "CheckDone"
                    /\ IF good[seen[self]]
@@ -232,7 +274,8 @@ CheckDone(self) == /\ pc[self] = "CheckDone"
                    /\ UNCHANGED << good, specVer, calls, allowed, running, 
                                    msgs, codeWrites, badWrite, s, seen >>
 
-tool(self) == Idle(self) \/ CheckDone(self)
+tool(self) == Idle(self) \/ TranslateRead(self) \/ TranslateDone(self)
+                 \/ CheckDone(self)
 
 Next == agent
            \/ (\E self \in Slots: tool(self))

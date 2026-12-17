@@ -33,6 +33,19 @@ describe("tla-gate model", () => {
 		const result = run("TlaGate.cfg");
 		expect(result.status, result.message).toBe("ok");
 		expect(result.distinct).toBeGreaterThan(1000);
+	}, 30_000);
+
+	// tlc_check with translate writes the PlusCal translation into the spec file,
+	// then checks it. A gate that counts it as a plain check lets a code write
+	// happen on a spec that the translation changed in the same message.
+	it("translate counted as a check: a code write happens on an unchecked spec", () => {
+		const result = run("TlaGateTranslateNaive.cfg");
+		expect(result.status).toBe("invariant");
+		expect(result.name).toBe("NoUncheckedCodeWrite");
+	});
+
+	it("the main config counts translate as a spec write", () => {
+		expect(read("TlaGate.cfg")).toMatch(/TranslateIsSpec = TRUE/);
 	});
 
 	// A gate that blocks every code edit also passes the test above. This one shows
