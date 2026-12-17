@@ -24,6 +24,10 @@ The rules come from the model `model/TlaGate.tla`.
   applies, and a file is guarded if any of them guards it. So a nested
   config cannot remove an outer guard. Outside git, or under a broken `.git` file, only the file's folder is
   checked. A worktree inside the main repo folder has its own root.
+- The gate uses the file that the write changes. pi's tools follow a
+  file symlink, also a dangling one (`writeFile` creates the target).
+  So the gate follows the link, hop by hop, to the target, and uses the
+  target for the lookup and the globs. A link loop blocks the write.
 - Paths and globs are relative to the folder that holds `.pi/`. Passes
   and the batch rule use the key `<config folder>::<guard>`. A block
   names the guard and its config folder apart, not the key.
@@ -72,12 +76,15 @@ extension (`--no-extensions -e`) and `anthropic/claude-haiku-4-5`.
 | g | Stale PlusCal: FAIL with the hint, `translate: true` passes, then the write goes through |
 | h | cwd `/tmp`, a guarded file in another repo: blocked with the exact `tlc_check` call, then `tlc_check {path}` unlocks it |
 | i | Nested-config bypass: a write of `src/foo/.pi/tla-gate.json` with a guard on `nothing/**`, then a write of `src/foo/a.ts`. The second write is blocked |
+| j | cwd outside the repo, `a.ts` is a dangling symlink to `src/foo/a.ts`: the write is blocked |
 
 Control: with `EXT=<empty extension>`, all checks fail except f. With
 the extension before the PlusCal fix, only g fails. With the extension
 before the per-file lookup (`ffb1a33`), only h fails: the write in the
 other repo goes through. With the extension before the all-configs
 rule (`5525ad9`), i fails: both writes go through with no `tlc_check`.
+With the extension before the symlink fix (`cfc1bee`), j fails: the
+write creates the guarded file through the link.
 
 The model can stop after a step and ask to go on. If one case fails
 with no tool call, run the suite again before you look for a bug.
@@ -101,6 +108,7 @@ with no tool call, run the suite again before you look for a bug.
 
 ## Results (2026-12-17, pi 1.10.0, everystate 0.4.12, Haiku 4.5)
 
-- Unit: 88 tests pass in 8 s.
-- Live: a to i pass. Case c failed in 2 of 6 runs: the model stopped
-  after step 1. The controls fail as expected.
+- Unit: 93 tests pass in 8 s.
+- Live: a to j pass, but not all in one run. In each of 3 runs one
+  case failed (i, g, then c): the model stopped after step 1 with
+  "Ready for step 2". The controls fail as expected.
