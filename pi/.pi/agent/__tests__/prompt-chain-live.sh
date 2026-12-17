@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Spec: omp-lib/model/PromptChain.tla. With all extensions loaded, the TUI
 # prompt keeps the skill-filter result and has the omp next rule:
-#   dotfiles:     the dotfiles skills + omarchy (alwaysLoad), <hidden_skills>, next rule
-#   temp git dir: omarchy only, <hidden_skills>, next rule
+#   dotfiles:     the dotfiles skills only, <hidden_skills>, next rule
+#   temp git dir: no skills, <hidden_skills>, next rule
 #   print mode:   filter result, no next rule
 # Needs tmux. Costs four cheap model calls. Run: bash __tests__/prompt-chain-live.sh
 set -uo pipefail
@@ -45,15 +45,15 @@ tui "$WS/plain" plain
 print_mode "$WS/plain" plainprint
 
 DOT_SKILLS=$(skills dot)
-ok "tui dotfiles: no skill from outside dotfiles except omarchy" \
-  '! grep -qE "(^| )(last30days|valen-swing|brainstorming|omarchy-make-app)( |$)" <<<"$DOT_SKILLS"'
-ok "tui dotfiles: dolly + omarchy listed" 'grep -q "dolly " <<<"$DOT_SKILLS" && grep -qE "(^| )omarchy " <<<"$DOT_SKILLS"'
+ok "tui dotfiles: no skill from outside dotfiles" \
+  '! grep -qE "(^| )(last30days|valen-swing|brainstorming|omarchy|omarchy-make-app)( |$)" <<<"$DOT_SKILLS"'
+ok "tui dotfiles: dolly listed" 'grep -q "dolly " <<<"$DOT_SKILLS"'
 ok "tui dotfiles: <hidden_skills>" 'has dot "<hidden_skills>"'
 ok "tui dotfiles: next rule" 'has dot "<next>X</next>"'
-ok "tui temp dir: only omarchy listed" '[ "$(skills plain)" = "omarchy " ]'
+ok "tui temp dir: no skills listed" '[ -z "$(skills plain)" ]'
 ok "tui temp dir: <hidden_skills>" 'has plain "<hidden_skills>"'
 ok "tui temp dir: next rule" 'has plain "<next>X</next>"'
-ok "print temp dir: only omarchy listed" '[ "$(skills plainprint)" = "omarchy " ]'
+ok "print temp dir: no skills listed" '[ -z "$(skills plainprint)" ]'
 ok "print temp dir: no next rule" '! has plainprint "<next>X</next>"'
 [ $fail = 0 ] || echo "dotfiles skills: $DOT_SKILLS | temp: $(skills plain)"
 exit $fail
