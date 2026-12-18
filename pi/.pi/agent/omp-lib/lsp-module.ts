@@ -3,7 +3,7 @@
  * After each edit/write, new diagnostics go into the tool result. Adds lsp_* tools.
  * Servers come from the "lsp" key in settings.json (make pi-lsp-gen).
  * The "[lsp] edit diagnostics" entry collapses to one line (lsp-collapse.ts).
- * The lsp_* tools stay on only in code projects (lsp-gate.ts).
+ * The lsp_* tools are deferred; tool_search loads them (lsp-defer.ts).
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -16,11 +16,11 @@ import {
 import { expandEntryOnClick, summaryExpandHint } from "@ian-pascoe/pi-utils/ui";
 import { Value } from "typebox/value";
 import { withCollapsedLspEntry } from "./lsp-collapse.ts";
-import { lspGate } from "./lsp-gate.ts";
+import { withDeferredLspTools } from "./lsp-defer.ts";
 
 export function lspModule(pi: ExtensionAPI) {
 	piLsp(
-		withCollapsedLspEntry(pi, {
+		withCollapsedLspEntry(withDeferredLspTools(pi), {
 			render: (data, options, theme) =>
 				Value.Check(PostEditDiagnosticsEntryDataSchema, data)
 					? (renderPostEditDiagnosticsEntry(data, options, theme) as any)
@@ -30,5 +30,4 @@ export function lspModule(pi: ExtensionAPI) {
 			line: (text) => new Text(text, 1, 0),
 		}),
 	);
-	lspGate(pi);
 }
