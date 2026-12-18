@@ -94,7 +94,6 @@ export default function tlaGate(pi: ExtensionAPI) {
 
 	pi.registerTool({
 		name: "tlc_check",
-		exposure: "deferred",
 		label: "TLC Check",
 		description:
 			"Model-check the TLA+ spec of a tla-gate guard with everystate (TLC-compatible). " +
