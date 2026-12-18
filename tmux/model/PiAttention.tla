@@ -3,57 +3,70 @@
 (* Design model of the pi state flow in tmux (tmux/.config/tmux/pi-tmux.sh *)
 (* and pi/.pi/agent/extensions/tmux-attention.ts).                         *)
 (*                                                                         *)
-(* Problem: many script runs change the same tmux options at the same      *)
-(* time, so a waiting pi can show wrong in the status line or the popup.   *)
+(* Problem: many script runs change the same tmux options, a quick pass    *)
+(* through a pane clears its "done" (R1), and a restart of pi clears an    *)
+(* unseen "done" (R2).                                                     *)
 (*                                                                         *)
 (* Parts:                                                                  *)
 (*  - Pi[p]: the extension of the pi in pane p. Its calls run one at a     *)
-(*    time (promise queue), so the steps of one pi never overlap.          *)
+(*    time (promise queue). A pi can exit and a new pi can start in the    *)
+(*    same pane (/restart-all, /reload).                                   *)
 (*  - Hook: the pane-focus-in hook ("pi-tmux.sh focus <pane>").            *)
 (*  - User: moves between panes and moves the terminal focus in and out.   *)
 (*                                                                         *)
-(* Algorithm of "state <pane> <ev>" (one step for each tmux call):         *)
+(* Algorithm of "state <pane> <ev>":                                       *)
 (*  1. if Lock: wait for the lock                                          *)
 (*  2. seen = pane is active and the terminal has focus                    *)
-(*  3. write the state (done + seen gives idle)                            *)
+(*  3. write the new state:                                                *)
+(*       done:  idle if seen, else done                                    *)
+(*       start: if KeepDone and done, keep done, else idle                 *)
+(*       exit:  if KeepDone and done, keep done + exited, else no state    *)
 (*  4. read the number of waiting panes                                    *)
 (*  5. write that number to @pi_waiting; free the lock                     *)
-(* "focus <pane>": lock, read the state, if done write idle, steps 4-5.    *)
+(* "focus <pane>": sleep (dwell), lock, read the state; if done (and, with *)
+(* Recheck, the pane is still seen): idle, or no state if exited; 4-5.     *)
+(* The dwell is time, which the model does not have: a user move that     *)
+(* comes before the check is a move inside the dwell.                     *)
 (*                                                                         *)
 (* Facts (measured 2026-12-18, tmux 3.8):                                  *)
 (*  - Terminal focus-in fires pane-focus-in for the active pane.           *)
 (*  - Each window or pane change fires pane-focus-in, also when you only   *)
 (*    pass through a pane.                                                 *)
 (*  - run-shell -b starts each hook run at once; runs can overlap.         *)
+(*  - Pane options and the pane id survive respawn-pane (restart).         *)
 (*                                                                         *)
 (* Variant:                                                                *)
-(*   Lock = FALSE  the old code (no lock)                                  *)
-(*   Lock = TRUE   flock around steps 1-5 (the fix)                        *)
+(*   Lock      flock around each run (FALSE: the first code)               *)
+(*   Recheck   focus clears done only if the pane is still seen (R1 fix)   *)
+(*   KeepDone  exit and start keep an unseen done (R2 fix)                 *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
-CONSTANTS Lock, MaxMoves
+CONSTANTS Lock, Recheck, KeepDone, MaxMoves
 
 Panes == {1, 2}
 Waiting == {"prompt", "done"}
-States == {"idle", "running", "prompt", "done"}
+States == {"none", "idle", "running", "prompt", "done"}
 HOOK == 10
 USER == 20
 
-\* The events that each pi sends (ui_prompt_end in a run sends "running").
+\* Pane 1: a pi that /restart-all restarts. Pane 2: a pi that you quit.
 Events == [p \in Panes |->
-  IF p = 1 THEN <<"running", "done", "running", "prompt", "running", "done">>
-           ELSE <<"running", "prompt", "running", "done">>]
+  IF p = 1 THEN <<"start", "running", "done", "exit", "start", "running", "done">>
+           ELSE <<"start", "running", "prompt", "running", "done", "exit">>]
 
 (* --algorithm PiAttention
 variables
-  st = [p \in Panes |-> "idle"],   \* @pi_state of each pane
+  st = [p \in Panes |-> "none"],   \* @pi_state of each pane
+  exited = [p \in Panes |-> FALSE], \* @pi_exited: pi quit, its done is kept
   count = 0,                        \* @pi_waiting
   active = 1,                       \* active pane of the attached client
   termFocus = TRUE,                 \* the terminal window has focus
   lock = 0,                         \* 0: free, else the holder
   hookQ = <<>>,                     \* hook runs that tmux started
-  clobbered = FALSE;                \* ghost: the hook replaced a state that was not done
+  clobbered = FALSE,                \* ghost: the hook replaced a state that was not done
+  passClear = FALSE,                \* ghost: the hook cleared done on a pane that you left
+  lost = FALSE;                     \* ghost: a restart or quit dropped an unseen done
 
 define
   Seen(p) == active = p /\ termFocus
@@ -72,12 +85,21 @@ define
   \* The status line count matches the panes that wait.
   CountRight == Quiet => count = NWaiting
 
-  \* The focus hook only changes a done pane. It never drops a prompt
-  \* or a running state.
+  \* The focus hook only changes a done pane.
   NoClobber == ~clobbered
 
   \* A pane that you look at does not stay done.
   NoStaleDone == Quiet => \A p \in Panes : Seen(p) => st[p] # "done"
+
+  \* R1: a quick pass through a pane does not clear its done.
+  NoPassThroughClear == ~passClear
+
+  \* R2: an exit or a new start does not drop a done that you did not see.
+  NoLostDone == ~lost
+
+  \* After a quit and a visit, the pane does not show a pi that is gone.
+  Quit(p) == pc[p] = "Done" /\ Events[p][Len(Events[p])] = "exit"
+  NoGhostIdle == Quiet => \A p \in Panes : (Quit(p) /\ Seen(p)) => st[p] = "none"
 end define;
 
 process Pi \in Panes
@@ -93,6 +115,17 @@ PLoop:
   PWrite:
     if ev = "done" then
       st[self] := IF seenR THEN "idle" ELSE "done";
+    elsif ev = "start" then
+      lost := lost \/ (st[self] = "done" /\ ~KeepDone);
+      st[self] := IF KeepDone /\ st[self] = "done" THEN "done" ELSE "idle";
+      exited[self] := FALSE;
+    elsif ev = "exit" then
+      lost := lost \/ (st[self] = "done" /\ ~KeepDone);
+      if KeepDone /\ st[self] = "done" then
+        exited[self] := TRUE;
+      else
+        st[self] := "none";
+      end if;
     else
       st[self] := ev;
     end if;
@@ -106,7 +139,7 @@ PLoop:
 end process;
 
 process Hook = HOOK
-variables q = 0, r = "none", hn = 0;
+variables q = 0, r = "none", s = FALSE, hn = 0;
 begin
 HWait:
   while TRUE do
@@ -117,10 +150,14 @@ HWait:
     if Lock then await lock = 0; lock := HOOK; end if;
   HRead:
     r := st[q];
+    s := Seen(q);
   HWrite:
-    if r = "done" then
+    if r = "done" /\ (s \/ ~Recheck) then
       clobbered := clobbered \/ st[q] # "done";
-      st[q] := "idle";
+      \* Judge at the check (after the dwell): a move after it is not a pass.
+      passClear := passClear \/ ~s;
+      st[q] := IF exited[q] THEN "none" ELSE "idle";
+      exited[q] := FALSE;
     else
       if Lock then lock := 0; end if;
       goto HWait;
@@ -160,8 +197,9 @@ UMove:
 end process;
 
 end algorithm; *)
-\* BEGIN TRANSLATION (chksum(pcal) = "472fdc4a" /\ chksum(tla) = "a33139df")
-VARIABLES pc, st, count, active, termFocus, lock, hookQ, clobbered
+\* BEGIN TRANSLATION (chksum(pcal) = "f5366326" /\ chksum(tla) = "cf298391")
+VARIABLES pc, st, exited, count, active, termFocus, lock, hookQ, clobbered, 
+          passClear, lost
 
 (* define statement *)
 Seen(p) == active = p /\ termFocus
@@ -181,27 +219,39 @@ Quiet ==
 CountRight == Quiet => count = NWaiting
 
 
-
 NoClobber == ~clobbered
 
 
 NoStaleDone == Quiet => \A p \in Panes : Seen(p) => st[p] # "done"
 
-VARIABLES i, ev, seenR, n, q, r, hn, moves
 
-vars == << pc, st, count, active, termFocus, lock, hookQ, clobbered, i, ev, 
-           seenR, n, q, r, hn, moves >>
+NoPassThroughClear == ~passClear
+
+
+NoLostDone == ~lost
+
+
+Quit(p) == pc[p] = "Done" /\ Events[p][Len(Events[p])] = "exit"
+NoGhostIdle == Quiet => \A p \in Panes : (Quit(p) /\ Seen(p)) => st[p] = "none"
+
+VARIABLES i, ev, seenR, n, q, r, s, hn, moves
+
+vars == << pc, st, exited, count, active, termFocus, lock, hookQ, clobbered, 
+           passClear, lost, i, ev, seenR, n, q, r, s, hn, moves >>
 
 ProcSet == (Panes) \cup {HOOK} \cup {USER}
 
 Init == (* Global variables *)
-        /\ st = [p \in Panes |-> "idle"]
+        /\ st = [p \in Panes |-> "none"]
+        /\ exited = [p \in Panes |-> FALSE]
         /\ count = 0
         /\ active = 1
         /\ termFocus = TRUE
         /\ lock = 0
         /\ hookQ = <<>>
         /\ clobbered = FALSE
+        /\ passClear = FALSE
+        /\ lost = FALSE
         (* Process Pi *)
         /\ i = [self \in Panes |-> 1]
         /\ ev = [self \in Panes |-> "none"]
@@ -210,6 +260,7 @@ Init == (* Global variables *)
         (* Process Hook *)
         /\ q = 0
         /\ r = "none"
+        /\ s = FALSE
         /\ hn = 0
         (* Process User *)
         /\ moves = 0
@@ -223,8 +274,9 @@ PLoop(self) == /\ pc[self] = "PLoop"
                           /\ pc' = [pc EXCEPT ![self] = "PLock"]
                      ELSE /\ pc' = [pc EXCEPT ![self] = "Done"]
                           /\ ev' = ev
-               /\ UNCHANGED << st, count, active, termFocus, lock, hookQ, 
-                               clobbered, i, seenR, n, q, r, hn, moves >>
+               /\ UNCHANGED << st, exited, count, active, termFocus, lock, 
+                               hookQ, clobbered, passClear, lost, i, seenR, n, 
+                               q, r, s, hn, moves >>
 
 PLock(self) == /\ pc[self] = "PLock"
                /\ IF Lock
@@ -233,28 +285,45 @@ PLock(self) == /\ pc[self] = "PLock"
                      ELSE /\ TRUE
                           /\ lock' = lock
                /\ pc' = [pc EXCEPT ![self] = "PSeen"]
-               /\ UNCHANGED << st, count, active, termFocus, hookQ, clobbered, 
-                               i, ev, seenR, n, q, r, hn, moves >>
+               /\ UNCHANGED << st, exited, count, active, termFocus, hookQ, 
+                               clobbered, passClear, lost, i, ev, seenR, n, q, 
+                               r, s, hn, moves >>
 
 PSeen(self) == /\ pc[self] = "PSeen"
                /\ seenR' = [seenR EXCEPT ![self] = Seen(self)]
                /\ pc' = [pc EXCEPT ![self] = "PWrite"]
-               /\ UNCHANGED << st, count, active, termFocus, lock, hookQ, 
-                               clobbered, i, ev, n, q, r, hn, moves >>
+               /\ UNCHANGED << st, exited, count, active, termFocus, lock, 
+                               hookQ, clobbered, passClear, lost, i, ev, n, q, 
+                               r, s, hn, moves >>
 
 PWrite(self) == /\ pc[self] = "PWrite"
                 /\ IF ev[self] = "done"
                       THEN /\ st' = [st EXCEPT ![self] = IF seenR[self] THEN "idle" ELSE "done"]
-                      ELSE /\ st' = [st EXCEPT ![self] = ev[self]]
+                           /\ UNCHANGED << exited, lost >>
+                      ELSE /\ IF ev[self] = "start"
+                                 THEN /\ lost' = (lost \/ (st[self] = "done" /\ ~KeepDone))
+                                      /\ st' = [st EXCEPT ![self] = IF KeepDone /\ st[self] = "done" THEN "done" ELSE "idle"]
+                                      /\ exited' = [exited EXCEPT ![self] = FALSE]
+                                 ELSE /\ IF ev[self] = "exit"
+                                            THEN /\ lost' = (lost \/ (st[self] = "done" /\ ~KeepDone))
+                                                 /\ IF KeepDone /\ st[self] = "done"
+                                                       THEN /\ exited' = [exited EXCEPT ![self] = TRUE]
+                                                            /\ st' = st
+                                                       ELSE /\ st' = [st EXCEPT ![self] = "none"]
+                                                            /\ UNCHANGED exited
+                                            ELSE /\ st' = [st EXCEPT ![self] = ev[self]]
+                                                 /\ UNCHANGED << exited, lost >>
                 /\ pc' = [pc EXCEPT ![self] = "PRead"]
                 /\ UNCHANGED << count, active, termFocus, lock, hookQ, 
-                                clobbered, i, ev, seenR, n, q, r, hn, moves >>
+                                clobbered, passClear, i, ev, seenR, n, q, r, s, 
+                                hn, moves >>
 
 PRead(self) == /\ pc[self] = "PRead"
                /\ n' = [n EXCEPT ![self] = NWaiting]
                /\ pc' = [pc EXCEPT ![self] = "PCount"]
-               /\ UNCHANGED << st, count, active, termFocus, lock, hookQ, 
-                               clobbered, i, ev, seenR, q, r, hn, moves >>
+               /\ UNCHANGED << st, exited, count, active, termFocus, lock, 
+                               hookQ, clobbered, passClear, lost, i, ev, seenR, 
+                               q, r, s, hn, moves >>
 
 PCount(self) == /\ pc[self] = "PCount"
                 /\ count' = n[self]
@@ -264,8 +333,9 @@ PCount(self) == /\ pc[self] = "PCount"
                            /\ lock' = lock
                 /\ i' = [i EXCEPT ![self] = i[self] + 1]
                 /\ pc' = [pc EXCEPT ![self] = "PLoop"]
-                /\ UNCHANGED << st, active, termFocus, hookQ, clobbered, ev, 
-                                seenR, n, q, r, hn, moves >>
+                /\ UNCHANGED << st, exited, active, termFocus, hookQ, 
+                                clobbered, passClear, lost, ev, seenR, n, q, r, 
+                                s, hn, moves >>
 
 Pi(self) == PLoop(self) \/ PLock(self) \/ PSeen(self) \/ PWrite(self)
                \/ PRead(self) \/ PCount(self)
@@ -275,8 +345,8 @@ HWait == /\ pc[HOOK] = "HWait"
          /\ q' = Head(hookQ)
          /\ hookQ' = Tail(hookQ)
          /\ pc' = [pc EXCEPT ![HOOK] = "HLock"]
-         /\ UNCHANGED << st, count, active, termFocus, lock, clobbered, i, ev, 
-                         seenR, n, r, hn, moves >>
+         /\ UNCHANGED << st, exited, count, active, termFocus, lock, clobbered, 
+                         passClear, lost, i, ev, seenR, n, r, s, hn, moves >>
 
 HLock == /\ pc[HOOK] = "HLock"
          /\ IF Lock
@@ -285,19 +355,24 @@ HLock == /\ pc[HOOK] = "HLock"
                ELSE /\ TRUE
                     /\ lock' = lock
          /\ pc' = [pc EXCEPT ![HOOK] = "HRead"]
-         /\ UNCHANGED << st, count, active, termFocus, hookQ, clobbered, i, ev, 
-                         seenR, n, q, r, hn, moves >>
+         /\ UNCHANGED << st, exited, count, active, termFocus, hookQ, 
+                         clobbered, passClear, lost, i, ev, seenR, n, q, r, s, 
+                         hn, moves >>
 
 HRead == /\ pc[HOOK] = "HRead"
          /\ r' = st[q]
+         /\ s' = Seen(q)
          /\ pc' = [pc EXCEPT ![HOOK] = "HWrite"]
-         /\ UNCHANGED << st, count, active, termFocus, lock, hookQ, clobbered, 
-                         i, ev, seenR, n, q, hn, moves >>
+         /\ UNCHANGED << st, exited, count, active, termFocus, lock, hookQ, 
+                         clobbered, passClear, lost, i, ev, seenR, n, q, hn, 
+                         moves >>
 
 HWrite == /\ pc[HOOK] = "HWrite"
-          /\ IF r = "done"
+          /\ IF r = "done" /\ (s \/ ~Recheck)
                 THEN /\ clobbered' = (clobbered \/ st[q] # "done")
-                     /\ st' = [st EXCEPT ![q] = "idle"]
+                     /\ passClear' = (passClear \/ ~s)
+                     /\ st' = [st EXCEPT ![q] = IF exited[q] THEN "none" ELSE "idle"]
+                     /\ exited' = [exited EXCEPT ![q] = FALSE]
                      /\ pc' = [pc EXCEPT ![HOOK] = "HCountRead"]
                      /\ lock' = lock
                 ELSE /\ IF Lock
@@ -305,15 +380,16 @@ HWrite == /\ pc[HOOK] = "HWrite"
                            ELSE /\ TRUE
                                 /\ lock' = lock
                      /\ pc' = [pc EXCEPT ![HOOK] = "HWait"]
-                     /\ UNCHANGED << st, clobbered >>
-          /\ UNCHANGED << count, active, termFocus, hookQ, i, ev, seenR, n, q, 
-                          r, hn, moves >>
+                     /\ UNCHANGED << st, exited, clobbered, passClear >>
+          /\ UNCHANGED << count, active, termFocus, hookQ, lost, i, ev, seenR, 
+                          n, q, r, s, hn, moves >>
 
 HCountRead == /\ pc[HOOK] = "HCountRead"
               /\ hn' = NWaiting
               /\ pc' = [pc EXCEPT ![HOOK] = "HCount"]
-              /\ UNCHANGED << st, count, active, termFocus, lock, hookQ, 
-                              clobbered, i, ev, seenR, n, q, r, moves >>
+              /\ UNCHANGED << st, exited, count, active, termFocus, lock, 
+                              hookQ, clobbered, passClear, lost, i, ev, seenR, 
+                              n, q, r, s, moves >>
 
 HCount == /\ pc[HOOK] = "HCount"
           /\ count' = hn
@@ -322,8 +398,8 @@ HCount == /\ pc[HOOK] = "HCount"
                 ELSE /\ TRUE
                      /\ lock' = lock
           /\ pc' = [pc EXCEPT ![HOOK] = "HWait"]
-          /\ UNCHANGED << st, active, termFocus, hookQ, clobbered, i, ev, 
-                          seenR, n, q, r, hn, moves >>
+          /\ UNCHANGED << st, exited, active, termFocus, hookQ, clobbered, 
+                          passClear, lost, i, ev, seenR, n, q, r, s, hn, moves >>
 
 Hook == HWait \/ HLock \/ HRead \/ HWrite \/ HCountRead \/ HCount
 
@@ -345,7 +421,8 @@ UMove == /\ pc[USER] = "UMove"
                     /\ pc' = [pc EXCEPT ![USER] = "UMove"]
                ELSE /\ pc' = [pc EXCEPT ![USER] = "Done"]
                     /\ UNCHANGED << active, termFocus, hookQ, moves >>
-         /\ UNCHANGED << st, count, lock, clobbered, i, ev, seenR, n, q, r, hn >>
+         /\ UNCHANGED << st, exited, count, lock, clobbered, passClear, lost, 
+                         i, ev, seenR, n, q, r, s, hn >>
 
 User == UMove
 
