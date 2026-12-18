@@ -99,7 +99,10 @@ list() {
 		{
 			path = $5
 			if (index(path, home) == 1) path = "~" substr(path, length(home) + 1)
-			print rank[$2] + 0, $3 + 0, $1, icon[$2] " " $2, $4, path, $6
+			# Same word and color as the status line segment.
+			label = icon[$2] " " $2
+			if ($2 == "prompt" || $2 == "done") label = "\033[33m" icon[$2] " waiting · " $2 "\033[0m"
+			print rank[$2] + 0, $3 + 0, $1, label, $4, path, $6
 		}' |
 		sort -t$'\t' -k1,1n -k2,2n | cut -f3-
 }
@@ -112,13 +115,13 @@ go() {
 
 pick() {
 	local sel
-	sel=$(list | fzf --delimiter=$'\t' --with-nth=2.. --prompt='π ' --reverse --no-sort) || return 0
+	sel=$(list | fzf --ansi --delimiter=$'\t' --with-nth=2.. --prompt='π ' --reverse --no-sort) || return 0
 	[[ -n $sel ]] && go "${sel%%$'\t'*}" "${1:-}"
 }
 
 jump() {
 	local pane
-	pane=$(list | awk -F'\t' '$2 ~ / (prompt|done)$/ { print $1; exit }')
+	pane=$(list | awk -F'\t' '$2 ~ / waiting / { print $1; exit }')
 	[[ -n $pane ]] && go "$pane" "${1:-}"
 	return 0
 }

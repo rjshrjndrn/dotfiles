@@ -142,6 +142,15 @@ line=$(grep -F "$C" <<<"$out")
 [[ $line == *prompt* && $line == *s:1* && $line == *"Allow rm?"* ]] && ok "line shows state, window and title" || bad "line shows state, window and title: [$line]"
 [[ $line == *"~"* && $line != *"$HOME"* ]] && ok "home folder shows as ~" || bad "home folder shows as ~: [$line]"
 grep -F "$D" <<<"$out" | grep -qF "$T" && ok "line shows the pane folder" || bad "line shows the pane folder"
+# The status line says "waiting", so the popup uses the same word, in yellow.
+YEL=$'\e[33m'
+for p in "$C" "$B"; do
+	l=$(grep -F "$p" <<<"$out")
+	[[ $l == *waiting* ]] && ok "waiting pane $p says waiting" || bad "waiting pane $p says waiting: [$l]"
+	[[ $l == *"$YEL"* ]] && ok "waiting pane $p is yellow" || bad "waiting pane $p is yellow"
+done
+l=$(grep -F "$D" <<<"$out")
+[[ $l != *waiting* && $l != *"$YEL"* ]] && ok "running pane is plain" || bad "running pane is plain: [$l]"
 
 echo "go"
 "$SCRIPT" go "$C" "$(client)"
@@ -152,6 +161,7 @@ setup_many
 FZF_PICK="s:2" "$SCRIPT" pick "$(client)"
 eq "pick goes to the line you select" "$(where)" "$D"
 grep -qF "$C" "$STUB_LOG.fzf-input" && ok "fzf gets the list" || bad "fzf gets the list"
+has "fzf shows the colors" "--ansi"
 "$SCRIPT" pick "$(client)"
 eq "pick does nothing when you cancel" "$(where)" "$D"
 
