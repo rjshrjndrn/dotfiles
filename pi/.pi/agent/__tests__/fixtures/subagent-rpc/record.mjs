@@ -16,9 +16,9 @@ const MODEL = process.env.MODEL ?? "anthropic/claude-haiku-4-5";
 const LIMIT_MS = 120_000;
 const NOISE = new Set(["message_update", "tool_execution_update"]);
 
-function session(name) {
+function session(name, extraArgs = []) {
   const cwd = mkdtempSync(join(tmpdir(), "subagent-rpc-"));
-  const child = spawn("pi", ["--mode", "rpc", "--no-session", "--model", MODEL, "--tools", "bash"], {
+  const child = spawn("pi", ["--mode", "rpc", "--no-session", "--model", MODEL, "--tools", "bash", ...extraArgs], {
     cwd,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -139,6 +139,25 @@ const cases = {
     s.send({ id: "0", type: "steer", message: "[send 0] Reply with exactly: ONE" });
     await s.wait(resp("0"));
     await new Promise((r) => setTimeout(r, 3000));
+    s.eof();
+    return s.finish();
+  },
+  // A6: get_state when idle, during a tool, in the agent_settled emit
+  // (a test extension holds it for 2 s), and after agent_settled.
+  async a6_get_state() {
+    const s = session("a6_get_state", ["-e", join(here, "slow-settle.ts")]);
+    s.send({ id: "g0", type: "get_state" });
+    await s.wait(resp("g0"));
+    s.send({ id: "0", type: "prompt", message: "[send 0] Run the bash command `sleep 3; echo done`, then reply with the word DONE." });
+    await s.wait(is("tool_execution_start"));
+    s.send({ id: "g1", type: "get_state" });
+    await s.wait(resp("g1"));
+    await s.wait(is("agent_end"));
+    s.send({ id: "g2", type: "get_state" });
+    await s.wait(resp("g2"));
+    await s.wait(is("agent_settled"));
+    s.send({ id: "g3", type: "get_state" });
+    await s.wait(resp("g3"));
     s.eof();
     return s.finish();
   },
