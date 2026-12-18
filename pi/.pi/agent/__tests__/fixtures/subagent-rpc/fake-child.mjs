@@ -6,6 +6,7 @@
 //   nosettle  ends the run with no agent_settled (a custom run whose start failed)
 //   dialog    asks a confirm dialog before the run; the answer goes into the text
 //   nostdin   closes its stdin at once, then exits after 300 ms (EPIPE in the parent)
+//   custom    after the first run settles, an extension starts a second run (H2)
 import { createInterface } from "node:readline";
 import { closeSync } from "node:fs";
 
@@ -64,6 +65,17 @@ async function run(message) {
   out({ type: "agent_end" });
   streaming = false;
   if (mode !== "nosettle") out({ type: "agent_settled", aborted: false });
+  if (mode === "custom" && !customDone) {
+    customDone = true; // like sendUserMessage in an agent_settled handler: no prompt response
+    streaming = true;
+    out({ type: "agent_start" });
+    await sleep(RUN_MS);
+    text("custom answer");
+    out({ type: "agent_end" });
+    streaming = false;
+    out({ type: "agent_settled", aborted: false });
+  }
 }
+let customDone = false;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { RpcReader, type Out } from "../subagent-lib/rpc-reader.ts";
-import { Runner, toText, ctlSend, type Exit } from "../subagent-lib/run.ts";
+import { Runner, toText, ctlSend, parseOutput, type Exit } from "../subagent-lib/run.ts";
 
 /**
  * Subagent RPC reader (parent side of `pi --mode rpc`)
@@ -553,5 +553,34 @@ describe("Result text: sends after the task", () => {
 
   it("adds nothing when all sends are ok", () => {
     expect(toText("sub-1", exit([{ n: 0, result: "ok" }, { n: 1, result: "ok" }])).text).not.toMatch(/send \d/);
+  });
+});
+
+describe("Answer of all runs (R4)", () => {
+  const msg = (text: string) => JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], usage: {} } });
+  const end = JSON.stringify({ type: "agent_end", messages: [] });
+
+  it("joins the last text of each run; inside a run the last text wins", () => {
+    expect(parseOutput([msg("plan"), msg("ONE"), end, msg("TWO"), end].join("\n")).text).toBe("ONE\n\nTWO");
+  });
+
+  it("a run with no text adds nothing", () => {
+    expect(parseOutput([msg("ONE"), end, end].join("\n")).text).toBe("ONE");
+  });
+
+  it("a3 (real): a send at the settle starts run 2; both answers are kept", () => {
+    const out = fs.readFileSync(path.join(FIX, "a3_send_at_settle.jsonl"), "utf8").trim().split("\n")
+      .map((l) => JSON.parse(l)).filter((l) => l.dir === "out").map((l) => JSON.stringify(l.rec));
+    const text = parseOutput(out.join("\n")).text;
+    expect(text.split("\n\n")).toHaveLength(2);
+    expect(text).toMatch(/ONE[\s\S]*\n\n[\s\S]*TWO/);
+  });
+
+  it("Runner: a run that a child extension starts after the settle (H2) is waited for and kept", async () => {
+    const runner = new Runner();
+    const { done } = fake(runner, "custom", "hello", 100);
+    const e = await done;
+    expect(e.sends).toEqual([{ n: 0, result: "ok" }]);
+    expect(e.parsed.text).toBe("answer: [send 0] hello\n\ncustom answer");
   });
 });

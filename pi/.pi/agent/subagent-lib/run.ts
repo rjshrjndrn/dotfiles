@@ -8,7 +8,8 @@ import { RpcReader, type Out, type SendResult } from "./rpc-reader.ts";
 export type Task = { task: string; model?: string; tools?: string; sessionFile?: string };
 export type Parent = { model?: string; thinking?: string };
 export type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; cost: number; turns: number };
-export type Parsed = { text: string; model?: string; usage: Usage; error?: string; stopReason?: string };
+/** text: the last assistant text of each run, joined. earlier: the text of the runs that ended. */
+export type Parsed = { text: string; model?: string; usage: Usage; error?: string; stopReason?: string; earlier?: string };
 /** sends: rpc mode only, one result for each send (send 0 is the task). */
 export type Exit = { exitCode: number | null; signal: string | null; parsed: Parsed; stderr: string; killed: boolean; sends?: SendResult[] };
 
@@ -47,6 +48,8 @@ const parseJson = (line: string): any => {
 
 /** Fold one JSON-mode event into r. Only assistant message_end events count. */
 function foldUsage(r: Parsed, ev: any): void {
+  // A send can start a new run; its answer must not replace the answer of the run before (R4).
+  if (ev?.type === "agent_end") r.earlier = r.text;
   const m = ev?.type === "message_end" ? ev.message : undefined;
   if (m?.role !== "assistant") return;
   r.usage.turns++;
@@ -57,7 +60,7 @@ function foldUsage(r: Parsed, ev: any): void {
   r.usage.cost += m.usage?.cost?.total ?? 0;
   r.model ??= m.model;
   const text = (m.content ?? []).find((p: any) => p.type === "text")?.text;
-  if (text) r.text = text;
+  if (text) r.text = r.earlier ? `${r.earlier}\n\n${text}` : text;
   r.stopReason = m.stopReason;
   r.error = m.stopReason === "error" ? (m.errorMessage ?? "error") : undefined;
 }
@@ -287,6 +290,7 @@ export class Runner {
     // Parse lines as they arrive so the full JSON stream is never held in memory.
     const parsed = newParsed();
     const onLine = (line: string) => {
+      if (line.startsWith('{"type":"agent_end"')) foldUsage(parsed, { type: "agent_end" }); // the run boundary; the line itself is large
       if (!line || REPEATS.test(line)) return; // no fold needs them; tool_execution_update can be large
       log(line);
       const ev = parseJson(line);
