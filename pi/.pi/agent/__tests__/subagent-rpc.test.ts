@@ -277,6 +277,29 @@ describe("Races from the model", () => {
   });
 });
 
+describe("Dialogs (R2)", () => {
+  // rpc mode sets hasUI, so a dialog with no answer blocks the run.
+  it("a dialog request gets a cancelled response at once", () => {
+    const r = runningTask();
+    for (const method of ["select", "confirm", "input", "editor"]) {
+      expect(writes(r.record({ type: "extension_ui_request", id: `u-${method}`, method, title: "t" }))).toEqual([
+        { type: "extension_ui_response", id: `u-${method}`, cancelled: true },
+      ]);
+    }
+  });
+
+  it("a fire-and-forget UI request gets no response", () => {
+    const r = runningTask();
+    expect(writes(r.record({ type: "extension_ui_request", id: "s", method: "setStatus", statusKey: "mcp" }))).toEqual([]);
+  });
+
+  it("no response after the close (stdin is closed)", () => {
+    const r = runningTask();
+    answer(r, r.record(settled), false);
+    expect(writes(r.record({ type: "extension_ui_request", id: "u", method: "confirm", title: "t" }))).toEqual([]);
+  });
+});
+
 // ── Replays of real pi --mode rpc transcripts ─────────────────────────────
 
 const FIX = path.join(__dirname, "fixtures", "subagent-rpc");
@@ -381,3 +404,4 @@ describe("Replay of real transcripts", () => {
     expect(report).toEqual([{ n: 0, result: "ok" }]);
   });
 });
+
