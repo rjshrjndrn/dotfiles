@@ -1,0 +1,383 @@
+import { describe, it, expect } from "vitest";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { RpcReader, type Out } from "../subagent-lib/rpc-reader.ts";
+
+/**
+ * Subagent RPC reader (parent side of `pi --mode rpc`)
+ *
+ * The parent writes prompts to the child stdin and reads records from its
+ * stdout. stdin EOF aborts a run in the child (transcript a4), so the reader
+ * must close stdin only when the child is idle.
+ * Model: subagent-lib/model/SubagentSend.tla (variant "design").
+ *
+ * Rules:
+ * - each send (the task is send 0) is prompt{streamingBehavior:"steer"}
+ *   with the message "[send N] <text>"
+ * - a send is "due" from the write until its prompt response
+ * - probe = get_state. Send it only when no send is due, no probe waits,
+ *   and stdin is open. Triggers: agent_settled, a handled or failed
+ *   response, or tick()
+ * - answer isStreaming=false and no send due: mark each queued or started
+ *   send that is not in the last queue_update "done", then close stdin
+ * - at the exit, only "done" and "handled" sends are "ok"
+ * - a send after the close is refused
+ */
+
+const writes = (out: Out[]) => out.flatMap((o) => ("write" in o ? [o.write] : []));
+const closes = (out: Out[]) => out.some((o) => "close" in o);
+const probeIn = (out: Out[]) => writes(out).find((w) => w.type === "get_state");
+
+const started = (id: string) => ({ id, type: "response", command: "prompt", success: true, data: { disposition: "started" } });
+const queued = (id: string) => ({ id, type: "response", command: "prompt", success: true, data: { disposition: "queued" } });
+const handled = (id: string) => ({ id, type: "response", command: "prompt", success: true, data: { disposition: "handled" } });
+const failed = (id: string, error: string) => ({ id, type: "response", command: "prompt", success: false, error });
+const queue = (...steering: string[]) => ({ type: "queue_update", steering, followUp: [] });
+const settled = { type: "agent_settled", aborted: false };
+const state = (probe: Record<string, unknown>, isStreaming: boolean) => ({
+  id: probe.id,
+  type: "response",
+  command: "get_state",
+  success: true,
+  data: { isStreaming, pendingMessageCount: 0 },
+});
+
+/** Answer the probe in `out` (it must exist). */
+function answer(r: RpcReader, out: Out[], streaming: boolean): Out[] {
+  const p = probeIn(out);
+  expect(p, "a probe was expected").toBeDefined();
+  return r.record(state(p!, streaming));
+}
+
+/** Task is running: send 0 written and started. */
+function runningTask(): RpcReader {
+  const r = new RpcReader("the task");
+  r.start();
+  r.record(started("0"));
+  return r;
+}
+
+describe("Send format", () => {
+  it("start writes the task as send 0: a steer prompt with a [send 0] prefix", () => {
+    const r = new RpcReader("review the diff");
+    expect(writes(r.start())).toEqual([
+      { id: "0", type: "prompt", message: "[send 0] review the diff", streamingBehavior: "steer" },
+    ]);
+  });
+
+  it("each send gets the next number and its own prefix", () => {
+    const r = runningTask();
+    const s1 = r.send("first");
+    const s2 = r.send("second");
+    expect(s1).toMatchObject({ n: 1 });
+    expect(s2).toMatchObject({ n: 2 });
+    expect(writes((s1 as any).out)).toEqual([
+      { id: "1", type: "prompt", message: "[send 1] first", streamingBehavior: "steer" },
+    ]);
+    expect(writes((s2 as any).out)[0]).toMatchObject({ id: "2", message: "[send 2] second" });
+  });
+
+  it("a leading / does not start a command (R5): the prefix comes first", () => {
+    const r = new RpcReader("/reload");
+    expect(writes(r.start())[0].message).toBe("[send 0] /reload");
+  });
+});
+
+describe("Probe rules", () => {
+  it("agent_settled with no send due sends one get_state", () => {
+    const r = runningTask();
+    const p = probeIn(r.record(settled));
+    expect(p).toMatchObject({ type: "get_state" });
+    expect(typeof p!.id).toBe("string");
+  });
+
+  it("no probe while a send waits for its response", () => {
+    const r = runningTask();
+    r.send("more");
+    expect(probeIn(r.record(settled))).toBeUndefined();
+    expect(probeIn(r.tick())).toBeUndefined();
+  });
+
+  it("only one probe at a time", () => {
+    const r = runningTask();
+    expect(probeIn(r.record(settled))).toBeDefined();
+    expect(probeIn(r.tick())).toBeUndefined();
+    expect(probeIn(r.record(settled))).toBeUndefined();
+  });
+
+  it("a started or queued response is no trigger: the run settles later", () => {
+    const r = new RpcReader("t");
+    r.start();
+    expect(probeIn(r.record(started("0")))).toBeUndefined();
+    r.send("x");
+    expect(probeIn(r.record(queued("1")))).toBeUndefined();
+  });
+
+  it("handled and failed responses are triggers (no agent_settled follows them)", () => {
+    const a = runningTask();
+    a.send("x");
+    expect(probeIn(a.record(handled("1")))).toBeDefined();
+
+    const b = new RpcReader("t");
+    b.start();
+    expect(probeIn(b.record(failed("0", "No API key")))).toBeDefined();
+  });
+
+  it("tick() probes again after a busy answer (a run with no agent_settled)", () => {
+    const r = runningTask();
+    const out = r.record(settled);
+    expect(closes(answer(r, out, true))).toBe(false);
+    expect(probeIn(r.tick())).toBeDefined();
+  });
+
+  it("no probe after the close", () => {
+    const r = runningTask();
+    answer(r, r.record(settled), false);
+    expect(r.closed).toBe(true);
+    expect(writes(r.tick())).toEqual([]);
+    expect(writes(r.record(settled))).toEqual([]);
+  });
+});
+
+describe("Close rule", () => {
+  it("an idle answer with no send due closes stdin", () => {
+    const r = runningTask();
+    expect(closes(answer(r, r.record(settled), false))).toBe(true);
+    expect(r.closed).toBe(true);
+  });
+
+  it("agent_settled alone does not close (H2: a child extension can start a run)", () => {
+    const r = runningTask();
+    expect(closes(r.record(settled))).toBe(false);
+    expect(r.closed).toBe(false);
+  });
+
+  it("a busy answer does not close", () => {
+    const r = runningTask();
+    expect(closes(answer(r, r.record(settled), true))).toBe(false);
+  });
+
+  it("an idle answer while a send is due does not close (a3: send at the settle)", () => {
+    const r = runningTask();
+    const out = r.record(settled);
+    r.send("at the settle");
+    expect(closes(answer(r, out, false))).toBe(false);
+    expect(r.closed).toBe(false);
+  });
+
+  it("a send after the close is refused and writes nothing", () => {
+    const r = runningTask();
+    answer(r, r.record(settled), false);
+    expect(r.send("late")).toEqual({ refused: expect.stringMatching(/closed/) });
+  });
+
+  it("a send after the exit is refused", () => {
+    const r = runningTask();
+    r.exit();
+    expect(r.send("late")).toHaveProperty("refused");
+  });
+});
+
+describe("Report at the exit", () => {
+  it("the task is ok after an idle answer", () => {
+    const r = runningTask();
+    answer(r, r.record(settled), false);
+    expect(r.exit()).toEqual([{ n: 0, result: "ok" }]);
+  });
+
+  it("F5: started but no idle answer is an error, also with exit code 0 (a4)", () => {
+    const r = runningTask();
+    const [s0] = r.exit();
+    expect(s0).toMatchObject({ n: 0, result: "error" });
+    expect(s0.why).toMatch(/not finish/);
+  });
+
+  it("a send with no response at the exit is an error", () => {
+    const r = runningTask();
+    r.send("x");
+    expect(r.exit()[1]).toMatchObject({ n: 1, result: "error", why: expect.stringMatching(/no response/) });
+  });
+
+  it("a failed response is an error with the child message", () => {
+    const r = runningTask();
+    r.send("x");
+    answer(r, r.record(failed("1", "Model not found")), true);
+    expect(r.exit()[1]).toMatchObject({ n: 1, result: "error", why: expect.stringContaining("Model not found") });
+  });
+
+  it("a handled response is ok (an input handler took the send)", () => {
+    const r = runningTask();
+    r.send("x");
+    r.record(handled("1"));
+    expect(r.exit()[1]).toEqual({ n: 1, result: "ok" });
+  });
+
+  it("a send still in the last queue_update at the idle answer is an error", () => {
+    // A custom run failed to start and left the queue (model C4).
+    const r = runningTask();
+    r.send("x");
+    r.record(queue("[send 1] x"));
+    r.record(queued("1"));
+    const out = r.record(settled);
+    expect(closes(answer(r, out, false))).toBe(true);
+    const res = r.exit();
+    expect(res[0]).toEqual({ n: 0, result: "ok" });
+    expect(res[1]).toMatchObject({ n: 1, result: "error", why: expect.stringMatching(/queue/) });
+  });
+});
+
+describe("Races from the model", () => {
+  it("H1: started(1) comes before settled(0); the probe sees run 1 busy, no done", () => {
+    const r = runningTask();
+    r.send("x");
+    r.record(started("1")); // run 0 ended, its slow settle emit still runs
+    const out = r.record(settled); // the settle of run 0
+    expect(closes(answer(r, out, true))).toBe(false);
+    // crash before run 1 ends: send 1 must not be ok (Honest)
+    expect(r.exit()[1]).toMatchObject({ n: 1, result: "error" });
+  });
+
+  it("H1: after the settle of run 1, an idle answer marks both done", () => {
+    const r = runningTask();
+    r.send("x");
+    r.record(started("1"));
+    answer(r, r.record(settled), true);
+    expect(closes(answer(r, r.record(settled), false))).toBe(true);
+    expect(r.exit()).toEqual([
+      { n: 0, result: "ok" },
+      { n: 1, result: "ok" },
+    ]);
+  });
+
+  it("H2: a send queued into a custom run is done only after that run", () => {
+    const r = runningTask();
+    const out = r.record(settled); // run 0 ends, an extension starts a custom run
+    r.send("x");
+    expect(closes(answer(r, out, true))).toBe(false);
+    r.record(queue("[send 1] x"));
+    r.record(queued("1"));
+    r.record(queue()); // the custom run takes send 1
+    expect(closes(answer(r, r.record(settled), false))).toBe(true);
+    expect(r.exit()[1]).toEqual({ n: 1, result: "ok" });
+  });
+
+  it("H2 crash: a queued send at the exit is an error (no_queue variant)", () => {
+    const r = runningTask();
+    r.send("x");
+    r.record(queue("[send 1] x"));
+    r.record(queued("1"));
+    expect(r.exit()[1]).toMatchObject({ n: 1, result: "error" });
+  });
+
+  it("need_settle: a failed task gets a probe and a close (no hang)", () => {
+    const r = new RpcReader("t");
+    r.start();
+    expect(closes(answer(r, r.record(failed("0", "No API key")), false))).toBe(true);
+    expect(r.exit()[0]).toMatchObject({ n: 0, result: "error" });
+  });
+});
+
+// ── Replays of real pi --mode rpc transcripts ─────────────────────────────
+
+const FIX = path.join(__dirname, "fixtures", "subagent-rpc");
+const PREFIX = /^\[send \d+\] /;
+const ANSWER_MS = 5; // a6: each get_state answer came in less than 5 ms
+
+/**
+ * Feed the "out" records of a transcript to the reader, in order. Prompts
+ * that the transcript sent after the task go in through send(). A fake child
+ * answers each probe ANSWER_MS later, from the stream: busy between
+ * agent_start and agent_end. The get_state records of the transcript belong
+ * to record.mjs, so the replay skips them.
+ */
+function replay(file: string) {
+  const lines = fs
+    .readFileSync(path.join(FIX, file), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  const task = lines.find((l) => l.dir === "in" && l.rec.type === "prompt" && l.rec.id === "0").rec.message;
+  const r = new RpcReader(task.replace(PREFIX, ""));
+  let streaming = false;
+  let probe: { rec: Record<string, unknown>; due: number } | undefined;
+  let closedAt: number | undefined;
+  const sent: Record<string, unknown>[] = [];
+
+  const take = (out: Out[], t: number) => {
+    for (const o of out) {
+      if ("close" in o) {
+        expect(streaming, `close at ${t} ms while the child streams`).toBe(false);
+        closedAt = t;
+      } else if (o.write.type === "get_state") probe = { rec: o.write, due: t + ANSWER_MS };
+      else sent.push(o.write);
+    }
+  };
+  const answerDue = (t: number) => {
+    if (probe && probe.due <= t) {
+      const p = probe;
+      probe = undefined;
+      take(r.record(state(p.rec, streaming)), p.due);
+    }
+  };
+
+  take(r.start(), 0);
+  for (const { t, dir, rec } of lines) {
+    answerDue(t);
+    if (dir === "in" && rec.type === "prompt" && rec.id !== "0") {
+      const s = r.send(rec.message.replace(PREFIX, ""));
+      expect(s, `send at ${t} ms`).toHaveProperty("out");
+      take((s as any).out, t);
+    } else if (dir === "out" && !(rec.type === "response" && rec.command === "get_state")) {
+      if (rec.type === "agent_start") streaming = true;
+      if (rec.type === "agent_end") streaming = false;
+      take(r.record(rec), t);
+    } else if (dir === "exit") {
+      answerDue(Infinity);
+    }
+  }
+  return { r, closedAt, sent, report: r.exit() };
+}
+
+describe("Replay of real transcripts", () => {
+  it("a1 task: close after the idle answer, task ok", () => {
+    const { closedAt, report } = replay("a1_task.jsonl");
+    expect(closedAt).toBeGreaterThanOrEqual(3052);
+    expect(report).toEqual([{ n: 0, result: "ok" }]);
+  });
+
+  it("a2 steer during a tool: the send writes the same prompt as the transcript, both ok", () => {
+    const { closedAt, sent, report } = replay("a2_steer_running.jsonl");
+    expect(sent[1]).toEqual({
+      id: "1",
+      type: "prompt",
+      message: "[send 1] Also reply with the word SECOND.",
+      streamingBehavior: "steer",
+    });
+    expect(closedAt).toBeGreaterThanOrEqual(9474);
+    expect(report).toEqual([
+      { n: 0, result: "ok" },
+      { n: 1, result: "ok" },
+    ]);
+  });
+
+  it("a3 send at the settle: no close at the first idle answer, both ok", () => {
+    const { closedAt, report } = replay("a3_send_at_settle.jsonl");
+    expect(closedAt).toBeGreaterThanOrEqual(6421);
+    expect(report).toEqual([
+      { n: 0, result: "ok" },
+      { n: 1, result: "ok" },
+    ]);
+  });
+
+  it("a4 EOF during a tool (exit code 0): no close by the reader, task error", () => {
+    const { closedAt, report } = replay("a4_eof_running.jsonl");
+    expect(closedAt).toBeUndefined();
+    expect(report[0]).toMatchObject({ n: 0, result: "error" });
+  });
+
+  it("a6 slow settle emit: close only after agent_settled, task ok", () => {
+    const { closedAt, report } = replay("a6_get_state.jsonl");
+    expect(closedAt).toBeGreaterThanOrEqual(9508);
+    expect(report).toEqual([{ n: 0, result: "ok" }]);
+  });
+});
