@@ -1,8 +1,11 @@
 // One-line footer: context tokens and %, tok/s of the last reply, model and
 // thinking level. The folder, branch and session name go into the editor top
 // border. Based on Omarchy's pi footer (MIT); logic is in footer-lib/footer.ts.
+// The editor also has the @ fzf file search (footer-lib/fuzzy-at.ts): pi keeps
+// only one editor, so this is the only extension in extensions/ that sets one.
 
-import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { FuzzyAtEditor } from "../footer-lib/fuzzy-at.ts";
 import { placeLabel, renderFooter, tokensPerSecond, topBorder } from "../footer-lib/footer.ts";
 
 export default function (pi: ExtensionAPI) {
@@ -19,7 +22,7 @@ export default function (pi: ExtensionAPI) {
 			sessionName: ctx.sessionManager.getSessionName(),
 		});
 
-		class PlaceEditor extends CustomEditor {
+		class PlaceEditor extends FuzzyAtEditor {
 			renderTopBorder(width: number, hiddenLineCount: number): string {
 				return topBorder(width, place(), (w) => super.renderTopBorder(w, hiddenLineCount), (s) => this.borderColor(s));
 			}

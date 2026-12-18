@@ -3,10 +3,12 @@
  * fzf --filter for @ file selection instead of pi's substring scoring.
  *
  * Uses find for file discovery, fzf for fuzzy ranking.
+ * extensions/footer.ts builds its editor on FuzzyAtEditor: pi keeps only
+ * one editor, so 2 extensions that set one replace each other.
  */
 
-import { CustomEditor, type ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import { type AutocompleteProvider, type AutocompleteItem } from "@mariozechner/pi-tui";
+import { CustomEditor } from "@earendil-works/pi-coding-agent";
+import { type AutocompleteProvider, type AutocompleteItem } from "@earendil-works/pi-tui";
 import { spawnSync } from "node:child_process";
 import { basename } from "node:path";
 
@@ -128,7 +130,7 @@ class FuzzyAtProvider implements AutocompleteProvider {
   }
 }
 
-class FuzzyAtEditor extends CustomEditor {
+export class FuzzyAtEditor extends CustomEditor {
   private wrappedProvider = false;
 
   setAutocompleteProvider(provider: AutocompleteProvider): void {
@@ -141,10 +143,4 @@ class FuzzyAtEditor extends CustomEditor {
       super.setAutocompleteProvider(provider);
     }
   }
-}
-
-export default function (pi: ExtensionAPI) {
-  pi.on("session_start", (_event, ctx) => {
-    ctx.ui.setEditorComponent((tui, theme, kb) => new FuzzyAtEditor(tui, theme, kb));
-  });
 }

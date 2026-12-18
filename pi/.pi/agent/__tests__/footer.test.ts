@@ -6,7 +6,13 @@
  * - Editor top border: folder, git branch and session name on the right.
  * - tok/s starts at the first streamed token. Errors, aborts and replies
  *   shorter than 0.25 s keep the last value.
+ * - One editor has the border and the @ fzf file search (was fuzzy-at.ts).
+ *   pi keeps only the last setEditorComponent call, and the load order of
+ *   extensions/ is A-Z on macOS but not on Linux btrfs.
  */
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The real installed pi-tui, for the true text width of ANSI strings.
@@ -22,8 +28,9 @@ vi.mock("@earendil-works/pi-tui", () => installed("pi-tui", "dist/index.js"));
 vi.mock("@earendil-works/pi-coding-agent", () => ({
 	CustomEditor: class {
 		borderColor = (s: string) => s;
+		provider: any;
 		renderTopBorder(width: number) { return "─".repeat(width); }
-		setAutocompleteProvider() {}
+		setAutocompleteProvider(p: any) { this.provider = p; }
 	},
 }));
 
@@ -152,9 +159,10 @@ describe("footer extension", () => {
 		const pi: any = { on: (e: string, h: Function) => (handlers[e] ??= []).push(h), getThinkingLevel: () => "high" };
 		register(pi);
 		let footer: any;
+		let editor: any;
 		const ctx: any = {
 			hasUI: opts.hasUI ?? true,
-			ui: { setFooter: vi.fn((f) => (footer = f)), setEditorComponent: vi.fn() },
+			ui: { setFooter: vi.fn((f) => (footer = f)), setEditorComponent: vi.fn((f) => (editor = f)) },
 			sessionManager: { getCwd: () => `${process.env.HOME}/proj`, getSessionName: () => undefined },
 			getContextUsage: () => ({ tokens: 1_000, percent: 10, contextWindow: 10_000 }),
 			model: OPUS,
@@ -170,7 +178,7 @@ describe("footer extension", () => {
 				getExtensionStatuses: () => new Map(),
 			},
 		).render(width);
-		return { ctx, emit, render };
+		return { ctx, emit, render, editor: () => editor({}, {}, {}) };
 	}
 
 	const reply = (stopReason = "stop", output = 100) => ({ message: { role: "assistant", stopReason, usage: { output } } });
@@ -209,5 +217,61 @@ describe("footer extension", () => {
 		await stream(emit, [5_000, 6_000], reply("error", 500));
 		await stream(emit, [7_000, 8_000], reply("aborted", 500));
 		expect(render()[0]).toContain("50 tok/s");
+	});
+});
+
+describe("merged editor", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	async function session() {
+		const handlers: Record<string, Function[]> = {};
+		register({ on: (e: string, h: Function) => (handlers[e] ??= []).push(h), getThinkingLevel: () => "high" } as any);
+		let footer: any;
+		let editor: any;
+		const ctx: any = {
+			hasUI: true,
+			ui: { setFooter: (f: any) => (footer = f), setEditorComponent: (f: any) => (editor = f) },
+			sessionManager: { getCwd: () => `${process.env.HOME}/proj`, getSessionName: () => undefined },
+			getContextUsage: () => undefined,
+		};
+		for (const h of handlers.session_start) await h({}, ctx);
+		footer({ requestRender() {} }, { fg: (_c: string, t: string) => t }, {
+			getGitBranch: () => "main",
+			onBranchChange: () => () => {},
+			getAvailableProviderCount: () => 1,
+			getExtensionStatuses: () => new Map(),
+		});
+		return editor({}, {}, {});
+	}
+
+	it("draws the place in the top border", async () => {
+		expect((await session()).renderTopBorder(60, 0)).toBe(`${"─".repeat(44)} ~/proj (main) ─`);
+	});
+
+	it("finds files for @ with fzf, and gives other text to pi's provider", async () => {
+		const root = mkdtempSync(join(tmpdir(), "footer-at-"));
+		mkdirSync(join(root, "src"));
+		writeFileSync(join(root, "src", "hello.ts"), "");
+		vi.spyOn(process, "cwd").mockReturnValue(root);
+
+		const editor = await session();
+		const original = { getSuggestions: vi.fn(async () => null), applyCompletion: vi.fn() };
+		editor.setAutocompleteProvider(original);
+
+		const found = await editor.provider.getSuggestions(["see @hel"], 0, 8);
+		expect(found.prefix).toBe("@hel");
+		expect(found.items.map((i: any) => i.value)).toContain("@src/hello.ts");
+		expect(original.getSuggestions).not.toHaveBeenCalled();
+
+		await editor.provider.getSuggestions(["plain"], 0, 5);
+		expect(original.getSuggestions).toHaveBeenCalledOnce();
+	});
+
+	it("is the only extension that sets the editor, so load order does not matter", () => {
+		const dir = join(__dirname, "..", "extensions");
+		const setters = readdirSync(dir)
+			.filter((f) => f.endsWith(".ts"))
+			.filter((f) => readFileSync(join(dir, f), "utf8").includes("setEditorComponent("));
+		expect(setters).toEqual(["footer.ts"]);
 	});
 });
