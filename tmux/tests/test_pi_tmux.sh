@@ -9,6 +9,8 @@ SCRIPT="$HERE/../.config/tmux/pi-tmux.sh"
 T=$(mktemp -d)
 export TMUX_TMPDIR="$T/sock" PATH="$T/bin:$PATH" STUB_LOG="$T/log"
 unset TMUX TMUX_PANE
+# focus waits PI_TMUX_DWELL seconds before its check. Tests that need the wait set it.
+export PI_TMUX_DWELL=0
 mkdir -p "$T/sock" "$T/bin"
 trap 'exec 7>&- 2>/dev/null; tmux kill-server 2>/dev/null; rm -rf "$T"' EXIT
 
@@ -116,10 +118,54 @@ setup
 "$SCRIPT" state "$A" prompt "Q?"
 eq "two panes wait" "$(tmux show -gv @pi_waiting)" 2
 "$SCRIPT" focus "$B"
-eq "focus on a done pane makes it idle" "$(opt "$B" @pi_state)" idle
+eq "focus on a pane that you do not see keeps done" "$(opt "$B" @pi_state)" "done"
+tmux select-window -t s:1
+"$SCRIPT" focus "$B"
+eq "focus on a done pane that you see makes it idle" "$(opt "$B" @pi_state)" idle
 eq "waiting count drops to 1" "$(tmux show -gv @pi_waiting)" 1
+tmux select-window -t s:0
 "$SCRIPT" focus "$A"
 eq "focus does not clear a prompt" "$(opt "$A" @pi_state)" prompt
+
+echo "focus dwell (R1, model: NoPassThroughClear)"
+setup
+"$SCRIPT" state "$B" "done"
+tmux select-window -t s:1
+PI_TMUX_DWELL=0.6 "$SCRIPT" focus "$B" &
+sleep 0.2
+tmux select-window -t s:0
+wait
+eq "a quick pass through a pane keeps done" "$(opt "$B" @pi_state)" "done"
+tmux select-window -t s:1
+PI_TMUX_DWELL=0.6 "$SCRIPT" focus "$B" &
+sleep 0.2
+eq "done stays during the dwell" "$(opt "$B" @pi_state)" "done"
+wait
+eq "a stay longer than the dwell makes it idle" "$(opt "$B" @pi_state)" idle
+
+echo "restart (R2, model: NoLostDone, NoGhostIdle)"
+setup
+"$SCRIPT" state "$B" "done"
+"$SCRIPT" state "$B" exit
+eq "exit keeps an unseen done" "$(opt "$B" @pi_state)" "done"
+eq "exit marks the pane as exited" "$(opt "$B" @pi_exited)" 1
+eq "the exited pane still counts" "$(tmux show -gv @pi_waiting)" 1
+"$SCRIPT" state "$B" start
+eq "start keeps an unseen done" "$(opt "$B" @pi_state)" "done"
+eq "start removes the exited mark" "$(opt "$B" @pi_exited)" ""
+"$SCRIPT" state "$B" running
+"$SCRIPT" state "$B" exit
+eq "exit of a running pi removes the state" "$(opt "$B" @pi_state)" ""
+eq "exit removes the start time" "$(opt "$B" @pi_since)" ""
+"$SCRIPT" state "$B" start
+eq "start with no state is idle" "$(opt "$B" @pi_state)" idle
+"$SCRIPT" state "$B" "done"
+"$SCRIPT" state "$B" exit
+tmux select-window -t s:1
+"$SCRIPT" focus "$B"
+eq "a visit to a pane whose pi quit removes the state" "$(opt "$B" @pi_state)" ""
+eq "and the exited mark" "$(opt "$B" @pi_exited)" ""
+eq "and the count" "$(tmux show -gv @pi_waiting 2>/dev/null)" ""
 
 # Panes with set states and start times: C (prompt, newest), B (done), D (running), A (no pi).
 setup_many() {
@@ -211,6 +257,7 @@ eq "a slow run does not write an old count (CountRight)" "$(tmux show -gv @pi_wa
 
 setup
 tmux set -p -t "$B" @pi_state "done"
+tmux select-window -t s:1
 PI_TMUX_DELAY=1 "$SCRIPT" focus "$B" &
 sleep 0.3
 "$SCRIPT" state "$B" running

@@ -7,10 +7,13 @@
 #
 # States: idle, running, prompt (blocked on a dialog), done (turn finished).
 # prompt and done count as "waiting". done on a pane that you look at
-# becomes idle at once; focus (pane-focus-in hook) does the same later.
+# becomes idle at once. focus (pane-focus-in hook) does the same if you
+# still see the pane after PI_TMUX_DWELL seconds (default 2), so a quick
+# pass through a pane keeps it done. start and exit (pi restart or quit)
+# keep an unseen done; a visit to a pane whose pi quit removes its state.
 #
 # Usage:
-#   pi-tmux.sh state <pane> idle|running|prompt|done|clear [title]
+#   pi-tmux.sh state <pane> start|exit|idle|running|prompt|done|clear [title]
 #   pi-tmux.sh focus <pane>
 #   pi-tmux.sh refresh
 #   pi-tmux.sh list                 pi panes: waiting first, oldest first
@@ -56,7 +59,19 @@ state() {
 	lock
 	case $st in
 	clear)
-		tmux set -pu -t "$pane" @pi_state \; set -pu -t "$pane" @pi_since \; set -pu -t "$pane" @pi_title
+		forget "$pane"
+		;;
+	start)
+		tmux set -pu -t "$pane" @pi_exited
+		[[ $(tmux display -p -t "$pane" '#{@pi_state}') == "done" ]] ||
+			tmux set -p -t "$pane" @pi_state idle \; set -pu -t "$pane" @pi_title
+		;;
+	exit)
+		if [[ $(tmux display -p -t "$pane" '#{@pi_state}') == "done" ]]; then
+			tmux set -p -t "$pane" @pi_exited 1
+		else
+			forget "$pane"
+		fi
 		;;
 	idle | running)
 		tmux set -p -t "$pane" @pi_state "$st" \; set -pu -t "$pane" @pi_title
@@ -80,11 +95,23 @@ state() {
 	refresh
 }
 
+forget() {
+	local o
+	for o in @pi_state @pi_since @pi_title @pi_exited; do tmux set -pu -t "$1" "$o"; done
+}
+
+# The dwell is outside the lock: a sleep must not block other runs.
 focus() {
+	sleep "${PI_TMUX_DWELL:-2}"
 	lock
 	[[ $(tmux display -p -t "$1" '#{@pi_state}') == "done" ]] || return 0
+	seen "$1" || return 0
 	pause
-	tmux set -p -t "$1" @pi_state idle
+	if [[ -n $(tmux display -p -t "$1" '#{@pi_exited}') ]]; then
+		forget "$1"
+	else
+		tmux set -p -t "$1" @pi_state idle
+	fi
 	refresh
 }
 
