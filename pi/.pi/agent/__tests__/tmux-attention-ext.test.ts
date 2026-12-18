@@ -27,7 +27,7 @@ const saved = { pane: process.env.TMUX_PANE, bin: process.env.PI_TMUX_BIN };
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "tmux-attention-"));
   const bin = join(dir, "pi-tmux.sh");
-  writeFileSync(bin, `#!/usr/bin/env bash\n[[ $3 == idle ]] && sleep 0.2\necho "$*" >> "${logFile()}"\n`);
+  writeFileSync(bin, `#!/usr/bin/env bash\n[[ $3 == start ]] && sleep 0.2\necho "$*" >> "${logFile()}"\n`);
   chmodSync(bin, 0o755);
   process.env.PI_TMUX_BIN = bin;
   process.env.TMUX_PANE = "%7";
@@ -50,13 +50,22 @@ describe("tmux-attention", () => {
     fire("agent_settled");
     await fire("session_shutdown", { reason: "quit" });
     expect(calls()).toEqual([
-      "state %7 idle",
+      "state %7 start",
       "state %7 running",
       "state %7 prompt Allow rm?",
       "state %7 running",
       "state %7 done",
-      "state %7 clear",
+      "state %7 exit",
     ]);
+  });
+
+  it("sends start and exit around a reload, so a done state stays (R2)", async () => {
+    const { fire } = load();
+    fire("agent_settled");
+    await fire("session_shutdown", { reason: "reload" });
+    fire("session_start", { reason: "reload" });
+    await fire("session_shutdown", { reason: "quit" });
+    expect(calls()).toEqual(["state %7 done", "state %7 exit", "state %7 start", "state %7 exit"]);
   });
 
   it("names a prompt without a title by its kind", async () => {

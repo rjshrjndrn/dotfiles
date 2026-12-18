@@ -3,12 +3,15 @@
  *
  * Tells tmux what this pi does, so you can find the pi that waits for you.
  *
- *   session_start   ──▶ idle
+ *   session_start   ──▶ start   (idle, or keeps an unseen done)
  *   agent_start     ──▶ running
  *   ui_prompt_start ──▶ prompt <title>        (waiting)
  *   ui_prompt_end   ──▶ running or idle
  *   agent_settled   ──▶ done                  (waiting)
- *   session_shutdown──▶ clear
+ *   session_shutdown──▶ exit    (no state, or keeps an unseen done)
+ *
+ * start and exit keep done, so a restart or /reload does not drop a pi
+ * that waits for you (model: tmux/model/PiAttention.tla, NoLostDone).
  *
  * Each state goes to `pi-tmux.sh state $TMUX_PANE <state> [title]`, one call
  * at a time, so the last state always wins. The script keeps the state, the
@@ -39,10 +42,10 @@ export default function (pi: ExtensionAPI) {
     return queue;
   };
 
-  pi.on("session_start", async (_e, ctx) => { void send(ctx, "idle"); });
+  pi.on("session_start", async (_e, ctx) => { void send(ctx, "start"); });
   pi.on("agent_start", async (_e, ctx) => { running = true; void send(ctx, "running"); });
   pi.on("ui_prompt_start", async (e, ctx) => { void send(ctx, "prompt", e.title || e.kind); });
   pi.on("ui_prompt_end", async (_e, ctx) => { void send(ctx, running ? "running" : "idle"); });
   pi.on("agent_settled", async (_e, ctx) => { running = false; void send(ctx, "done"); });
-  pi.on("session_shutdown", async (_e, ctx) => { running = false; await send(ctx, "clear"); });
+  pi.on("session_shutdown", async (_e, ctx) => { running = false; await send(ctx, "exit"); });
 }
