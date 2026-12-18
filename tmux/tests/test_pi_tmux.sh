@@ -16,6 +16,8 @@ trap 'exec 7>&- 2>/dev/null; tmux kill-server 2>/dev/null; rm -rf "$T"' EXIT
 cat >"$T/bin/notify-send" <<'EOF'
 #!/usr/bin/env bash
 printf 'notify-send %s\n' "$*" >>"$STUB_LOG"
+# NOTIFY_WAIT: stay open like a notification that waits for a click.
+[[ -n ${NOTIFY_WAIT:-} ]] && sleep "$NOTIFY_WAIT"
 [[ -n ${NOTIFY_ACTION:-} ]] && echo "$NOTIFY_ACTION"
 exit 0
 EOF
@@ -178,6 +180,40 @@ term=$(ps -o ppid= -p "$(tmux list-clients -F '#{client_pid}' | head -1)" | tr -
 NOTIFY_ACTION=default WIN_PID=$term "$SCRIPT" notify "$C"
 has "a click focuses the terminal window of the client" "hyprctl dispatch focuswindow pid:$term"
 eq "a click moves the client to the pane" "$(where)" "$C"
+
+echo "lock (model: tmux/model/PiAttention.tla)"
+setup
+P=()
+for _ in 1 2 3 4 5 6; do P+=("$(tmux split-window -d -t s:1 -P -F '#{pane_id}' 2>/dev/null || tmux new-window -d -P -F '#{pane_id}')"); done
+for round in 1 2 3; do
+	for p in "${P[@]}"; do "$SCRIPT" state "$p" running & done; wait
+	for p in "${P[@]}"; do "$SCRIPT" state "$p" prompt "Q$round" & done; wait
+	eq "round $round: parallel runs leave the right count (CountRight)" "$(tmux show -gv @pi_waiting)" ${#P[@]}
+done
+
+# PI_TMUX_DELAY makes the script sleep between a read and its write.
+setup
+PI_TMUX_DELAY=1 "$SCRIPT" state "$B" prompt "Q1" &
+sleep 0.3
+"$SCRIPT" state "$A" prompt "Q2"
+wait
+eq "a slow run does not write an old count (CountRight)" "$(tmux show -gv @pi_waiting)" 2
+
+setup
+tmux set -p -t "$B" @pi_state "done"
+PI_TMUX_DELAY=1 "$SCRIPT" focus "$B" &
+sleep 0.3
+"$SCRIPT" state "$B" running
+wait
+eq "focus does not drop a state that came while it ran (NoClobber)" "$(opt "$B" @pi_state)" running
+
+setup
+NOTIFY_WAIT=5 "$SCRIPT" state "$B" prompt "Q?"
+wait_log notify-send
+start=$(date +%s%N)
+"$SCRIPT" state "$A" running
+ms=$((($(date +%s%N) - start) / 1000000))
+((ms < 1500)) && ok "an open notification does not hold the lock (${ms}ms)" || bad "an open notification does not hold the lock: ${ms}ms"
 
 echo
 echo "pass=$pass fail=$fail"

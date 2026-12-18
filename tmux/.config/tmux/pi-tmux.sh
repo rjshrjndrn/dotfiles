@@ -29,9 +29,21 @@ seen() {
 	tmux list-clients -t "$sess" -F '#{client_flags}' 2>/dev/null | grep -q focused
 }
 
+# One run at a time for state and focus: each one reads and then writes
+# shared options (model: tmux/model/PiAttention.tla). The lock goes away
+# when the run exits.
+lock() {
+	exec 9>"${TMUX_TMPDIR:-${XDG_RUNTIME_DIR:-/tmp}}/pi-tmux-$UID.lock"
+	flock 9
+}
+
+# Tests only: sleep between a read and its write, to make a race visible.
+pause() { [[ -z ${PI_TMUX_DELAY:-} ]] || sleep "$PI_TMUX_DELAY"; }
+
 refresh() {
 	local n client
 	n=$(tmux list-panes -a -F '#{@pi_state}' | grep -cxE 'prompt|done')
+	pause
 	if ((n > 0)); then tmux set -g @pi_waiting "$n"; else tmux set -gu @pi_waiting; fi
 	tmux list-clients -F '#{client_name}' | while read -r client; do
 		tmux refresh-client -S -t "$client" 2>/dev/null
@@ -41,6 +53,7 @@ refresh() {
 
 state() {
 	local pane=$1 st=$2 title=${3:-}
+	lock
 	case $st in
 	clear)
 		tmux set -pu -t "$pane" @pi_state \; set -pu -t "$pane" @pi_since \; set -pu -t "$pane" @pi_title
@@ -56,7 +69,8 @@ state() {
 		fi
 		tmux set -p -t "$pane" @pi_state "$st" \; set -p -t "$pane" @pi_since "$(date +%s)"
 		if [[ -n $title ]]; then tmux set -p -t "$pane" @pi_title "$title"; else tmux set -pu -t "$pane" @pi_title; fi
-		((tell)) && setsid -f "$SELF" notify "$pane" >/dev/null 2>&1
+		# 9>&-: the notification waits for a click; it must not keep the lock.
+		((tell)) && setsid -f "$SELF" notify "$pane" >/dev/null 2>&1 9>&-
 		;;
 	*)
 		echo "unknown state: $st" >&2
@@ -67,7 +81,9 @@ state() {
 }
 
 focus() {
+	lock
 	[[ $(tmux display -p -t "$1" '#{@pi_state}') == "done" ]] || return 0
+	pause
 	tmux set -p -t "$1" @pi_state idle
 	refresh
 }
