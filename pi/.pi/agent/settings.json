@@ -38,7 +38,8 @@
   "extensions": [
     "-builtin:mcp",
     "-extensions/omarchy/extensions/web-fetch.ts",
-    "-extensions/omarchy/extensions/web-search.ts"
+    "-extensions/omarchy/extensions/web-search.ts",
+    "-extensions/omarchy/extensions/footer.ts"
   ],
   "lsp": {
     "servers": {
