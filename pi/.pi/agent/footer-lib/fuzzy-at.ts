@@ -81,7 +81,7 @@ class FuzzyAtProvider implements AutocompleteProvider {
     lines: string[],
     cursorLine: number,
     cursorCol: number,
-    options?: { force?: boolean; signal?: AbortSignal }
+    options: { signal: AbortSignal; force?: boolean }
   ): Promise<{ items: AutocompleteItem[]; prefix: string } | null> {
     const currentLine = lines[cursorLine] || "";
     const textBeforeCursor = currentLine.slice(0, cursorCol);
