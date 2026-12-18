@@ -1,0 +1,9 @@
+{"t":0,"dir":"in","rec":{"id":"0","type":"steer","message":"[send 0] Reply with exactly: ONE"}}
+{"t":634,"dir":"out","rec":{"type":"extension_ui_request","id":"51323a4b-5822-424f-999a-4254bbbd61e4","method":"setStatus","statusKey":"acm-graph","statusText":"🗃️ 0 entries, 0 files"}}
+{"t":782,"dir":"out","rec":{"type":"extension_ui_request","id":"4b628332-d83b-457e-83b3-9fe5fae8b0d8","method":"setStatus","statusKey":"mcp","statusText":"\u001b[38;2;167;152;215m🔌 MCP: 15 servers enabled\u001b[39m"}}
+{"t":786,"dir":"out","rec":{"type":"queue_update","steering":["[send 0] Reply with exactly: ONE"],"followUp":[]}}
+{"t":786,"dir":"out","rec":{"id":"0","type":"response","command":"steer","success":true,"data":{"disposition":"queued"}}}
+{"t":3789,"dir":"eof","rec":null}
+{"t":3809,"dir":"exit","rec":{"code":0,"signal":null}}
+{"t":3809,"dir":"noise","rec":{}}
+{"t":3809,"dir":"stderr","rec":"\u001b[?1004h\u001b[?1004l"}
