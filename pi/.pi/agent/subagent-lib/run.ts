@@ -3,12 +3,14 @@ import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { type Activity, callLabel, errorSummary } from "../omp-lib/line.ts";
+import { RpcReader, type Out, type SendResult } from "./rpc-reader.ts";
 
 export type Task = { task: string; model?: string; tools?: string; sessionFile?: string };
 export type Parent = { model?: string; thinking?: string };
 export type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; cost: number; turns: number };
 export type Parsed = { text: string; model?: string; usage: Usage; error?: string; stopReason?: string };
-export type Exit = { exitCode: number | null; signal: string | null; parsed: Parsed; stderr: string; killed: boolean };
+/** sends: rpc mode only, one result for each send (send 0 is the task). */
+export type Exit = { exitCode: number | null; signal: string | null; parsed: Parsed; stderr: string; killed: boolean; sends?: SendResult[] };
 
 const MAX_BYTES = 50_000;
 const REPEATS = /^\{"type":"(message_update|message_start|tool_execution_update|turn_end|agent_end)"/;
@@ -24,12 +26,12 @@ function withToolSearch(tools: string): string {
 }
 
 export function buildArgs(t: Task, parent: Parent): string[] {
-  const args = ["--mode", "json", "-p", ...(t.sessionFile ? ["--session", t.sessionFile] : ["--no-session"])];
+  // The task goes in on stdin as send 0 (RpcReader), so it is not in argv.
+  const args = ["--mode", "rpc", ...(t.sessionFile ? ["--session", t.sessionFile] : ["--no-session"])];
   const model = t.model ?? parent.model;
   if (model) args.push("--model", model);
   if (!t.model && parent.thinking) args.push("--thinking", parent.thinking);
   if (t.tools) args.push("--tools", withToolSearch(t.tools));
-  args.push(`Task: ${t.task}`); // a leading "-" or "@" would be parsed as a flag or file
   return args;
 }
 
@@ -90,10 +92,13 @@ export function toText(id: string, e: Exit): { text: string; isError: boolean } 
   const r = { ...e.parsed, text: cutBytes(e.parsed.text, MAX_BYTES) };
   const cost = r.usage.turns ? `\n\n${costLine(id, r)}` : "";
   if (e.killed) return { text: `[${id}] killed${cost}`, isError: true };
-  // JSON mode exits 0 on every stop reason, so check the stop reason and text too.
-  if (e.exitCode !== 0 || r.error || r.stopReason === "aborted" || !r.text) {
+  // F5: an EOF or a crash aborts the run and the child still exits 0.
+  const task = e.sends?.[0]?.result === "error" ? e.sends[0].why : undefined;
+  // pi exits 0 on every stop reason, so check the stop reason and text too.
+  if (task || e.exitCode !== 0 || r.error || r.stopReason === "aborted" || !r.text) {
     const why =
       r.error ||
+      task ||
       (r.stopReason === "aborted" ? "aborted" : "") ||
       e.stderr.trim().slice(-2000) ||
       (e.signal ? `terminated by ${e.signal}` : "no output");
@@ -183,11 +188,12 @@ export function formatEntry(e: Entry, now: number): string {
 
 export class Runner {
   private seq = 0;
-  private children = new Map<string, { kill: (graceMs?: number) => void; done: Promise<Exit> }>();
+  private children = new Map<string, { kill: (graceMs?: number) => void; done: Promise<Exit>; send?: (text: string) => { n: number } | { refused: string } }>();
   private entries = new Map<string, Entry>();
   /** Called after a child starts or ends. */
   onChange?: () => void;
-  constructor(private opts: { killGraceMs?: number; logDir?: string } = {}) {}
+  /** tickMs: rpc mode, how often to ask an idle-looking child for its state (a run with no agent_settled). */
+  constructor(private opts: { killGraceMs?: number; logDir?: string; tickMs?: number } = {}) {}
 
   running(): number {
     return this.children.size;
@@ -206,6 +212,13 @@ export class Runner {
     return this.list().find((e) => e.state === "running" && e.sessionFile === sessionFile)?.id;
   }
 
+  /** Send a message to a running rpc child. It goes into the current run, or starts a new run. */
+  send(id: string, text: string): { n: number } | { refused: string } {
+    const c = this.children.get(id);
+    if (!c?.send) return { refused: `${id} is not a running rpc subagent` };
+    return c.send(text);
+  }
+
   /** Kill one running child. False if unknown or already finished. */
   kill(id: string): boolean {
     const c = this.children.get(id);
@@ -213,7 +226,8 @@ export class Runner {
     return !!c;
   }
 
-  start(o: { command: string; args: string[]; cwd: string; meta?: { model?: string; task: string; session?: string; sessionFile?: string } }): {
+  /** rpc: the child speaks pi --mode rpc; rpc.task goes in on stdin as send 0. */
+  start(o: { command: string; args: string[]; cwd: string; meta?: { model?: string; task: string; session?: string; sessionFile?: string }; rpc?: { task: string } }): {
     id: string;
     done: Promise<Exit>;
   } {
@@ -241,9 +255,16 @@ export class Runner {
     } catch {}
     const child = spawn(o.command, o.args, {
       cwd: o.cwd,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [o.rpc ? "pipe" : "ignore", "pipe", "pipe"],
       env: { ...process.env, PI_SUBAGENT: "1" },
     });
+    const reader = o.rpc ? new RpcReader(o.rpc.task) : undefined;
+    const act = (out: Out[]) => {
+      for (const a of out) {
+        if ("close" in a) child.stdin?.end();
+        else if (child.stdin?.writable) child.stdin.write(`${JSON.stringify(a.write)}\n`);
+      }
+    };
     // Parse lines as they arrive so the full JSON stream is never held in memory.
     const parsed = newParsed();
     const onLine = (line: string) => {
@@ -251,6 +272,7 @@ export class Runner {
       log(line);
       const ev = parseJson(line);
       foldUsage(parsed, ev);
+      if (reader) act(reader.record(ev));
       if (foldCall(entry, ev, Date.now())) this.onChange?.();
     };
     let partial = "";
@@ -267,6 +289,14 @@ export class Runner {
       stderr = (stderr + d).slice(-STDERR_TAIL);
       log(JSON.stringify({ type: "stderr", text: d }));
     });
+    // R3: a write to a child that closed its stdin gives EPIPE; with no handler, it stops the main pi.
+    child.stdin?.on("error", (e) => {
+      stderr = (stderr + `stdin: ${e}`).slice(-STDERR_TAIL);
+      log(JSON.stringify({ type: "stderr", text: `stdin: ${e}` }));
+    });
+    const timer = reader ? setInterval(() => act(reader.tick()), this.opts.tickMs ?? 2000) : undefined;
+    timer?.unref();
+    if (reader) act(reader.start());
     const kill = (graceMs = this.opts.killGraceMs ?? 5000) => {
       killed = true;
       child.kill("SIGTERM");
@@ -276,15 +306,17 @@ export class Runner {
       const finish = (exitCode: number | null, signal: string | null = null) => {
         if (!this.children.delete(id)) return; // "error" and "close" can both fire
         onLine(partial);
+        clearInterval(timer);
+        const sends = reader?.exit();
         const cost = parsed.usage.cost;
         Object.assign(entry, {
-          state: killed ? "killed" : exitCode === 0 ? "done" : "failed",
+          state: killed ? "killed" : exitCode === 0 && sends?.[0]?.result !== "error" ? "done" : "failed",
           endedAt: Date.now(),
           exitCode,
           cost: cost || undefined,
           calls: [],
         });
-        resolve({ exitCode, signal, parsed, stderr, killed });
+        resolve({ exitCode, signal, parsed, stderr, killed, sends });
         this.onChange?.();
       };
       child.on("close", finish);
@@ -293,7 +325,15 @@ export class Runner {
         finish(null);
       });
     });
-    this.children.set(id, { kill, done });
+    const send = reader
+      ? (text: string) => {
+          const r = reader.send(text);
+          if ("refused" in r) return r;
+          act(r.out);
+          return { n: r.n };
+        }
+      : undefined;
+    this.children.set(id, { kill, done, send });
     this.onChange?.();
     return { id, done };
   }

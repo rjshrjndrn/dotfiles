@@ -6,7 +6,8 @@ import { buildArgs, parseOutput, formatResult, formatEntry, toText, Runner, wait
 /**
  * Subagent Behavior
  *
- * The main agent hands a task to a child `pi --mode json -p --no-session`.
+ * The main agent hands a task to a child `pi --mode rpc --no-session`.
+ * The task goes in on stdin (see subagent-rpc.test.ts).
  * The child is ephemeral: no session file, no agent roles. The main agent
  * writes the full instruction and picks model, tools and cwd.
  *
@@ -38,10 +39,9 @@ describe("buildArgs", () => {
     expect(
       buildArgs({ task: "review X", model: "anthropic/claude-fable-5-2", tools: "read,grep" }, {}),
     ).toEqual([
-      "--mode", "json", "-p", "--no-session",
+      "--mode", "rpc", "--no-session",
       "--model", "anthropic/claude-fable-5-2",
       "--tools", "read,grep,tool_search",
-      "Task: review X",
     ]);
   });
 
@@ -56,10 +56,9 @@ describe("buildArgs", () => {
 
   it("falls back to parent model and thinking level", () => {
     expect(buildArgs({ task: "t" }, { model: "anthropic/opus", thinking: "high" })).toEqual([
-      "--mode", "json", "-p", "--no-session",
+      "--mode", "rpc", "--no-session",
       "--model", "anthropic/opus",
       "--thinking", "high",
-      "Task: t",
     ]);
   });
 
@@ -67,14 +66,14 @@ describe("buildArgs", () => {
     expect(buildArgs({ task: "t", model: "m" }, { model: "p", thinking: "high" })).not.toContain("--thinking");
   });
 
-  it("prefixes the task so '-' or '@' is not parsed as a flag or file", () => {
-    expect(buildArgs({ task: "- [ ] fix" }, {}).at(-1)).toBe("Task: - [ ] fix");
-    expect(buildArgs({ task: "@src/a.ts review" }, {}).at(-1)).toBe("Task: @src/a.ts review");
+  it("keeps the task out of argv: it goes on stdin, so '-' or '@' is not parsed as a flag or file", () => {
+    expect(buildArgs({ task: "- [ ] fix" }, {}).join(" ")).not.toContain("fix");
+    expect(buildArgs({ task: "@src/a.ts review" }, {}).join(" ")).not.toContain("@src");
   });
 
   it("a named session resumes its file instead of --no-session", () => {
     expect(buildArgs({ task: "t", sessionFile: "/s/abc/review.jsonl" }, {})).toEqual([
-      "--mode", "json", "-p", "--session", "/s/abc/review.jsonl", "Task: t",
+      "--mode", "rpc", "--session", "/s/abc/review.jsonl",
     ]);
   });
 

@@ -127,7 +127,7 @@ export default function (pi: ExtensionAPI) {
         fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
       }
       const inv = getPiInvocation(buildArgs({ ...params, sessionFile }, parent));
-      const { id, done } = runner.start({ ...inv, cwd, meta: { model: params.model ?? parent.model, task: params.task, session: name, sessionFile } });
+      const { id, done } = runner.start({ ...inv, cwd, rpc: { task: params.task }, meta: { model: params.model ?? parent.model, task: params.task, session: name, sessionFile } });
       const withMarker = (text: string) => (name !== undefined && sessionFile ? `${markerFor(name, sessionFile)}\n\n${text}` : text);
 
       if (params.wait) {

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { RpcReader, type Out } from "../subagent-lib/rpc-reader.ts";
+import { Runner, toText } from "../subagent-lib/run.ts";
 
 /**
  * Subagent RPC reader (parent side of `pi --mode rpc`)
@@ -405,3 +406,97 @@ describe("Replay of real transcripts", () => {
   });
 });
 
+// ── Runner in rpc mode, with a fake child ─────────────────────────────────
+
+const FAKE = path.join(FIX, "fake-child.mjs");
+const node = process.execPath;
+const fake = (runner: Runner, mode: string, task = "hello", runMs = 50) => {
+  process.env.FAKE_RUN_MS = String(runMs);
+  try {
+    return runner.start({ command: node, args: [FAKE, mode], cwd: process.cwd(), meta: { task }, rpc: { task } });
+  } finally {
+    delete process.env.FAKE_RUN_MS;
+  }
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe("Runner in rpc mode", () => {
+  it("writes the task on stdin, closes stdin after the idle answer, and the child exits 0", async () => {
+    const runner = new Runner();
+    const { id, done } = fake(runner, "ok", "hello");
+    const e = await done;
+    expect(e.exitCode).toBe(0);
+    expect(e.parsed.text).toBe("answer: [send 0] hello");
+    expect(e.sends).toEqual([{ n: 0, result: "ok" }]);
+    expect(toText(id, e).isError).toBe(false);
+    expect(runner.get(id)?.state).toBe("done");
+  });
+
+  it("send() to a running child goes into its run; both sends are ok", async () => {
+    const runner = new Runner();
+    const { id, done } = fake(runner, "ok", "first", 300);
+    await sleep(100);
+    expect(runner.send(id, "second")).toEqual({ n: 1 });
+    const e = await done;
+    expect(e.sends).toEqual([
+      { n: 0, result: "ok" },
+      { n: 1, result: "ok" },
+    ]);
+    expect(e.parsed.text).toBe("answer: [send 1] second");
+  });
+
+  it("send() after the exit, or to an unknown id, is refused", async () => {
+    const runner = new Runner();
+    const { id, done } = fake(runner, "ok");
+    await done;
+    expect(runner.send(id, "late")).toHaveProperty("refused");
+    expect(runner.send("sub-none", "x")).toHaveProperty("refused");
+  });
+
+  it("F5: an exit with code 0 but no finished run is an error", async () => {
+    const runner = new Runner();
+    const { id, done } = fake(runner, "die");
+    const e = await done;
+    expect(e.exitCode).toBe(0);
+    const r = toText(id, e);
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/did not finish/);
+    expect(runner.get(id)?.state).toBe("failed");
+  });
+
+  it("the timer probes a run that ends with no agent_settled, so the child exits", async () => {
+    const runner = new Runner({ tickMs: 50 });
+    const { done } = fake(runner, "nosettle");
+    const e = await Promise.race([done, sleep(3000).then(() => "hang" as const)]);
+    expect(e).not.toBe("hang");
+    expect((e as any).sends).toEqual([{ n: 0, result: "ok" }]);
+  });
+
+  it("R2: a dialog gets a cancelled answer, so the run does not block", async () => {
+    const runner = new Runner();
+    const { done } = fake(runner, "dialog");
+    const e = await Promise.race([done, sleep(3000).then(() => "hang" as const)]);
+    expect(e).not.toBe("hang");
+    expect((e as any).parsed.text).toContain("(dialog cancelled)");
+  });
+
+  it("R3: a send to a child with a closed stdin does not stop the parent", async () => {
+    const runner = new Runner();
+    const { id, done } = fake(runner, "nostdin");
+    await sleep(150);
+    runner.send(id, "into a dead pipe");
+    const e = await done;
+    expect(e.sends?.[1]).toMatchObject({ n: 1, result: "error" });
+  });
+
+  it("kill during a send: the result is killed and the send is an error", async () => {
+    const runner = new Runner({ killGraceMs: 200 });
+    const { id, done } = fake(runner, "ok", "long", 5000);
+    await sleep(100);
+    runner.send(id, "more");
+    runner.kill(id);
+    const e = await done;
+    expect(e.killed).toBe(true);
+    expect(e.sends?.[1]).toMatchObject({ n: 1, result: "error" });
+  });
+});
