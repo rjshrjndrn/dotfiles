@@ -48,6 +48,21 @@ agent-usage-install: ## Feed Omarchy Claude limit bars from pi's login (user tim
 		&& systemctl --user daemon-reload \
 		&& systemctl --user enable --now pi-claude-token-sync.timer
 
+PIPANE_ENV := $(HOME)/.config/pipane/env
+
+pipane-install: ## pipane web UI as user unit, HTTPS on tailnet via tailscale serve
+	@stow pipane -t ~/ --no-folding --ignore='^tests$$'
+	@if [ ! -f $(PIPANE_ENV) ]; then \
+		mkdir -p $(dir $(PIPANE_ENV)) && umask 077 \
+		&& printf 'PIPANE_AUTH_TOKEN=%s\nPI_PUBLIC_HOSTNAME=%s\n' \
+		"$$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')" \
+		"$$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')" > $(PIPANE_ENV); fi
+	@systemctl --user daemon-reload && systemctl --user enable --now pipane.service
+	@sudo tailscale serve --bg 8222
+
+pipane-test: ## Check pipane unit, token auth and tailnet HTTPS (live)
+	@pipane/tests/test_service.sh
+
 PI_AGENT := pi/.pi/agent
 
 pi-lsp-test: ## Run pi lsp generator unit tests (no network)
