@@ -1,0 +1,25 @@
+# Install and test: make pipane-install && make pipane-test
+# Reach it at https://<tailnet-name>/auth?token=<PIPANE_AUTH_TOKEN>
+
+[Unit]
+Description=pipane web UI for the pi agent (tailnet only)
+Documentation=https://github.com/mike-heunher/pipane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h
+# pipane spawns `pi` from PATH. pi's bash tool needs the mise tools too.
+Environment=PATH=%h/.local/share/mise/shims:%h/.local/bin:/usr/local/bin:/usr/bin
+Environment=PORT=8222
+# Empty value turns off pipane.dev rendezvous. Tailscale gives the path.
+Environment=PIPANE_RENDEZVOUS_URL=
+Environment=PIPANE_SKIP_UPDATE_CHECK=1
+# Holds PIPANE_AUTH_TOKEN and PI_PUBLIC_HOSTNAME. Mode 600, not in git.
+EnvironmentFile=%h/.config/pipane/env
+ExecStart=%h/.local/share/mise/shims/pipane
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
