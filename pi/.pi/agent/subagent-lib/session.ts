@@ -38,7 +38,12 @@ export function resolveSession(
 
 export const sessionPath = (root: string, parentId: string, name: string) => path.join(root, parentId, `${name}.jsonl`);
 
-/** The start directory, the rounds (user messages) and the context size of the last answer. */
+// rpc mode: each call starts with [send 0]; subagent_ctl send adds [send N] messages to the same round.
+const LATER_SEND = /^\[send [1-9]\d*\] /;
+const firstText = (c: unknown): string =>
+	typeof c === "string" ? c : Array.isArray(c) ? (c.find((p: any) => p?.type === "text")?.text ?? "") : "";
+
+/** The start directory, the rounds (calls: user messages that are not a later send) and the context size of the last answer. */
 export function readSession(file: string): SessionInfo | undefined {
 	if (!existsSync(file)) return undefined;
 	const info: SessionInfo = { cwd: "", rounds: 0, contextTokens: 0 };
@@ -51,7 +56,7 @@ export function readSession(file: string): SessionInfo | undefined {
 		}
 		if (e.type === "session") info.cwd = e.cwd ?? "";
 		const m = e.type === "message" ? e.message : undefined;
-		if (m?.role === "user") info.rounds++;
+		if (m?.role === "user" && !LATER_SEND.test(firstText(m.content))) info.rounds++;
 		if (m?.role === "assistant" && m.usage) info.contextTokens = (m.usage.input ?? 0) + (m.usage.cacheRead ?? 0) + (m.usage.cacheWrite ?? 0);
 	}
 	return info;

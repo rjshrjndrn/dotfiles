@@ -57,6 +57,19 @@ describe("readSession", () => {
 		expect(readSession(f)).toEqual({ cwd: "/work/a", rounds: 2, contextTokens: 9008 });
 	});
 
+	it("rpc mode: a [send N] message with N >= 1 is not a new round (live: 1 call + 1 send showed round 2)", () => {
+		const say = (text: string) => ({ type: "message", message: { role: "user", content: [{ type: "text", text }] } });
+		const f = file("sends.jsonl", [
+			{ type: "session", cwd: "/w" },
+			say("Task: an old json-mode round"),
+			say("[send 0] run the review"),
+			say("[send 1] also check X"),
+			say("[send 12] and Y"),
+			say("[send 0] next round"),
+		]);
+		expect(readSession(f)?.rounds).toBe(3);
+	});
+
 	it("a cut last line (child killed while writing) is skipped", () => {
 		const f = path.join(dir, "cut.jsonl");
 		writeFileSync(f, `${JSON.stringify({ type: "session", cwd: "/w" })}\n${JSON.stringify(user)}\n{"type":"mess`);
