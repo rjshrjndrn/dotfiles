@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { RpcReader, type Out } from "../subagent-lib/rpc-reader.ts";
-import { Runner, toText } from "../subagent-lib/run.ts";
+import { Runner, toText, ctlSend, type Exit } from "../subagent-lib/run.ts";
 
 /**
  * Subagent RPC reader (parent side of `pi --mode rpc`)
@@ -498,5 +498,60 @@ describe("Runner in rpc mode", () => {
     const e = await done;
     expect(e.killed).toBe(true);
     expect(e.sends?.[1]).toMatchObject({ n: 1, result: "error" });
+  });
+});
+
+describe("subagent_ctl send (ctlSend)", () => {
+  it("sends to a running child and says which send number it got", async () => {
+    const runner = new Runner();
+    const { id, done } = fake(runner, "ok", "first", 300);
+    await sleep(100);
+    const r = ctlSend(runner, id, "second");
+    expect(r.isError).toBe(false);
+    expect(r.text).toMatch(new RegExp(`^Sent to ${id} as send 1\\.`));
+    expect((await done).sends?.[1]).toEqual({ n: 1, result: "ok" });
+  });
+
+  it("needs a message", () => {
+    expect(ctlSend(new Runner(), "sub-1", "")).toEqual({ text: expect.stringMatching(/needs a message/), isError: true });
+  });
+
+  it("an unknown id is an error", () => {
+    expect(ctlSend(new Runner(), "sub-none", "x")).toEqual({ text: "Unknown subagent sub-none", isError: true });
+  });
+
+  it("a finished child: the error tells how to resume its session", async () => {
+    const runner = new Runner();
+    process.env.FAKE_RUN_MS = "10";
+    const { id, done } = runner.start({ command: node, args: [FAKE, "ok"], cwd: process.cwd(), meta: { task: "t", session: "review" }, rpc: { task: "t" } });
+    delete process.env.FAKE_RUN_MS;
+    await done;
+    const r = ctlSend(runner, id, "x");
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/not running/);
+    expect(r.text).toMatch(/session "review"/);
+  });
+});
+
+describe("Result text: sends after the task", () => {
+  const usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, cost: 0, turns: 1 };
+  const exit = (sends: Exit["sends"]): Exit => ({
+    exitCode: 0, signal: null, stderr: "", killed: false, sends,
+    parsed: { text: "the answer", model: "m", usage, stopReason: "stop" },
+  });
+
+  it("lists each send that is an error, with its reason", () => {
+    const r = toText("sub-1", exit([
+      { n: 0, result: "ok" },
+      { n: 1, result: "ok" },
+      { n: 2, result: "error", why: "no response from the child" },
+    ]));
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("[send 2 got no answer: no response from the child]");
+    expect(r.text).not.toContain("send 1");
+  });
+
+  it("adds nothing when all sends are ok", () => {
+    expect(toText("sub-1", exit([{ n: 0, result: "ok" }, { n: 1, result: "ok" }])).text).not.toMatch(/send \d/);
   });
 });

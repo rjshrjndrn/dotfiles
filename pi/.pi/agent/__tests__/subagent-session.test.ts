@@ -93,6 +93,10 @@ describe("prepare", () => {
 	});
 	it("a running child on the same file is an error that names it", () => {
 		expect(prepare("review", { ...base, busy: () => "sub-3-x-y" })).toEqual({ error: expect.stringMatching(/sub-3-x-y/) });
+		// rpc mode: a running child takes messages, so "another name" would lose its context.
+		const busy = prepare("review", { ...base, busy: () => "sub-3-x-y" }) as { error: string };
+		expect(busy.error).toMatch(/subagent_ctl send/);
+		expect(busy.error).not.toMatch(/another name/);
 	});
 	it("a later call from another directory is an error; the same directory by its real path is not", () => {
 		mkdirSync(path.join(root, "p1"), { recursive: true });

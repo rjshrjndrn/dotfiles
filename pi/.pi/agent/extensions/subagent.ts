@@ -7,10 +7,11 @@
  * session and name (default name: the model id; "none": throwaway).
  *
  *   subagent {task, model?, tools?, cwd?, wait?, session?}
- *        │ spawn pi --mode json -p --session ~/.pi/agent/subagent-sessions/<parent>/<name>.jsonl  (none: --no-session)
+ *        │ spawn pi --mode rpc --session ~/.pi/agent/subagent-sessions/<parent>/<name>.jsonl  (none: --no-session)
+ *        │ task on stdin as send 0; stdin closes when the child is idle (RpcReader)
  *        ├─ wait: true  ──▶ await child ──▶ tool result (Esc: move to background)
  *        └─ wait: false ──▶ return id now ──▶ on close: sendMessage(followUp, triggerTurn)
- *   subagent_ctl {action: list|status|kill, id?}
+ *   subagent_ctl {action: list|status|kill|send, id?, message?}  send: a message into the running child
  *   tree above the input bar: running children with their last calls; finished ones until the next prompt
  *   session_shutdown ──▶ kill running children
  */
@@ -22,7 +23,7 @@ import { Type } from "typebox";
 import { type ExtensionAPI, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { buildArgs, formatEntry, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
+import { buildArgs, ctlSend, formatEntry, toText, Runner, waitOrDetach } from "../subagent-lib/run.ts";
 import { formatTree, type ResultDetails, resultLine } from "../subagent-lib/tree.ts";
 import { markerFor, prepare, resolveSession, sessionPath } from "../subagent-lib/session.ts";
 
@@ -96,6 +97,7 @@ export default function (pi: ExtensionAPI) {
       "wait: true if your next step needs the result (returns it here). " +
       "false to run in background: you get an id now and the result arrives later as a message, " +
       "so end your turn if you have nothing else to do. " +
+      "To correct or add to a running child, use subagent_ctl send; do not kill it and start again. " +
       "session: the child keeps its context across calls in this session (default name: the model id, e.g. claude-fable-5-2; " +
       "if that one is busy: claude-fable-5-2-2, -3, …), " +
       "so in a later round send only what changed, not the full facts again. " +
@@ -164,11 +166,14 @@ export default function (pi: ExtensionAPI) {
     description:
       "Manage subagents of this session. list: all subagents with state, age, model and task. " +
       "status: one subagent (needs id). kill: stop a running subagent (needs id); its result is dropped. " +
+      "send: give a running subagent a message (needs id and message), e.g. a correction or more facts; " +
+      "it goes into the current run at the next turn, and the answer comes in the subagent result. " +
         "Each line ends with the child's JSONL event log (tool_execution_start, message_end, stderr): " +
         "query it with jq or tail to see what a running subagent is doing.",
     parameters: Type.Object({
-      action: StringEnum(["list", "status", "kill"] as const),
+      action: StringEnum(["list", "status", "kill", "send"] as const),
       id: Type.Optional(Type.String({ description: "Subagent id, e.g. sub-2" })),
+      message: Type.Optional(Type.String({ description: "send: the message for the subagent" })),
     }),
     async execute(_toolCallId, params) {
       const reply = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], details: {}, isError });
@@ -181,6 +186,10 @@ export default function (pi: ExtensionAPI) {
       const e = runner.get(params.id);
       if (!e) return reply(`Unknown subagent ${params.id}`, true);
       if (params.action === "status") return reply(formatEntry(e, now));
+      if (params.action === "send") {
+        const r = ctlSend(runner, params.id, params.message ?? "");
+        return reply(r.text, r.isError);
+      }
       if (!runner.kill(params.id)) return reply(`${params.id} is not running (${e.state})`, true);
       return reply(`Killed ${params.id}`);
     },

@@ -81,7 +81,7 @@ export function prepare(
 	if (!o.parentFile) return { error: "A named session needs a saved parent session (this one runs with --no-session)." };
 	const file = sessionPath(o.root, o.parentId, name);
 	const running = o.busy(file);
-	if (running) return { error: `Session "${name}" is busy: ${running} still runs on it. Wait for it, or use another name.` };
+	if (running) return { error: `Session "${name}" is busy: ${running} still runs on it. Use subagent_ctl send to give it a message, or wait for its result and call again with this session.` };
 	const first = readSession(file)?.cwd;
 	// pi pins the start directory of a session; a different cwd would be ignored without a word.
 	if (first && real(first) !== real(o.cwd)) return { error: `Session "${name}" started in ${first}, not ${o.cwd}. Use another name for another directory.` };

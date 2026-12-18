@@ -104,8 +104,27 @@ export function toText(id: string, e: Exit): { text: string; isError: boolean } 
       (e.signal ? `terminated by ${e.signal}` : "no output");
     return { text: `[${id}] failed (exit ${e.exitCode}): ${why}${cost}`, isError: true };
   }
+  // The task is done, but a later send can still have no answer (e.g. EOF or a crash).
+  const lost = (e.sends ?? []).filter((s) => s.n > 0 && s.result === "error").map((s) => `[send ${s.n} got no answer: ${s.why}]`);
+  if (lost.length) r.text = `${r.text}\n\n${lost.join("\n")}`;
   if (r.stopReason === "length") return { text: `${r.text}\n\n[answer cut at the output token limit]\n${costLine(id, r)}`, isError: false };
   return { text: formatResult(id, r), isError: false };
+}
+
+/** subagent_ctl send: give a running child a message. */
+export function ctlSend(runner: Runner, id: string, message: string): { text: string; isError: boolean } {
+  if (!message) return { text: "send needs a message", isError: true };
+  const e = runner.get(id);
+  if (!e) return { text: `Unknown subagent ${id}`, isError: true };
+  const r = runner.send(id, message);
+  if ("refused" in r) {
+    const resume = e.session ? ` Call subagent with session "${e.session}" to resume its context.` : "";
+    return { text: `${id} is not running (${e.state}).${resume}`, isError: true };
+  }
+  return {
+    text: `Sent to ${id} as send ${r.n}. It goes into the current run, or starts a new run. The answer comes in the result of ${id}.`,
+    isError: false,
+  };
 }
 
 /** Wait for the child, but stop waiting on abort (Esc) and leave it running. */
