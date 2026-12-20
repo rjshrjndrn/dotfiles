@@ -51,8 +51,10 @@ export default function (pi: ExtensionAPI) {
   let tui: { requestRender(): void } | undefined;
   let ticker: ReturnType<typeof setInterval> | undefined;
   const dismissed = new Set<string>(); // finished children hidden since the next prompt
+  const shown = () => runner.list().filter((e) => !dismissed.has(e.id));
   const redraw = () => {
     tui?.requestRender();
+    pi.events.emit("subagents:list", shown()); // the same list for the pi web view (pi-tap)
     const running = runner.running() > 0;
     if (running && !ticker) ticker = setInterval(() => tui?.requestRender(), 1000); // the age counts up
     if (!running && ticker) ticker = void clearInterval(ticker);
@@ -64,7 +66,6 @@ export default function (pi: ExtensionAPI) {
     const measure = { truncateToWidth, visibleWidth };
     ctx.ui.setWidget("subagents", (t, theme) => {
       tui = t;
-      const shown = () => runner.list().filter((e) => !dismissed.has(e.id));
       return { render: (width: number) => formatTree(shown(), Date.now(), width, theme, measure), invalidate() {} };
     });
   });
