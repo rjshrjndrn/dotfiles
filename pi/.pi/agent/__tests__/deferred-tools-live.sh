@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Spec: lean start. The first request declares only the core tools,
-# acm_recall, tool_search, web_fetch and tlc_check. The model reaches all other tools
+# acm_recall, tool_search, web_fetch, tlc_check and todo. The model reaches all other tools
 # through tool_search when a task needs them:
 #   1. the payload has the kept tools, not the deferred or gone ones
 #   2. the prompt lists no skills, no hot files, and no dolly section
@@ -13,8 +13,8 @@ set -uo pipefail
 MODEL=anthropic/claude-sonnet-5-5
 DEFERRED="acm_status acm_graph_status acm_slide acm_map acm_pin acm_compact_messages
 acm_save_memory acm_collect_garbage acm_forget subagent_ctl switch_session skill_search
-todo subagent name_session acm_clear"
-KEPT="Read Bash Edit Write tool_search acm_recall web_fetch tlc_check"
+subagent name_session acm_clear"
+KEPT="Read Bash Edit Write tool_search acm_recall web_fetch tlc_check todo"
 GONE="web_search codemode mcp"
 WS=$(mktemp -d /tmp/deferred.XXXX)
 trap 'rm -rf "$WS"' EXIT
@@ -48,7 +48,7 @@ done
 for t in $DEFERRED; do
   if grep -qx "$t" <<<"$TOOLS"; then echo "FAIL not declared: $t"; fail=1; fi
 done
-[ $fail = 0 ] && echo "PASS none of the 16 deferred tools declared"
+[ $fail = 0 ] && echo "PASS none of the 15 deferred tools declared"
 for t in $GONE; do
   if grep -qx "$t" <<<"$TOOLS"; then echo "FAIL gone: $t"; fail=1; else echo "PASS gone: $t"; fi
 done
