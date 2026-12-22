@@ -19,11 +19,14 @@ describe("parseSecArgs", () => {
 		["GH_TOKEN", { kind: "add", name: "GH_TOKEN" }],
 		[" GH_TOKEN ", { kind: "add", name: "GH_TOKEN" }],
 		["-d GH_TOKEN", { kind: "del", name: "GH_TOKEN" }],
+		["gh_token", { kind: "add", name: "GH_TOKEN" }],
+		["Gh_Token", { kind: "add", name: "GH_TOKEN" }],
+		["-d mykey", { kind: "del", name: "MYKEY" }],
 	])("reads %j", (args, want) => {
 		expect(parseSecArgs(args)).toEqual(want);
 	});
 
-	it.each(["gh_token", "1A", "-d", "-d lower"])("refuses the name in %j", (args) => {
+	it.each(["1A", "_a", "my-key", "key:value", "-d", "-d 1a"])("refuses the name in %j", (args) => {
 		expect(parseSecArgs(args)).toMatchObject({ kind: "error", message: expect.stringMatching(/name/i) });
 	});
 

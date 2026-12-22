@@ -9,7 +9,7 @@ export type SecArgs =
 	| { kind: "del"; name: string }
 	| { kind: "error"; message: string };
 
-const BAD_NAME = "Use a name like GH_TOKEN: A-Z, 0-9 and _, start with a letter.";
+const BAD_NAME = "Use a name like GH_TOKEN: letters, 0-9 and _, start with a letter.";
 const NO_VALUE = "Type only the name. The masked prompt asks for the value.";
 
 export function parseSecArgs(args: string): SecArgs {
@@ -17,9 +17,10 @@ export function parseSecArgs(args: string): SecArgs {
 	if (words.length === 0) return { kind: "list" };
 	const del = words[0] === "-d";
 	const rest = del ? words.slice(1) : words;
-	if (rest.length === 0 || !isValidName(rest[0])) return { kind: "error", message: BAD_NAME };
+	const name = rest[0]?.toUpperCase(); // mykey and MYKEY are the same secret
+	if (!name || !isValidName(name)) return { kind: "error", message: BAD_NAME };
 	if (rest.length > 1) return { kind: "error", message: NO_VALUE };
-	return { kind: del ? "del" : "add", name: rest[0] };
+	return { kind: del ? "del" : "add", name };
 }
 
 type Result = { content?: unknown; details?: unknown; structuredContent?: unknown };
