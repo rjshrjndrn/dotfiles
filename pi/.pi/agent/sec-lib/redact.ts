@@ -1,0 +1,51 @@
+// /sec redaction: exact match of a value and of the encodings that tools
+// print by themselves. A changed value (cut, rev, a hash) gets through.
+
+export type Entry = { name: string; value: string };
+
+export const MIN_FORM = 6; // shorter forms match unrelated text
+
+/** base64 characters that depend only on the value, when the value starts at byte offset k of a group. */
+function base64Core(value: Buffer, k: number, enc: "base64" | "base64url"): string {
+	const s = Buffer.concat([Buffer.alloc(k), value]).toString(enc).replace(/=+$/, "");
+	const start = [0, 2, 3][k];
+	const end = Math.floor((8 * (k + value.length)) / 6);
+	return s.slice(start, end);
+}
+
+/** The value and its encodings, each one time, none shorter than MIN_FORM. */
+export function forms(value: string): string[] {
+	const buf = Buffer.from(value);
+	const hex = buf.toString("hex");
+	const all = [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value), hex, hex.toUpperCase()];
+	for (const k of [0, 1, 2]) for (const enc of ["base64", "base64url"] as const) all.push(base64Core(buf, k, enc));
+	return [...new Set(all)].filter((f) => f.length >= MIN_FORM);
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** One regex for all forms, longest first, and the name of each form. */
+export function matcher(entries: Entry[]): { re: RegExp; nameOf: Map<string, string>; maxLen: number } | null {
+	const nameOf = new Map<string, string>();
+	for (const { name, value } of entries) for (const f of forms(value)) if (!nameOf.has(f)) nameOf.set(f, name);
+	if (nameOf.size === 0) return null;
+	const sorted = [...nameOf.keys()].sort((a, b) => b.length - a.length);
+	return { re: new RegExp(sorted.map(escape).join("|"), "g"), nameOf, maxLen: sorted[0].length };
+}
+
+export function redact(text: string, entries: Entry[]): string {
+	const m = matcher(entries);
+	return m ? text.replace(m.re, (f) => `[sec:${m.nameOf.get(f)}]`) : text;
+}
+
+/** A copy of x with every string redacted. */
+export function redactDeep<T>(x: T, entries: Entry[]): T {
+	if (typeof x === "string") return redact(x, entries) as T;
+	if (Array.isArray(x)) return x.map((v) => redactDeep(v, entries)) as T;
+	if (x && typeof x === "object") {
+		const out: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(x)) out[k] = redactDeep(v, entries);
+		return out as T;
+	}
+	return x;
+}
