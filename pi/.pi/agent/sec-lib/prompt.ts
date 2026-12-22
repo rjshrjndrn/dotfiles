@@ -4,13 +4,22 @@
 import { Input, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { MIN_FORM } from "./redact.ts";
 
+/** pi sends Ctrl+V only to its main editor, so the prompt reads the clipboard itself. */
+export type PasteKey = {
+	isPasteKey: (data: string) => boolean;
+	readClipboard: () => Promise<string | null>;
+	requestRender: () => void;
+};
+
 export class SecretPrompt implements Component {
 	private readonly input = new Input();
 	private error = "";
+	private closed = false;
 
 	constructor(
 		private readonly title: string,
-		private readonly done: (value: string | undefined) => void,
+		private readonly onDone: (value: string | undefined) => void,
+		private readonly paste?: PasteKey,
 	) {
 		this.input.onSubmit = (raw) => {
 			const value = raw.replace(/[\r\n]+$/, "");
@@ -23,9 +32,28 @@ export class SecretPrompt implements Component {
 		this.input.onEscape = () => this.done(undefined);
 	}
 
-	handleInput(data: string): void {
+	handleInput(data: string): void | Promise<void> {
 		this.error = "";
+		if (this.paste?.isPasteKey(data)) return this.pasteClipboard(this.paste);
 		this.input.handleInput(data);
+	}
+
+	private done(value: string | undefined): void {
+		this.closed = true;
+		this.onDone(value);
+	}
+
+	private async pasteClipboard(p: PasteKey): Promise<void> {
+		let text: string | null = null;
+		try {
+			text = await p.readClipboard();
+		} catch {
+			this.error = "Cannot read the clipboard. Use the terminal paste (Ctrl+Shift+V).";
+		}
+		if (this.closed) return;
+		if (text) this.input.handleInput(`\x1b[200~${text}\x1b[201~`);
+		else if (!this.error) this.error = "The clipboard is empty.";
+		p.requestRender();
 	}
 
 	invalidate(): void {

@@ -73,6 +73,62 @@ describe("SecretPrompt", () => {
 		expect(got).toEqual({ v: undefined, called: true });
 	});
 
+	describe("paste key (Ctrl+V)", () => {
+		const CTRL_V = "\x16";
+		function withClipboard(read: () => Promise<string | null>) {
+			const got: { v?: string | undefined; called: boolean } = { called: false };
+			let renders = 0;
+			const p = new SecretPrompt("Secret for K", (v: string | undefined) => Object.assign(got, { v, called: true }), {
+				isPasteKey: (d) => d === CTRL_V,
+				readClipboard: read,
+				requestRender: () => void renders++,
+			});
+			return { p, got, renders: () => renders };
+		}
+
+		it("inserts the clipboard text masked, drops the newline, and draws again", async () => {
+			const { p, got, renders } = withClipboard(async () => `${VALUE}\n`);
+			await p.handleInput(CTRL_V);
+			expect(screen(p)).toContain(`(${VALUE.length})`);
+			expect(screen(p)).not.toContain("s3cr3t");
+			expect(renders()).toBeGreaterThan(0);
+			p.handleInput("\r");
+			expect(got.v).toBe(VALUE);
+		});
+
+		it("shows a message when the clipboard is empty", async () => {
+			const { p } = withClipboard(async () => null);
+			await p.handleInput(CTRL_V);
+			expect(screen(p)).toContain("(0)");
+			expect(screen(p)).toMatch(/clipboard is empty/i);
+		});
+
+		it("shows a message when the clipboard read fails", async () => {
+			const { p } = withClipboard(async () => {
+				throw new Error("wl-paste missing");
+			});
+			await p.handleInput(CTRL_V);
+			expect(screen(p)).toMatch(/cannot read the clipboard/i);
+		});
+
+		it("inserts nothing after the prompt is closed", async () => {
+			let release!: (s: string) => void;
+			const { p, got } = withClipboard(() => new Promise((r) => (release = r)));
+			const pending = p.handleInput(CTRL_V);
+			p.handleInput("\x1b");
+			release(VALUE);
+			await pending;
+			expect(got).toEqual({ v: undefined, called: true });
+			expect(screen(p)).toContain("(0)");
+		});
+
+		it("ignores the paste key when no clipboard reader is given", () => {
+			const { p } = make();
+			p.handleInput(CTRL_V);
+			expect(screen(p)).toContain("(0)");
+		});
+	});
+
 	it("keeps each line inside the width", () => {
 		const { p } = make();
 		type(p, "x".repeat(300));
