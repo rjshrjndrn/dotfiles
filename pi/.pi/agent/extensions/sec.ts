@@ -1,11 +1,11 @@
 /**
- * /sec: keep a secret in pi's memory and give it to one bash call as
+ * /cc: keep a secret in pi's memory and give it to one bash call as
  * $SEC_NAME, without the value in chat, the session file or on disk.
  * Spec: sec-lib/model/Sec.tla.
  *
- *   /sec NAME      masked prompt, then store
- *   /sec -d NAME   remove
- *   /sec           list names
+ *   /cc NAME      masked prompt, then store
+ *   /cc -d NAME   remove
+ *   /cc           list names
  *
  * The bash override redacts output before pi's accumulator, so the temp
  * log, stream updates, ACM and the JSONL see only [sec:NAME]. Exact match
@@ -49,8 +49,8 @@ export default function sec(pi: ExtensionAPI, deps = { limitCore: limitCoreDumps
 	// redactDeep keeps the shape, so the patch has the event's field types.
 	pi.on("tool_result", (event) => backstopPatch(event, live()) as ToolResultEventResult | undefined);
 
-	pi.registerCommand("sec", {
-		description: "Keep a secret in memory for bash as $SEC_NAME: /sec NAME, /sec -d NAME, /sec",
+	pi.registerCommand("cc", {
+		description: "Keep a secret in memory for bash as $SEC_NAME: /cc NAME, /cc -d NAME, /cc",
 		handler: async (args, ctx) => {
 			const a = parseSecArgs(args);
 			if (a.kind === "error") return ctx.ui.notify(a.message, "error");
@@ -63,7 +63,7 @@ export default function sec(pi: ExtensionAPI, deps = { limitCore: limitCoreDumps
 				if (gone) pi.sendMessage({ customType: "sec", content: `Secret ${a.name} is removed.`, display: true }, { deliverAs: "nextTurn" });
 				return ctx.ui.notify(gone ? `Removed ${envName(a.name)}.` : `No secret ${a.name}.`, gone ? "info" : "warning");
 			}
-			if (!ctx.hasUI) return ctx.ui.notify("/sec needs the interactive UI for the masked prompt.", "error");
+			if (!ctx.hasUI) return ctx.ui.notify("/cc needs the interactive UI for the masked prompt.", "error");
 			const value = await ctx.ui.custom<string | undefined>(
 				(tui, _theme, kb, done) =>
 					new SecretPrompt(`Secret for ${a.name}`, done, {

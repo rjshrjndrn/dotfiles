@@ -60,7 +60,7 @@ function fakePi() {
 }
 
 const add = (f: ReturnType<typeof fakePi>, name = "K") =>
-	f.commands.sec.handler(name, f.ctx([`\x1b[200~${KEY}\x1b[201~`, "\r"]));
+	f.commands.cc.handler(name, f.ctx([`\x1b[200~${KEY}\x1b[201~`, "\r"]));
 
 beforeEach(() => getStore().clear());
 
@@ -78,20 +78,20 @@ describe("/sec command", () => {
 
 	it("takes the value from the clipboard on pi's paste key", async () => {
 		const f = fakePi();
-		await f.commands.sec.handler("K", f.ctx(["\x16", "\r"]));
+		await f.commands.cc.handler("K", f.ctx(["\x16", "\r"]));
 		expect(getStore().get("K")).toBe(KEY);
 	});
 
 	it("stores nothing when the prompt is cancelled", async () => {
 		const f = fakePi();
-		await f.commands.sec.handler("K", f.ctx(["a", "\x1b"]));
+		await f.commands.cc.handler("K", f.ctx(["a", "\x1b"]));
 		expect(getStore().names()).toEqual([]);
 		expect(f.messages).toEqual([]);
 	});
 
 	it("refuses a value after the name", async () => {
 		const f = fakePi();
-		await f.commands.sec.handler(`K ${KEY}`, f.ctx([]));
+		await f.commands.cc.handler(`K ${KEY}`, f.ctx([]));
 		expect(getStore().names()).toEqual([]);
 		expect(f.notes.join()).toMatch(/prompt/);
 	});
@@ -100,8 +100,8 @@ describe("/sec command", () => {
 		const f = fakePi();
 		await add(f, "A");
 		await add(f, "B");
-		await f.commands.sec.handler("-d A", f.ctx([]));
-		await f.commands.sec.handler("", f.ctx([]));
+		await f.commands.cc.handler("-d A", f.ctx([]));
+		await f.commands.cc.handler("", f.ctx([]));
 		expect(getStore().names()).toEqual(["B"]);
 		expect(f.notes.at(-1)).toContain("SEC_B");
 		expect(f.notes.join()).not.toContain(KEY);
