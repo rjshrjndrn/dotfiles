@@ -211,6 +211,22 @@ has "fzf shows the colors" "--ansi"
 "$SCRIPT" pick "$(client)"
 eq "pick does nothing when you cancel" "$(where)" "$D"
 
+echo "prefix T binding (the real line from .tmux.conf)"
+setup_many
+E=$(tmux new-session -d -s t -P -F '#{pane_id}')
+tmux set -p -t "$E" @pi_state prompt \; set -p -t "$E" @pi_since 1
+# The binding calls the installed path; point it at this repo copy.
+grep -E '^bind-key T ' "$HERE/../.tmux.conf" | sed "s|~/.config/tmux/pi-tmux.sh|$SCRIPT|" >"$T/bind.conf"
+tmux source-file "$T/bind.conf"
+# The popup shell reads the global environment: tell the fzf stub what to pick.
+tmux set-environment -g FZF_PICK "t:0"
+tmux send-keys -K -c "$(client)" C-b T
+for _ in $(seq 30); do [[ $(where) == "$E" ]] && break; sleep 0.1; done
+has "the popup runs the picker" "fzf "
+eq "prefix T goes to a pane in another session" "$(where)" "$E"
+eq "the client is now in that session" "$(tmux display -p -c "$(client)" '#{session_name}')" t
+tmux set-environment -gu FZF_PICK
+
 echo "jump"
 setup_many
 "$SCRIPT" jump "$(client)"
