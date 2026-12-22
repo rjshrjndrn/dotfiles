@@ -18,6 +18,7 @@ import {
 	type ExtensionAPI,
 	type ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
+import { readClipboardText } from "../sec-lib/clipboard.ts";
 import { backstopPatch, parseSecArgs } from "../sec-lib/command.ts";
 import { envName } from "../sec-lib/names.ts";
 import { redactingOps } from "../sec-lib/ops.ts";
@@ -34,7 +35,7 @@ const note = (name: string) =>
 	`Secret ${name} is in memory. In bash, use "$${envName(name)}". It exists only in a command that names it. ` +
 	`As a file: <(printf %s "$${envName(name)}"). Output shows it as [sec:${name}]. Do not print it or write it to files.`;
 
-export default function sec(pi: ExtensionAPI, deps = { limitCore: limitCoreDumps }) {
+export default function sec(pi: ExtensionAPI, deps = { limitCore: limitCoreDumps, readClipboard: () => readClipboardText() }) {
 	const store = getStore();
 	const live = () => store.entries();
 
@@ -64,7 +65,12 @@ export default function sec(pi: ExtensionAPI, deps = { limitCore: limitCoreDumps
 			}
 			if (!ctx.hasUI) return ctx.ui.notify("/sec needs the interactive UI for the masked prompt.", "error");
 			const value = await ctx.ui.custom<string | undefined>(
-				(_tui, _theme, _kb, done) => new SecretPrompt(`Secret for ${a.name}`, done),
+				(tui, _theme, kb, done) =>
+					new SecretPrompt(`Secret for ${a.name}`, done, {
+						isPasteKey: (d) => kb.matches(d, "app.clipboard.pasteImage"),
+						readClipboard: deps.readClipboard,
+						requestRender: () => tui.requestRender(),
+					}),
 			);
 			if (value === undefined) return ctx.ui.notify("Cancelled.", "info");
 			store.set(a.name, value);

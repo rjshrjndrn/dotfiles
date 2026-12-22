@@ -48,13 +48,14 @@ function fakePi() {
 			notify: (t: string) => notes.push(t),
 			custom: async (factory: Function) => {
 				let out: unknown;
-				const c = factory({ requestRender() {} }, {}, {}, (v: unknown) => (out = v));
-				for (const k of keys) c.handleInput(k);
+				const kb = { matches: (d: string, id: string) => id === "app.clipboard.pasteImage" && d === "\x16" };
+				const c = factory({ requestRender() {} }, {}, kb, (v: unknown) => (out = v));
+				for (const k of keys) await c.handleInput(k);
 				return out;
 			},
 		},
 	});
-	register(pi as any, { limitCore: () => void limits++ });
+	register(pi as any, { limitCore: () => void limits++, readClipboard: async () => `${KEY}\n` });
 	return { tools, commands, handlers, messages, notes, ctx, limits: () => limits };
 }
 
@@ -73,6 +74,12 @@ describe("/sec command", () => {
 		expect(note).toContain("$SEC_K");
 		expect(note).not.toContain(KEY);
 		expect(f.messages[0].o).toEqual({ deliverAs: "nextTurn" });
+	});
+
+	it("takes the value from the clipboard on pi's paste key", async () => {
+		const f = fakePi();
+		await f.commands.sec.handler("K", f.ctx(["\x16", "\r"]));
+		expect(getStore().get("K")).toBe(KEY);
 	});
 
 	it("stores nothing when the prompt is cancelled", async () => {
