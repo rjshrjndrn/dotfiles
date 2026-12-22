@@ -34,8 +34,10 @@ function fakePi() {
 	const handlers: Record<string, Function> = {};
 	const messages: any[] = [];
 	const notes: string[] = [];
+	const renderers: Record<string, Function> = {};
 	let limits = 0;
 	const pi = {
+		registerMessageRenderer: (t: string, r: Function) => (renderers[t] = r),
 		registerTool: (t: any) => (tools[t.name] = t),
 		registerCommand: (n: string, o: any) => (commands[n] = o),
 		on: (ev: string, h: Function) => (handlers[ev] = h),
@@ -56,7 +58,13 @@ function fakePi() {
 		},
 	});
 	register(pi as any, { limitCore: () => void limits++, readClipboard: async () => `${KEY}\n` });
-	return { tools, commands, handlers, messages, notes, ctx, limits: () => limits };
+	/** The screen lines of a message, as pi draws it with the registered renderer. */
+	const draw = (m: any) => {
+		const theme = { fg: (_c: string, s: string) => s, bold: (s: string) => s };
+		const c = renderers[m.customType]?.(m, { expanded: false, outputPad: 1 }, theme);
+		return c ? c.render(120).map((l: string) => l.trimEnd()).filter(Boolean) : undefined;
+	};
+	return { tools, commands, handlers, messages, notes, ctx, draw, limits: () => limits };
 }
 
 const add = (f: ReturnType<typeof fakePi>, name = "K") =>
@@ -92,6 +100,29 @@ describe("/sec command", () => {
 		const shown = md.render(400).join(" ").replace(/\x1b\[[0-9;]*m/g, "");
 		expect(shown).toContain('"$SEC_TEST"');
 		expect(shown).toContain('<(printf %s "$SEC_TEST")');
+	});
+
+	describe("note on screen", () => {
+		it("draws one line for an added secret, and no extra notice", async () => {
+			const f = fakePi();
+			await add(f, "TEST");
+			expect(f.draw(f.messages[0].m)).toEqual([" secret $SEC_TEST injected"]);
+			expect(f.notes.join()).not.toMatch(/Stored/);
+		});
+
+		it("draws one line for a removed secret", async () => {
+			const f = fakePi();
+			await add(f, "A");
+			await f.commands.cc.handler("-d A", f.ctx([]));
+			expect(f.draw(f.messages[1].m)).toEqual([" secret $SEC_A removed"]);
+			expect(f.notes.join()).not.toMatch(/Removed/);
+		});
+
+		it("draws one line for an older note with no details", () => {
+			const f = fakePi();
+			const old = { customType: "sec", content: "Secret TEST is in memory. In bash, use ...", display: true };
+			expect(f.draw(old)).toEqual([" secret $SEC_TEST injected"]);
+		});
 	});
 
 	it("stores nothing when the prompt is cancelled", async () => {

@@ -18,6 +18,7 @@ import {
 	type ExtensionAPI,
 	type ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { readClipboardText } from "../sec-lib/clipboard.ts";
 import { backstopPatch, parseSecArgs } from "../sec-lib/command.ts";
 import { envName } from "../sec-lib/names.ts";
@@ -48,6 +49,13 @@ export default function sec(pi: ExtensionAPI, deps = { limitCore: limitCoreDumps
 	);
 
 	// redactDeep keeps the shape, so the patch has the event's field types.
+	// The model gets the full note. The screen shows one line.
+	type Shown = { name: string; action: "injected" | "removed" };
+	pi.registerMessageRenderer<Shown>("sec", (m, o, theme) => {
+		const d = m.details ?? { name: /^Secret (\w+)/.exec(String(m.content))?.[1] ?? "?", action: "injected" };
+		return new Text(theme.fg("dim", `secret $${envName(d.name)} ${d.action}`), o.outputPad, 0);
+	});
+
 	pi.on("tool_result", (event) => backstopPatch(event, live()) as ToolResultEventResult | undefined);
 
 	pi.registerCommand("cc", {
@@ -61,8 +69,9 @@ export default function sec(pi: ExtensionAPI, deps = { limitCore: limitCoreDumps
 			}
 			if (a.kind === "del") {
 				const gone = store.delete(a.name);
-				if (gone) pi.sendMessage({ customType: "sec", content: `Secret ${a.name} is removed.`, display: true }, { deliverAs: "nextTurn" });
-				return ctx.ui.notify(gone ? `Removed ${envName(a.name)}.` : `No secret ${a.name}.`, gone ? "info" : "warning");
+				if (!gone) return ctx.ui.notify(`No secret ${a.name}.`, "warning");
+				const details: Shown = { name: a.name, action: "removed" };
+				return pi.sendMessage({ customType: "sec", content: `Secret ${a.name} is removed.`, display: true, details }, { deliverAs: "nextTurn" });
 			}
 			if (!ctx.hasUI) return ctx.ui.notify("/cc needs the interactive UI for the masked prompt.", "error");
 			const value = await ctx.ui.custom<string | undefined>(
@@ -76,8 +85,8 @@ export default function sec(pi: ExtensionAPI, deps = { limitCore: limitCoreDumps
 			if (value === undefined) return ctx.ui.notify("Cancelled.", "info");
 			store.set(a.name, value);
 			deps.limitCore();
-			pi.sendMessage({ customType: "sec", content: note(a.name), display: true }, { deliverAs: "nextTurn" });
-			ctx.ui.notify(`Stored ${envName(a.name)} in memory.`, "info");
+			const details: Shown = { name: a.name, action: "injected" };
+			pi.sendMessage({ customType: "sec", content: note(a.name), display: true, details }, { deliverAs: "nextTurn" });
 		},
 	});
 }
