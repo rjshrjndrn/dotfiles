@@ -5,6 +5,15 @@ export type Entry = { name: string; value: string };
 
 export const MIN_FORM = 6; // shorter forms match unrelated text
 
+/** Sec.tla RS(c): the store at call start + the store now, each entry one time. */
+export function redactionSet(snapshot: Entry[], live: Entry[]): Entry[] {
+	const seen = new Set<string>();
+	return [...snapshot, ...live].filter((e) => {
+		const k = `${e.name}\0${e.value}`;
+		return seen.has(k) ? false : (seen.add(k), true);
+	});
+}
+
 /** base64 characters that depend only on the value, when the value starts at byte offset k of a group. */
 function base64Core(value: Buffer, k: number, enc: "base64" | "base64url"): string {
 	const s = Buffer.concat([Buffer.alloc(k), value]).toString(enc).replace(/=+$/, "");
