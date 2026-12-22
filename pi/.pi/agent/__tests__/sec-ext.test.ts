@@ -82,6 +82,18 @@ describe("/sec command", () => {
 		expect(getStore().get("K")).toBe(KEY);
 	});
 
+	it("shows the shell text of the note as written (no inline math)", async () => {
+		const f = fakePi();
+		await add(f, "TEST");
+		const { Markdown } = await import("@earendil-works/pi-tui");
+		const plain = new Proxy({}, { get: () => (s: string) => s }) as any;
+		// Same call as pi's custom-message.js:92.
+		const md = new Markdown(f.messages[0].m.content, 0, 0, plain, { color: (s: string) => s });
+		const shown = md.render(400).join(" ").replace(/\x1b\[[0-9;]*m/g, "");
+		expect(shown).toContain('"$SEC_TEST"');
+		expect(shown).toContain('<(printf %s "$SEC_TEST")');
+	});
+
 	it("stores nothing when the prompt is cancelled", async () => {
 		const f = fakePi();
 		await f.commands.cc.handler("K", f.ctx(["a", "\x1b"]));

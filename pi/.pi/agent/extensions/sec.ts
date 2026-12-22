@@ -31,9 +31,10 @@ const limitCoreDumps = () => {
 	execFile("prlimit", ["--pid", String(process.pid), "--core=0:0"], () => {});
 };
 
+// Code spans: pi's Markdown reads $...$ outside code as inline math and drops the $.
 const note = (name: string) =>
-	`Secret ${name} is in memory. In bash, use "$${envName(name)}". It exists only in a command that names it. ` +
-	`As a file: <(printf %s "$${envName(name)}"). Output shows it as [sec:${name}]. Do not print it or write it to files.`;
+	`Secret ${name} is in memory. In bash, use \`"$${envName(name)}"\`. It exists only in a command that names it. ` +
+	`As a file: \`<(printf %s "$${envName(name)}")\`. Output shows it as \`[sec:${name}]\`. Do not print it or write it to files.`;
 
 export default function sec(pi: ExtensionAPI, deps = { limitCore: limitCoreDumps, readClipboard: () => readClipboardText() }) {
 	const store = getStore();
