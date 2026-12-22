@@ -56,6 +56,9 @@ pi-lsp-test: ## Run pi lsp generator unit tests (no network)
 pi-lsp-live-test: ## Run pi lsp live tests (model calls, downloads servers)
 	@bash $(PI_AGENT)/__tests__/omp-lsp-live.sh && bash $(PI_AGENT)/__tests__/omp-lsp-mise-x-live.sh
 
+pi-sec-test: ## Run /sec extension unit tests (no network)
+	@cd $(PI_AGENT) && node acm-lib/node_modules/vitest/vitest.mjs run __tests__/sec-*.test.ts
+
 pi-tsconfig-test: ## Check tsc sees real pi types in pi extensions (no network)
 	@bash $(PI_AGENT)/__tests__/omp-tsconfig.sh
 
