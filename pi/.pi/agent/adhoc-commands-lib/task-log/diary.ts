@@ -1,31 +1,59 @@
-// Pure: put a task block into a vimwiki diary file. No SDK imports.
+// Pure: put task blocks into a vimwiki diary file. No SDK imports.
 
 const isTask = (line: string) => /^- \[[ xX]\] /.test(line);
-const linksTo = (line: string, id: string) => line.includes(`[${id}](`);
+const isSub = (line: string) => /^[ \t]+\S/.test(line);
 
-/** Replace the top-level block for id, or append it. Other text stays the same. */
-export function upsertBlock(file: string | null, id: string, block: string): string {
-  if (file === null) return block + "\n";
-  const lines = file.split("\n");
-  const start = lines.findIndex((l) => isTask(l) && linksTo(l, id));
-  if (start >= 0) {
-    let end = start + 1;
-    while (end < lines.length && /^[ \t]+\S/.test(lines[end])) end++;
-    return [...lines.slice(0, start), ...block.split("\n"), ...lines.slice(end)].join("\n");
-  }
-  const sep = file.endsWith("\n\n") ? "" : file.endsWith("\n") ? "\n" : "\n\n";
-  return file + sep + block + "\n";
+/** Index after the indented lines that follow lines[start]. */
+const blockEnd = (lines: string[], start: number) => {
+  let end = start + 1;
+  while (end < lines.length && isSub(lines[end])) end++;
+  return end;
+};
+
+/** The first OR link on the first line, else the first line without its box. */
+export function blockKey(block: string): string {
+  const first = block.split("\n")[0];
+  return first.match(/\[(OR-\d+)\]\(/)?.[1] ?? first.replace(/^- \[[ xX]\] /, "").trim();
 }
 
-export type BlockResult = { ok: true; block: string } | { ok: false; error: string };
-
-/** Keep the block from the first task line; drop fences and other text. */
-export function cleanBlock(reply: string, id: string): BlockResult {
+/** Task blocks from the model reply. NONE, fences and other text give nothing. */
+export function parseBlocks(reply: string): string[] {
   const lines = reply.split("\n");
-  const start = lines.findIndex(isTask);
-  if (start < 0) return { ok: false, error: "model reply has no task line" };
-  if (!linksTo(lines[start], id)) return { ok: false, error: `task line has no [${id}] link` };
-  let end = start + 1;
-  while (end < lines.length && /^[ \t]+\S/.test(lines[end])) end++;
-  return { ok: true, block: lines.slice(start, end).join("\n") };
+  const blocks: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!isTask(lines[i])) continue;
+    const end = blockEnd(lines, i);
+    blocks.push(lines.slice(i, end).join("\n").trimEnd());
+    i = end - 1;
+  }
+  return blocks;
+}
+
+export type Applied = { content: string; added: string[]; updated: string[] };
+
+/** Replace each block with the same key in place, or append it. Other text stays the same. */
+export function applyBlocks(file: string | null, blocks: string[]): Applied {
+  let content = file;
+  const added: string[] = [];
+  const updated: string[] = [];
+  for (const block of blocks) {
+    const key = blockKey(block);
+    if (content === null) {
+      content = block + "\n";
+      added.push(key);
+      continue;
+    }
+    const lines = content.split("\n");
+    const start = lines.findIndex((l) => isTask(l) && blockKey(l) === key);
+    if (start < 0) {
+      content += (content.endsWith("\n\n") ? "" : content.endsWith("\n") ? "\n" : "\n\n") + block + "\n";
+      added.push(key);
+      continue;
+    }
+    const end = blockEnd(lines, start);
+    if (lines.slice(start, end).join("\n") === block) continue;
+    content = [...lines.slice(0, start), ...block.split("\n"), ...lines.slice(end)].join("\n");
+    updated.push(key);
+  }
+  return { content: content ?? "", added, updated };
 }

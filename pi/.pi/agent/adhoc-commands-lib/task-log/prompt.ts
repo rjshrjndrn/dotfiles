@@ -9,12 +9,6 @@ const textOf = (content: unknown): string =>
       ? content.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join("\n")
       : "";
 
-const said = (branch: Entry[], role: string) =>
-  branch.filter((e) => e.type === "message" && e.message?.role === role).map((e) => textOf(e.message!.content).trim());
-
-/** Assistant texts, oldest first. */
-export const assistantTexts = (branch: Entry[]) => said(branch, "assistant").filter(Boolean);
-
 /** User and assistant text; whole turns from the newest back, up to maxChars. */
 export function conversationText(branch: Entry[], maxChars: number): string {
   const parts = branch
@@ -32,17 +26,25 @@ export function conversationText(branch: Entry[], maxChars: number): string {
   return kept.join("\n\n");
 }
 
-export function buildPrompt(o: { id: string; url: string; note: string; diary: string; conversation: string }): string {
+export function buildPrompt(o: { id?: string; url?: string; note: string; diary: string; conversation: string }): string {
+  const scope = o.id
+    ? `Log only task ${o.id}. Its first line must have the link [${o.id}](${o.url}).`
+    : "Log every task of the session that is new or changed.";
   return [
-    `Write the vimwiki diary block for Linear task ${o.id}, from the session below.`,
-    "Rules:",
-    "- Reply with the block only. No fence, no other text.",
-    `- First line: "- [ ] <short summary> [${o.id}](${o.url})". Use "[x]" only when the task is done.`,
-    "- Then max 8 sub-bullets, indented 4 spaces: proven results (commits, tests, deploys) and state.",
-    '- Open items as "    - [ ] <item>". Sub-issues get their own line with their own link.',
+    "<diary> is today's vimwiki diary: the current state. Other sessions also write it.",
+    `${scope} Compare <session> with <diary>.`,
+    "Reply with only the blocks to add or update, separated by one empty line. No fence, no other text.",
+    "If nothing is new or changed, reply NONE.",
+    "",
+    "Block format:",
+    '- First line: "- [ ] <short summary> [OR-n](https://linear.app/openreplay/issue/OR-n)". Leave out the link when the task has no Linear id.',
+    '- "[x]" only when the task is done.',
+    "- Then max 8 sub-bullets, indented 4 spaces: results and state. Open items as \"    - [ ] <item>\".",
+    "- Sub-issues get their own sub-line with their own link.",
+    "- To update a block from <diary>: copy its first line word for word (you may change the box), keep its facts, add the new ones.",
+    "- Only facts that the session states as done or measured (commits, test results, deploys). No plans as facts.",
     "- Plain short words. Names, issue ids, hosts, paths and results only.",
     "- NEVER write passwords, keys, tokens or secret values.",
-    `- If today's diary already has a block for ${o.id}, update it: keep its facts, add the new ones.`,
     o.note ? `- User note to include: ${o.note}` : "",
     "",
     "<diary>",
@@ -52,5 +54,7 @@ export function buildPrompt(o: { id: string; url: string; note: string; diary: s
     "<session>",
     o.conversation,
     "</session>",
-  ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+  ]
+    .filter((l, i, a) => l !== "" || a[i - 1] !== "")
+    .join("\n");
 }

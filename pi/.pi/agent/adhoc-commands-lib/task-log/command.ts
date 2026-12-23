@@ -41,16 +41,14 @@ export function registerTaskLog(pi: ExtensionAPI) {
           error,
         });
       try {
-        const { resolveTaskId } = await import("./id.ts");
-        const { assistantTexts, conversationText, buildPrompt } = await import("./prompt.ts");
-        const { cleanBlock, upsertBlock } = await import("./diary.ts");
+        const { parseArgs } = await import("./id.ts");
+        const { conversationText, buildPrompt } = await import("./prompt.ts");
+        const { applyBlocks, parseBlocks } = await import("./diary.ts");
 
         const branch = ctx.sessionManager.getBranch() as any[];
-        const task = resolveTaskId(args ?? "", assistantTexts(branch));
-        if (!task.ok) return show("", task.error);
-
+        const task = parseArgs(args ?? "");
         const model = ctx.model;
-        if (!model) return show(task.id, "no model");
+        if (!model) return show("", "no model");
         const date = new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, local
         const rel = `diary/${date}.md`;
         const file = join(WIKI, rel);
@@ -61,19 +59,21 @@ export function registerTaskLog(pi: ExtensionAPI) {
           { messages: [{ role: "user", content: [{ type: "text", text: prompt }], timestamp: Date.now() }] },
           { cacheRetention: "none", sessionId: uuidv7() } as any,
         );
-        if (reply.stopReason === "error" || reply.stopReason === "aborted") return show(task.id, reply.errorMessage ?? "model error");
+        if (reply.stopReason === "error" || reply.stopReason === "aborted") return show("", reply.errorMessage ?? "model error");
         const text = reply.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
-        const block = cleanBlock(text, task.id);
-        if (!block.ok) return show(task.id, block.error);
 
+        const now = read(file); // re-read: other sessions write here during the call
+        const r = applyBlocks(now, parseBlocks(text));
+        if (!r.added.length && !r.updated.length) return show("nothing new");
         mkdirSync(join(WIKI, "diary"), { recursive: true });
-        writeFileSync(file, upsertBlock(read(file), task.id, block.block)); // re-read: other sessions write here
+        writeFileSync(file, r.content);
 
+        const label = [...r.added.map((k) => `+${k}`), ...r.updated.map((k) => `~${k}`)].join(" ");
         const add = await pi.exec("git", ["-C", WIKI, "add", "--", rel]);
-        if (add.code !== 0) return show(task.id, `git add: ${add.stderr.trim()}`);
+        if (add.code !== 0) return show(label, `git add: ${add.stderr.trim()}`);
         const commit = await pi.exec("git", ["-C", WIKI, "commit", "-q", "-m", date, "--", rel]);
-        if (commit.code !== 0) return show(task.id, `git commit: ${(commit.stdout + commit.stderr).trim()}`);
-        show(task.id);
+        if (commit.code !== 0) return show(label, `git commit: ${(commit.stdout + commit.stderr).trim()}`);
+        show(label);
       } catch (e) {
         show("", e instanceof Error ? e.message : String(e));
       }

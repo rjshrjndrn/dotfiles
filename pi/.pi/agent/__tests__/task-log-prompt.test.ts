@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { conversationText, assistantTexts } from "../adhoc-commands-lib/task-log/prompt.ts";
+import { buildPrompt, conversationText } from "../adhoc-commands-lib/task-log/prompt.ts";
 
 /**
- * The summary call gets the session as plain text:
- * - user and assistant text only; no thinking, no tool calls, no tool results
- *   (they are large and the summary needs results stated in the replies)
- * - only the newest maxChars, so a long session has a cost limit
- * assistantTexts gives the assistant texts, oldest first, for the EFF lookup.
+ * conversationText: user and assistant text only (no thinking, tool calls or
+ * tool results), the newest maxChars only.
+ *
+ * buildPrompt: the diary is the current state. The model returns only the
+ * blocks to add or update, or NONE. With an id, only that task.
  */
 
 const msg = (role: string, content: unknown) => ({ type: "message", message: { role, content } });
@@ -25,18 +25,32 @@ const branch = [
 
 describe("conversationText", () => {
   it("keeps user and assistant text only", () => {
-    const t = conversationText(branch, 10_000);
-    expect(t).toBe("User: add the check\n\nAssistant: **EFF** OR-1 done\n\nUser: thanks");
+    expect(conversationText(branch, 10_000)).toBe("User: add the check\n\nAssistant: **EFF** OR-1 done\n\nUser: thanks");
   });
 
   it("keeps only the newest maxChars", () => {
-    const t = conversationText(branch, 12);
-    expect(t).toBe("User: thanks");
+    expect(conversationText(branch, 12)).toBe("User: thanks");
   });
 });
 
-describe("assistantTexts", () => {
-  it("lists assistant texts oldest first", () => {
-    expect(assistantTexts(branch)).toEqual(["**EFF** OR-1 done"]);
+describe("buildPrompt", () => {
+  const base = { note: "", diary: "- [ ] old [OR-2](u)", conversation: "User: hi" };
+
+  it("gives the diary as state and asks for changed blocks or NONE", () => {
+    const p = buildPrompt(base);
+    expect(p).toContain("<diary>\n- [ ] old [OR-2](u)\n</diary>");
+    expect(p).toContain("<session>\nUser: hi\n</session>");
+    expect(p).toContain("NONE");
+    expect(p).toContain("every task");
+  });
+
+  it("limits the work to one task when an id is given", () => {
+    const p = buildPrompt({ ...base, id: "OR-7", url: "https://linear.app/openreplay/issue/OR-7" });
+    expect(p).toContain("only task OR-7");
+    expect(p).toContain("[OR-7](https://linear.app/openreplay/issue/OR-7)");
+  });
+
+  it("adds the note", () => {
+    expect(buildPrompt({ ...base, note: "tests pass" })).toContain("tests pass");
   });
 });
