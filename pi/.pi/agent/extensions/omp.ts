@@ -16,9 +16,13 @@
  * replies draw inline from local files (omp-lib/graphic-render/). GRAPHIC_RENDER_DEBUG=1 logs loads.
  *
  * lsp: after each edit/write, new language-server diagnostics go into the tool result (omp-lib/lsp-module.ts).
+ *
+ * btw: /btw <q> asks the main model a side question; the answer shows above the input bar and stays out
+ * of the session. alt+i sends its <inject> steer to the main agent (omp-lib/btw-module.ts).
  */
-import { CustomEditor, type ExtensionAPI, sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
-import { Box, Container, matchesKey, renderFakeCursor, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { buildSessionContext, convertToLlm, CustomEditor, type ExtensionAPI, sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
+import { Box, Container, matchesKey, renderFakeCursor, Text, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { btwModule } from "../omp-lib/btw-module.ts";
 import { CallStore, compactRow } from "../omp-lib/compact-row.ts";
 import { graphicRenderModule } from "../omp-lib/graphic-render/index.ts";
 import { IntentTracker, injectIntent, intentOn, skipTools } from "../omp-lib/intent.ts";
@@ -34,6 +38,7 @@ export default function omp(pi: ExtensionAPI) {
 	predictionModule(pi, { CustomEditor, renderFakeCursor, visibleWidth, matchesKey, dim });
 	lspModule(pi);
 	graphicRenderModule(pi);
+	btwModule(pi, { truncateToWidth, wrapTextWithAnsi, buildSessionContext, convertToLlm });
 }
 
 function compactRows(pi: ExtensionAPI) {
