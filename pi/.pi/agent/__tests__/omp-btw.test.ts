@@ -78,6 +78,11 @@ describe("renderBtw", () => {
 		expect(renderBtw({ ...s, injectSent: true }, 40, theme, measure, 10).at(-1)).toBe(" steer sent · /btw closes");
 	});
 
+	it("the trailing <next> guess (prediction module) does not show", () => {
+		const s = { ...base, status: "done" as const, answer: "Yes.\n\n<next>send it</next>" };
+		expect(renderBtw(s, 40, theme, measure, 10)).toEqual([" BTW why?", " Yes.", " /btw closes"]);
+	});
+
 	it("an error shows its message", () => {
 		expect(renderBtw({ ...base, status: "error", error: "401" }, 40, theme, measure, 10)).toEqual([" BTW why? ✗", " error: 401", " /btw closes"]);
 	});

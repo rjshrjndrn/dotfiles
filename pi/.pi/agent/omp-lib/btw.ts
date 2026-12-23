@@ -50,7 +50,7 @@ export function renderBtw(s: BtwState | undefined, width: number, theme: Theme, 
 	if (!s) return [];
 	const mark = s.status === "running" ? " …" : s.status === "error" ? " ✗" : "";
 	const head = m.truncateToWidth(` ${theme.bold(theme.fg("accent", "BTW"))} ${s.question}${mark}`, width);
-	const text = s.status === "error" ? `error: ${s.error}` : s.answer.replace(/<inject>/g, "▸ steer: ").replace(/<\/inject>/g, "");
+	const text = s.status === "error" ? `error: ${s.error}` : s.answer.replace(/\s*<next>[\s\S]*?<\/next>\s*$/, "").replace(/<inject>/g, "▸ steer: ").replace(/<\/inject>/g, "");
 	let body = text.split("\n").flatMap((l) => m.wrapTextWithAnsi(l, Math.max(1, width - 1))).map((l) => ` ${l}`);
 	const room = Math.max(1, maxRows - 2);
 	if (!s.expanded && body.length > room) {
