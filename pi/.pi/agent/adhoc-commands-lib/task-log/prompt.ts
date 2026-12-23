@@ -1,6 +1,10 @@
 // Pure: session branch -> summary prompt for /task-log. No SDK imports.
 
-type Entry = { type: string; message?: { role?: string; content?: unknown } };
+type Entry = { type: string; timestamp?: string; message?: { role?: string; content?: unknown } };
+
+/** Entries at or after startMs; entries without a timestamp are dropped. */
+export const entriesSince = <T extends Entry>(branch: T[], startMs: number): T[] =>
+  branch.filter((e) => e.timestamp !== undefined && Date.parse(e.timestamp) >= startMs);
 
 const textOf = (content: unknown): string =>
   typeof content === "string"

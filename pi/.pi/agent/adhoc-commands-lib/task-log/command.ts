@@ -42,10 +42,10 @@ export function registerTaskLog(pi: ExtensionAPI) {
         });
       try {
         const { parseArgs } = await import("./id.ts");
-        const { conversationText, buildPrompt } = await import("./prompt.ts");
+        const { conversationText, buildPrompt, entriesSince } = await import("./prompt.ts");
         const { applyBlocks, parseBlocks } = await import("./diary.ts");
 
-        const branch = ctx.sessionManager.getBranch() as any[];
+        const branch = entriesSince(ctx.sessionManager.getBranch() as any[], new Date().setHours(0, 0, 0, 0)); // today only
         const task = parseArgs(args ?? "");
         const model = ctx.model;
         if (!model) return show("", "no model");

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPrompt, conversationText } from "../adhoc-commands-lib/task-log/prompt.ts";
+import { buildPrompt, conversationText, entriesSince } from "../adhoc-commands-lib/task-log/prompt.ts";
 
 /**
  * conversationText: user and assistant text only (no thinking, tool calls or
@@ -30,6 +30,26 @@ describe("conversationText", () => {
 
   it("keeps only the newest maxChars", () => {
     expect(conversationText(branch, 12)).toBe("User: thanks");
+  });
+});
+
+/**
+ * entriesSince: keep only entries at or after startMs (local midnight), so
+ * yesterday's work does not go into today's diary. An entry without a
+ * timestamp is dropped.
+ */
+describe("entriesSince", () => {
+  const at = (ts: string | undefined, text: string) => ({ ...msg("user", text), timestamp: ts });
+  const start = Date.parse("2026-12-23T00:00:00+01:00");
+
+  it("keeps entries from the start on", () => {
+    const b = [
+      at("2026-12-22T22:59:59.999Z", "yesterday"),
+      at("2026-12-22T23:00:00.000Z", "midnight"),
+      at("2026-12-23T10:00:00.000Z", "today"),
+      at(undefined, "no time"),
+    ];
+    expect(conversationText(entriesSince(b, start), 10_000)).toBe("User: midnight\n\nUser: today");
   });
 });
 
