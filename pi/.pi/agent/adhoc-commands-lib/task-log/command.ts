@@ -17,7 +17,7 @@ import { uuidv7 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type Activity, formatLine } from "../../omp-lib/line.ts";
-import { type LogData, view } from "./view.ts";
+import { type LogData, logLabel, view } from "./view.ts";
 
 const TYPE = "task-log";
 const WIKI = process.env.TASK_LOG_WIKI || join(homedir(), "vimwiki"); // env: live tests use a temp repo
@@ -81,7 +81,7 @@ export function registerTaskLog(pi: ExtensionAPI) {
         mkdirSync(join(WIKI, "diary"), { recursive: true });
         writeFileSync(file, r.content);
 
-        const label = [...r.added.map((k) => `+${k}`), ...r.updated.map((k) => `~${k}`)].join(" ");
+        const label = logLabel(r.added, r.updated);
         const add = await pi.exec("git", ["-C", WIKI, "add", "--", rel]);
         if (add.code !== 0) return show(label, `git add: ${add.stderr.trim()}`);
         const commit = await pi.exec("git", ["-C", WIKI, "commit", "-q", "-m", date, "--", rel]);

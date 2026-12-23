@@ -9,3 +9,9 @@ export function view(data: LogData, live: Map<string, Activity>): Activity | und
   if (data.phase === "end" && live.has(data.run!)) return undefined;
   return data;
 }
+
+/** "added: A, C · updated: B": the block keys in words. */
+export const logLabel = (added: string[], updated: string[]): string =>
+  [added.length ? `added: ${added.join(", ")}` : "", updated.length ? `updated: ${updated.join(", ")}` : ""]
+    .filter(Boolean)
+    .join(" · ");

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { view, type LogData } from "../adhoc-commands-lib/task-log/view.ts";
+import { logLabel, view, type LogData } from "../adhoc-commands-lib/task-log/view.ts";
 import type { Activity } from "../omp-lib/line.ts";
 
 /**
@@ -40,5 +40,24 @@ describe("view", () => {
 
   it("old entry without phase is shown as before", () => {
     expect(view(ok as LogData, new Map())).toEqual(ok);
+  });
+});
+
+/** The label says in words which blocks are new and which changed: no "+" or "~" marks. */
+describe("logLabel", () => {
+  it("only new blocks", () => {
+    expect(logLabel(["OR-1", "pi docs"], [])).toBe("added: OR-1, pi docs");
+  });
+
+  it("only changed blocks", () => {
+    expect(logLabel([], ["pi /task-log command"])).toBe("updated: pi /task-log command");
+  });
+
+  it("new and changed blocks", () => {
+    expect(logLabel(["OR-1"], ["OR-2", "OR-3"])).toBe("added: OR-1 · updated: OR-2, OR-3");
+  });
+
+  it("no blocks gives an empty label", () => {
+    expect(logLabel([], [])).toBe("");
   });
 });
