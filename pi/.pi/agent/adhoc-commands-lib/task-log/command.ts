@@ -1,8 +1,10 @@
 /**
  * /task-log [OR-id] [note]: log the current task in today's vimwiki diary.
  *
- *   id (arg or newest EFF) ──▶ current model writes the block (no turn)
- *   ──▶ re-read diary, replace or append ──▶ git commit that file ──▶ one line
+ *   "… Logging task" ──▶ id (arg or newest EFF) ──▶ current model writes the block (no turn)
+ *   ──▶ re-read diary, replace or append ──▶ git commit that file ──▶ the same line: ✓ or ✗
+ *
+ * Entries are append only: a run writes a start entry (live line) and an end entry (line after reload).
  *
  * Command only: no LLM tool. The line is a custom entry, not in LLM context.
  * Pure logic (id, prompt, diary) is unit-tested and loads on first use.
@@ -15,6 +17,7 @@ import { uuidv7 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type Activity, formatLine } from "../../omp-lib/line.ts";
+import { type LogData, view } from "./view.ts";
 
 const TYPE = "task-log";
 const WIKI = process.env.TASK_LOG_WIKI || join(homedir(), "vimwiki"); // env: live tests use a temp repo
@@ -23,23 +26,33 @@ const MAX_CHARS = 120_000;
 const read = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : null);
 
 export function registerTaskLog(pi: ExtensionAPI) {
-  pi.registerEntryRenderer<Activity>(TYPE, (entry, _o, theme) => ({
-    render: (width: number) => [formatLine(entry.data!, theme, " ", width, { truncateToWidth, visibleWidth })],
-    invalidate() {},
-  }));
+  const live = new Map<string, Activity>(); // run -> state; this process only
+  pi.registerEntryRenderer<LogData>(TYPE, (entry, _o, theme) => {
+    if (!view(entry.data!, live)) return undefined;
+    return {
+      render: (width: number) => [formatLine(view(entry.data!, live)!, theme, " ", width, { truncateToWidth, visibleWidth })],
+      invalidate() {},
+    };
+  });
 
   pi.registerCommand(TYPE, {
     handler: async (args, ctx) => {
       const t0 = Date.now();
-      const show = (label: string, error?: string) =>
-        pi.appendEntry<Activity>(TYPE, {
+      const run = uuidv7();
+      live.set(run, { tool: "Logging task", label: "", time: t0, status: "pending" });
+      pi.appendEntry<LogData>(TYPE, { run, phase: "start", ...live.get(run)! });
+      const show = (label: string, error?: string) => {
+        const done: Activity = {
           tool: error ? TYPE : "Logged task",
           label,
           time: t0,
           status: error ? "error" : "ok",
           durationMs: Date.now() - t0,
           error,
-        });
+        };
+        live.set(run, done); // the start line now shows the result
+        pi.appendEntry<LogData>(TYPE, { run, phase: "end", ...done });
+      };
       try {
         const { parseArgs } = await import("./id.ts");
         const { conversationText, buildPrompt, entriesSince } = await import("./prompt.ts");
