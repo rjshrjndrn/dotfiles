@@ -3,7 +3,8 @@
   "defaultProvider": "anthropic",
   "defaultModel": "claude-sonnet-5-5",
   "defaultTools": [
-    "+tool_search"
+    "+tool_search",
+    "+codemode"
   ],
   "packages": [
     "npm:@rjshrjndrn/pi-fetch",
