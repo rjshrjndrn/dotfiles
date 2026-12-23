@@ -43,18 +43,18 @@ describe("view", () => {
   });
 });
 
-/** The label says in words which blocks are new and which changed: no "+" or "~" marks. */
+/** The label marks new blocks "+" and changed blocks "~", with a space before the key. */
 describe("logLabel", () => {
   it("only new blocks", () => {
-    expect(logLabel(["OR-1", "pi docs"], [])).toBe("added: OR-1, pi docs");
+    expect(logLabel(["OR-1", "pi docs"], [])).toBe("+ OR-1, pi docs");
   });
 
   it("only changed blocks", () => {
-    expect(logLabel([], ["pi /task-log command"])).toBe("updated: pi /task-log command");
+    expect(logLabel([], ["pi /task-log command"])).toBe("~ pi /task-log command");
   });
 
   it("new and changed blocks", () => {
-    expect(logLabel(["OR-1"], ["OR-2", "OR-3"])).toBe("added: OR-1 · updated: OR-2, OR-3");
+    expect(logLabel(["OR-1"], ["OR-2", "OR-3"])).toBe("+ OR-1 · ~ OR-2, OR-3");
   });
 
   it("no blocks gives an empty label", () => {

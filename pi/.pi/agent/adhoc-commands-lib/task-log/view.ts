@@ -10,8 +10,8 @@ export function view(data: LogData, live: Map<string, Activity>): Activity | und
   return data;
 }
 
-/** "added: A, C · updated: B": the block keys in words. */
+/** "+ A, C · ~ B": "+" new blocks, "~" changed blocks. The space keeps the mark off the key. */
 export const logLabel = (added: string[], updated: string[]): string =>
-  [added.length ? `added: ${added.join(", ")}` : "", updated.length ? `updated: ${updated.join(", ")}` : ""]
+  [added.length ? `+ ${added.join(", ")}` : "", updated.length ? `~ ${updated.join(", ")}` : ""]
     .filter(Boolean)
     .join(" · ");
