@@ -173,6 +173,48 @@ describe("btw module", () => {
 		expect(m.lines()).toEqual([" BTW two …", " new", " /btw closes"]);
 	});
 
+	it("a question after a done answer is a follow-up: the earlier turn is replayed and shown", async () => {
+		const m = load();
+		m.start();
+		await m.ask("one");
+		const answer = { role: "assistant", content: [{ type: "text", text: "a" }], provider: "p" };
+		m.delta(0, "a");
+		m.streams[0].push({ type: "done", message: answer });
+		m.streams[0].end();
+		await tick();
+		await m.ask("two");
+		const msgs = (m.streamSimple.mock.calls[1] as any[])[1].messages;
+		expect(msgs.slice(-3)).toEqual([
+			expect.objectContaining({ role: "user", content: [{ type: "text", text: btwPrompt("one") }] }),
+			answer,
+			expect.objectContaining({ role: "user", content: [{ type: "text", text: btwPrompt("two") }] }),
+		]);
+		expect(m.lines()).toEqual([" BTW one", " BTW two …", " /btw closes"]);
+	});
+
+	it("an unfinished or failed turn is not kept for the follow-up", async () => {
+		const m = load();
+		m.start();
+		await m.ask("one");
+		await m.ask("two");
+		m.streams[1].push({ type: "error", error: { errorMessage: "x" } });
+		m.streams[1].end();
+		await tick();
+		await m.ask("three");
+		expect((m.streamSimple.mock.calls[2] as any[])[1].messages.map((x: any) => x.content[0].text)).toEqual(["from branch", btwPrompt("three")]);
+	});
+
+	it("/btw alone ends the topic: the next question starts fresh", async () => {
+		const m = load();
+		m.start();
+		await m.ask("one");
+		m.finish(0);
+		await tick();
+		await m.ask("");
+		await m.ask("two");
+		expect((m.streamSimple.mock.calls[1] as any[])[1].messages).toHaveLength(2);
+	});
+
 	it("/btw alone cancels and closes the widget", async () => {
 		const m = load();
 		m.start();

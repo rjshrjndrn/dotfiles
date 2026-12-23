@@ -1,6 +1,6 @@
 /** OMP module: /btw side question to the main model, answer in a widget above the input bar. Logic is in btw.ts. */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type BtwState, extractInject, renderBtw, sideMessages } from "./btw.ts";
+import { type BtwState, btwUser, extractInject, renderBtw, sideMessages } from "./btw.ts";
 
 /** pi functions, passed in so the tests need no pi runtime. */
 export interface BtwDeps {
@@ -16,12 +16,15 @@ export function btwModule(pi: ExtensionAPI, deps: BtwDeps, env: Record<string, s
 	let since: any[] = [];
 	let state: BtwState | undefined;
 	let abort: AbortController | undefined;
+	let reply: any; // the done answer's message, replayed as is in a follow-up
+	let topic: { question: string; answer: string; messages: any[] }[] = []; // finished turns
 	let tui: { requestRender(): void; terminal?: { rows: number } } | undefined;
 	const redraw = () => tui?.requestRender();
 	const close = () => {
 		abort?.abort();
 		abort = undefined;
 		state = undefined;
+		topic = [];
 		redraw();
 	};
 
@@ -56,19 +59,22 @@ export function btwModule(pi: ExtensionAPI, deps: BtwDeps, env: Record<string, s
 	});
 
 	pi.registerCommand("btw", {
-		description: "Ask a side question; the main agent keeps working. /btw alone closes it; alt+i sends its steer",
+		description: "Ask a side question; the main agent keeps working. Ask again to follow up; /btw alone closes it; alt+i sends its steer",
 		handler: async (args, ctx) => {
 			const question = args.trim();
-			close();
-			if (!question) return;
+			if (!question) return close();
+			abort?.abort(); // an unfinished or failed turn is dropped; a done one stays in the topic
+			if (state?.status === "done" && reply) topic.push({ question: state.question, answer: state.answer, messages: [btwUser(state.question), reply] });
+			reply = undefined;
 			if (!ctx.model) return ctx.ui.notify("/btw: no model", "error");
 			const run = new AbortController();
 			abort = run;
-			const s: BtwState = (state = { question, answer: "", status: "running", injectSent: false, expanded: false });
+			const s: BtwState = (state = { question, answer: "", status: "running", injectSent: false, expanded: false, earlier: [...topic] });
+			const earlier = topic.flatMap((t) => t.messages);
 			// No sent context yet (fresh resume): the branch already holds the messages since.
 			const messages = sent
-				? sideMessages(sent, deps.convertToLlm(since), question, Date.now())
-				: sideMessages(deps.convertToLlm(deps.buildSessionContext(ctx.sessionManager.getEntries(), ctx.sessionManager.getLeafId()).messages), [], question, Date.now());
+				? sideMessages(sent, deps.convertToLlm(since), question, Date.now(), earlier)
+				: sideMessages(deps.convertToLlm(deps.buildSessionContext(ctx.sessionManager.getEntries(), ctx.sessionManager.getLeafId()).messages), [], question, Date.now(), earlier);
 			const level = ctx.thinkingLevel === "off" ? undefined : ctx.thinkingLevel;
 			const stream = ctx.modelRegistry.streamSimple(
 				ctx.model,
@@ -82,6 +88,7 @@ export function btwModule(pi: ExtensionAPI, deps: BtwDeps, env: Record<string, s
 					for await (const ev of stream as AsyncIterable<any>) {
 						if (run.signal.aborted) return; // a newer question or /btw owns the widget
 						if (ev.type === "text_delta") s.answer += ev.delta;
+						else if (ev.type === "done") reply = ev.message;
 						else if (ev.type === "error") Object.assign(s, { status: "error", error: ev.error?.errorMessage ?? "failed" });
 						redraw();
 					}

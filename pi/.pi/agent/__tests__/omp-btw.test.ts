@@ -34,6 +34,12 @@ describe("sideMessages", () => {
 		expect(m.map((x: any) => x.role)).toEqual(["system", "user", "user"]);
 	});
 
+	it("a follow-up puts the earlier btw turns between the context and the new question", () => {
+		const earlier = [user("old q"), { role: "assistant", content: [{ type: "text", text: "old a" }] }];
+		const m = sideMessages([sys, user("a")] as any, [call("1")] as any, "q", 0, earlier as any);
+		expect(m.map((x: any) => x.content[0]?.text ?? x.content)).toEqual(["prompt", "a", "old q", "old a", btwPrompt("q")]);
+	});
+
 	it("keeps a tool call whose results all came", () => {
 		const m = sideMessages([sys, user("a")] as any, [call("1"), result("1")] as any, "q", 0);
 		expect(m.map((x: any) => x.role)).toEqual(["system", "user", "assistant", "toolResult", "user"]);
@@ -81,6 +87,12 @@ describe("renderBtw", () => {
 	it("the trailing <next> guess (prediction module) does not show", () => {
 		const s = { ...base, status: "done" as const, answer: "Yes.\n\n<next>send it</next>" };
 		expect(renderBtw(s, 40, theme, measure, 10)).toEqual([" BTW why?", " Yes.", " /btw closes"]);
+	});
+
+	it("earlier turns show as one question line each; a click (expanded) shows their answers", () => {
+		const s = { ...base, question: "two", answer: "b", earlier: [{ question: "one", answer: "a" }] };
+		expect(renderBtw(s, 40, theme, measure, 10)).toEqual([" BTW one", " BTW two …", " b", " /btw closes"]);
+		expect(renderBtw({ ...s, expanded: true }, 40, theme, measure, 10)).toEqual([" BTW one", " a", " BTW two …", " b", " /btw closes"]);
 	});
 
 	it("an error shows its message", () => {

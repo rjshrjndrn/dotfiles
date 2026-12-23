@@ -20,13 +20,17 @@ ${question}
 </btw>`;
 }
 
-/** The side request: what main last sent, the messages since, the question. A tool call without all its results is cut (providers reject it). */
-export function sideMessages<M extends Msg>(sent: M[], since: M[], question: string, timestamp: number): M[] {
+/** The side request: what main last sent, the messages since, earlier btw turns, the question. A tool call without all its results is cut (providers reject it). */
+export function sideMessages<M extends Msg>(sent: M[], since: M[], question: string, timestamp: number, earlier: M[] = []): M[] {
 	const all = [...sent, ...since];
 	const done = new Set(all.filter((m) => m.role === "toolResult").map((m) => m.toolCallId));
 	const open = all.findIndex((m) => m.role === "assistant" && Array.isArray(m.content) && m.content.some((c: any) => c.type === "toolCall" && !done.has(c.id)));
 	const kept = open === -1 ? all : all.slice(0, open);
-	return [...kept, { role: "user", content: [{ type: "text", text: btwPrompt(question) }], timestamp } as unknown as M];
+	return [...kept, ...earlier, btwUser(question, timestamp) as unknown as M];
+}
+
+export function btwUser(question: string, timestamp = Date.now()) {
+	return { role: "user" as const, content: [{ type: "text" as const, text: btwPrompt(question) }], timestamp };
 }
 
 export function extractInject(answer: string): string | undefined {
@@ -41,6 +45,8 @@ export interface BtwState {
 	error?: string;
 	injectSent: boolean;
 	expanded: boolean;
+	/** Finished turns of this topic, oldest first. */
+	earlier?: { question: string; answer: string }[];
 }
 type Theme = { fg(color: string, s: string): string; bold(s: string): string };
 type Measure = { truncateToWidth(s: string, w: number): string; wrapTextWithAnsi(s: string, w: number): string[] };
@@ -48,10 +54,11 @@ type Measure = { truncateToWidth(s: string, w: number): string; wrapTextWithAnsi
 /** Widget lines: header, body (capped at maxRows: tail while running, head when done), hint. */
 export function renderBtw(s: BtwState | undefined, width: number, theme: Theme, m: Measure, maxRows: number): string[] {
 	if (!s) return [];
+	const head0 = (q: string) => m.truncateToWidth(` ${theme.bold(theme.fg("accent", "BTW"))} ${q}`, width);
+	const earlier = (s.earlier ?? []).flatMap((t) => (s.expanded ? [head0(t.question), ...answerLines(t.answer, width, m)] : [head0(t.question)]));
 	const mark = s.status === "running" ? " …" : s.status === "error" ? " ✗" : "";
-	const head = m.truncateToWidth(` ${theme.bold(theme.fg("accent", "BTW"))} ${s.question}${mark}`, width);
-	const text = s.status === "error" ? `error: ${s.error}` : s.answer.replace(/\s*<next>[\s\S]*?<\/next>\s*$/, "").replace(/<inject>/g, "▸ steer: ").replace(/<\/inject>/g, "");
-	let body = text.split("\n").flatMap((l) => m.wrapTextWithAnsi(l, Math.max(1, width - 1))).map((l) => ` ${l}`);
+	const head = head0(`${s.question}${mark}`);
+	let body = s.status === "error" ? answerLines(`error: ${s.error}`, width, m) : answerLines(s.answer, width, m);
 	const room = Math.max(1, maxRows - 2);
 	if (!s.expanded && body.length > room) {
 		const cut = body.length - room + 1;
@@ -60,5 +67,11 @@ export function renderBtw(s: BtwState | undefined, width: number, theme: Theme, 
 			: [...body.slice(0, room - 1), theme.fg("dim", ` … ${cut} more lines (click)`)];
 	}
 	const steer = s.status === "done" && extractInject(s.answer) ? (s.injectSent ? "steer sent · " : "alt+i steers · ") : "";
-	return [head, ...body, theme.fg("dim", ` ${steer}/btw closes`)];
+	return [...earlier, head, ...body, theme.fg("dim", ` ${steer}/btw closes`)];
+}
+
+function answerLines(answer: string, width: number, m: Measure): string[] {
+	const text = answer.replace(/\s*<next>[\s\S]*?<\/next>\s*$/, "").replace(/<inject>/g, "▸ steer: ").replace(/<\/inject>/g, "");
+	if (!text.trim()) return [];
+	return text.split("\n").flatMap((l) => m.wrapTextWithAnsi(l, Math.max(1, width - 1))).map((l) => ` ${l}`);
 }
