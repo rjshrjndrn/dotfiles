@@ -1,0 +1,28 @@
+// Another client of the session, for demo.sh. Address and token come from the file CONN.
+import { readFileSync } from "node:fs";
+import { attach } from "../src/link.mjs";
+import { messagesOf } from "../src/mirror.mjs";
+import { said, until } from "./terminal.mjs";
+
+const conn = Object.fromEntries(readFileSync(process.env.CONN, "utf8").trim().split("\n").map((line) => line.split(/=(.*)/s)));
+const link = await attach({ url: conn.URL, token: conn.PI_ROAM_TOKEN, session: conn.SESSION });
+let view;
+let returned;
+await link.onView((v) => (view = v));
+await link.onReturned((items) => (returned = items));
+await until("the view", () => view && returned);
+const [what, arg] = process.argv.slice(2);
+const inbox = view.docs["pi.inbox"]?.items ?? [];
+const does = {
+	send: () => link.submit(arg, "followUp", crypto.randomUUID()).then(() => true),
+	wait: () => until(arg, async () => JSON.stringify(await link.history()).includes(arg)),
+	busy: () => view.docs["pi.live"]?.tools?.length > 0,
+	inbox: () => inbox.length === Number(arg),
+	returned: () => until("returned", () => returned.length === Number(arg)),
+	users: async () => console.log(said((await link.history()).flatMap(messagesOf)).join("|")) ?? true,
+	/** All that a refused action could change. */
+	state: async () => console.log(JSON.stringify([await link.newest(), inbox.map((i) => i.id), returned])) ?? true,
+};
+const ok = await does[what]();
+link.close();
+process.exit(ok ? 0 : 1);

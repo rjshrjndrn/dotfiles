@@ -16,4 +16,4 @@ test: ## Run all tests (test server and faux model, no network)
 	@$(CLEAN) $(TEST) "tui/test/*.test.mjs"
 
 demo: ## Run the terminal in a private tmux and check the screen
-	@$(CLEAN) sh tui/test/demo.sh
+	@$(CLEAN) bash tui/test/demo.sh
