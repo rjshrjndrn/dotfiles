@@ -154,7 +154,9 @@ start_line() {
 pick() {
 	local client=${1:-} rows n sel bind=()
 	rows=$(list)
-	n=$(start_line "$rows" "$client")
+	# Enter goes to the first waiting pi; with none, to the current one.
+	n=$(awk -F'\t' '$2 ~ / waiting / { print NR; exit }' <<<"$rows")
+	[[ -n $n ]] || n=$(start_line "$rows" "$client")
 	[[ -n $n ]] && bind=(--bind "load:pos($n)")
 	sel=$(printf '%s' "${rows:+$rows$'\n'}" |
 		fzf --ansi --delimiter=$'\t' --with-nth=2.. --prompt='π ' --reverse --no-sort "${bind[@]}") || return 0

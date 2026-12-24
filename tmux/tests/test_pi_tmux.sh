@@ -211,7 +211,7 @@ has "fzf shows the colors" "--ansi"
 "$SCRIPT" pick "$(client)"
 eq "pick does nothing when you cancel" "$(where)" "$D"
 
-echo "pick start line (list: 1=C s:1, 2=B s:1, 3=D s:2)"
+echo "pick start line"
 # start <window> [pane]: put the client there, run pick, print the fzf args.
 start() {
 	tmux select-window -t "$1"
@@ -220,13 +220,20 @@ start() {
 	"$SCRIPT" pick "$(client)"
 	cat "$STUB_LOG"
 }
+# A pi waits (list: 1=C s:1 prompt, 2=B s:1 done, 3=D s:2 running).
 setup_many
-[[ $(start s:2) == *"load:pos(3)"* ]] && ok "cursor starts on the pi of the current window" || bad "cursor starts on the pi of the current window"
-[[ $(start s:1 "$B") == *"load:pos(2)"* ]] && ok "active pi pane wins over a pi higher in the list" || bad "active pi pane wins over a pi higher in the list"
-[[ $(start s:1 "$C") == *"load:pos(1)"* ]] && ok "a change of active pane moves the start line" || bad "a change of active pane moves the start line"
+[[ $(start s:2) == *"load:pos(1)"* ]] && ok "a waiting pi gets the cursor, not the current one" || bad "a waiting pi gets the cursor, not the current one"
+[[ $(start s:1 "$B") == *"load:pos(1)"* ]] && ok "with 2 waiting, the first one gets the cursor" || bad "with 2 waiting, the first one gets the cursor"
+[[ $(start s:0) == *"load:pos(1)"* ]] && ok "no pi in the window: the waiting pi gets the cursor" || bad "no pi in the window: the waiting pi gets the cursor"
+
+# No pi waits (list: 1=B s:1, 2=C s:1, 3=D s:2, all running).
+setup_many
+tmux set -p -t "$B" @pi_state running \; set -p -t "$C" @pi_state running \; set -p -t "$D" @pi_since 500
+[[ $(start s:2) == *"load:pos(3)"* ]] && ok "no pi waits: cursor starts on the pi of the current window" || bad "no pi waits: cursor starts on the pi of the current window"
+[[ $(start s:1 "$C") == *"load:pos(2)"* ]] && ok "no pi waits: active pi pane wins over a pi higher in the list" || bad "no pi waits: active pi pane wins over a pi higher in the list"
 F=$(tmux split-window -t s:2 -P -F '#{pane_id}')
-[[ $(start s:2 "$F") == *"load:pos(3)"* ]] && ok "active pane is not a pi: start on the pi in that window" || bad "active pane is not a pi: start on the pi in that window"
-[[ $(start s:0) != *"pos("* ]] && ok "no pi in the window: start on the first line" || bad "no pi in the window: start on the first line"
+[[ $(start s:2 "$F") == *"load:pos(3)"* ]] && ok "no pi waits, active pane is not a pi: the pi in that window" || bad "no pi waits, active pane is not a pi: the pi in that window"
+[[ $(start s:0) != *"pos("* ]] && ok "no pi waits, no pi in the window: start on the first line" || bad "no pi waits, no pi in the window: start on the first line"
 
 echo "prefix T binding (the real line from .tmux.conf)"
 setup_many
