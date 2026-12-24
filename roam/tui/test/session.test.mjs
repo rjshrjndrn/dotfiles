@@ -39,6 +39,16 @@ test("attach: a wrong token or session is an error, not a wait for all time", as
 	await assert.rejects(attach({ ...roam, token: "wrong" }), /Roam closed the connection/);
 	await assert.rejects(attach({ ...roam, session: roam.session.replace(/.$/, "x"), timeout: 1500 }), /did not open the session/);
 });
+test("attach: ws: is only for this machine, because it sends the token in clear", async () => {
+	for (const host of ["example.com", "192.168.1.5", "127.0.0.1.example.com", "localhost.example.com", "[::2]", "0.0.0.0"])
+		await assert.rejects(attach({ ...roam, url: `ws://${host}/chord`, timeout: 1 }), /Use wss:\/\//, host);
+	await assert.rejects(attach({ ...roam, url: "http://example.com", timeout: 1 }), /Use wss:\/\//);
+	const port = new URL(roam.url).port;
+	for (const url of ["ws://localhost:1", "ws://127.8.9.1:1", "ws://[::1]:1", "wss://127.0.0.1:1"])
+		await assert.rejects(attach({ ...roam, url }), /Roam closed the connection/, url);
+	(await attach({ ...roam, url: `ws://localhost:${port}/chord` })).close();
+	await assert.rejects(attach({ ...roam, url: "example.com" }), /--url/);
+});
 test("attach: the conversation from before is there", () => {
 	assert.deepEqual(texts(), ["before the attach", "ONE"]);
 	assert.equal(session.isStreaming, false);

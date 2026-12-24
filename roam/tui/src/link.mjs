@@ -20,11 +20,20 @@ async function follow(member, on, onError) {
 	read();
 }
 
+/** Before a connection opens: without TLS, the token must not leave this machine. */
+function checkAddress(url) {
+	const { protocol, hostname } = URL.parse(url) ?? {};
+	if (!hostname) throw new Error(`--url is not a web socket address: ${url}`);
+	if (protocol !== "wss:" && !/^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname))
+		throw new Error(`${protocol}//${hostname} sends the token without encryption. Use wss:// for another machine.`);
+}
+
 /**
  * Connects and finds the main conversation. The token goes in the link's subprotocol, as the web page sends it, and in
  * the header, because Roam's test server reads only that.
  */
 export async function attach({ url, token, session, timeout = 15_000 }) {
+	checkAddress(url);
 	let lastError;
 	const onError = (error) => (lastError = error?.error ?? error);
 	const host = v1.createHost({ onError });
