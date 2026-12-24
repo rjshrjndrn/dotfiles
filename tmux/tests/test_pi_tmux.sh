@@ -373,6 +373,35 @@ eq "prefix T goes to a pane in another session" "$(where)" "$E"
 eq "the client is now in that session" "$(tmux display -p -c "$(client)" '#{session_name}')" t
 tmux set-environment -gu FZF_PICK
 
+echo "prefix g binding (the real line from .tmux.conf)"
+setup_many
+grep -E '^bind-key g ' "$HERE/../.tmux.conf" >"$T/bindg.conf"
+tmux source-file "$T/bindg.conf"
+tmux select-window -t s:1
+# ptag <text> [clear]: press prefix g, clear the prompt if asked, type the text, Enter.
+ptag() {
+	local c
+	c=$(client)
+	tmux send-keys -K -c "$c" C-b g
+	sleep 0.3
+	[[ -n ${2:-} ]] && tmux send-keys -K -c "$c" C-u
+	[[ -n $1 ]] && tmux send-keys -K -c "$c" -l "$1"
+	tmux send-keys -K -c "$c" Enter
+	sleep 0.3
+}
+ptag ""
+eq "the prompt starts with the current tag" "$(tmux show -wqv -t s:1 @pi_tag)" alpha
+ptag openreplay clear
+eq "the typed tag goes on the window of the client" "$(tmux show -wqv -t s:1 @pi_tag)" openreplay
+eq "other windows keep their tag" "$(tmux show -wqv -t s:2 @pi_tag)" beta
+ptag 'a"b $(echo x) #{pane_id}' clear
+eq "quotes, \$( ) and #{ } stay as typed" "$(tmux show -wqv -t s:1 @pi_tag)" 'a"b $(echo x) #{pane_id}'
+tmux set -w -t s:1 @pi_tag "a,b"
+ptag ""
+eq "a comma in the current tag stays" "$(tmux show -wqv -t s:1 @pi_tag)" "a,b"
+ptag "" clear
+eq "an empty prompt removes the tag" "$(tmux show -wqv -t s:1 @pi_tag)" ""
+
 echo "jump"
 setup_many
 "$SCRIPT" jump "$(client)"
