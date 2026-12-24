@@ -300,6 +300,21 @@ eq "active pane is not a pi: the pi in that window is marked" "$(marked)" "$D "
 start s:0 >/dev/null
 eq "no pi in the window: no mark" "$(marked)" ""
 
+echo "pick and jump skip header lines"
+setup_many
+start s:1 "$B" >/dev/null
+eq "a header line has no mark and no indent" "$(sed -n 1p "$STUB_LOG.fzf-input")" $'\t\e[1malpha\e[0m'
+eq "a pane line has the indent" "$(sed -n 2p "$STUB_LOG.fzf-input" | cut -f2 | cut -c1-2)" "  "
+FZF_PICK="alpha" "$SCRIPT" pick "$(client)" 2>"$T/err"
+eq "Enter on a header does not move you" "$(where)" "$B"
+eq "Enter on a header gives no error" "$(cat "$T/err")" ""
+# A tag with the word waiting in it is not a waiting pi.
+# Lines: 1=[a waiting b] 2=C 3=B 4=[beta] 5=D.
+tmux set -w -t s:1 @pi_tag "a waiting b"
+[[ $(start s:0) == *"load:pos(2)"* ]] && ok "a header is never the start line" || bad "a header is never the start line"
+"$SCRIPT" jump "$(client)"
+eq "jump goes past a header to the waiting pi" "$(where)" "$C"
+
 echo "pick with the real fzf"
 real_fzf=$(type -ap fzf | grep -v "^$T/bin/" | head -1)
 if [[ -z $real_fzf ]]; then

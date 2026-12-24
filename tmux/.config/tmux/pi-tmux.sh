@@ -209,19 +209,21 @@ pick() {
 	rows=$(list)
 	here=$(start_line "$rows" "$client")
 	# Enter goes to the first waiting pi; with none, to the current one.
-	n=$(awk -F'\t' '$2 ~ / waiting / { print NR; exit }' <<<"$rows")
+	n=$(awk -F'\t' '$1 != "" && $2 ~ / waiting / { print NR; exit }' <<<"$rows")
 	[[ -n $n ]] || n=$here
 	[[ -n $n ]] && bind=(--bind "load:pos($n)")
 	# ▶ marks the current pi, so you see it also when the cursor is elsewhere.
 	sel=$(printf '%s' "${rows:+$rows$'\n'}" |
-		awk -F'\t' -v h="$here" 'BEGIN { OFS = "\t" } { $2 = (NR == h ? "▶ " : "  ") $2; print }' |
+		awk -F'\t' -v h="$here" 'BEGIN { OFS = "\t" } $1 != "" { $2 = (NR == h ? "▶ " : "  ") $2 } { print }' |
 		fzf --ansi --delimiter=$'\t' --with-nth=2.. --prompt='π ' --reverse --no-sort "${bind[@]}") || return 0
-	[[ -n $sel ]] && go "${sel%%$'\t'*}" "$client"
+	# A header line has no pane id: Enter on it does nothing.
+	sel=${sel%%$'\t'*}
+	[[ -n $sel ]] && go "$sel" "$client"
 }
 
 jump() {
 	local pane
-	pane=$(list | awk -F'\t' '$2 ~ / waiting / { print $1; exit }')
+	pane=$(list | awk -F'\t' '$1 != "" && $2 ~ / waiting / { print $1; exit }')
 	[[ -n $pane ]] && go "$pane" "${1:-}"
 	return 0
 }
