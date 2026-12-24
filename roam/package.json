@@ -1,0 +1,11 @@
+{
+	"name": "pi-roam-uis",
+	"private": true,
+	"type": "module",
+	"bin": { "pi-roam-tui": "tui/bin/pi-roam-tui.mjs" },
+	"dependencies": {
+		"@earendil-works/pi-coding-agent": "1.11.0",
+		"@earendil-works/pi-roam": "1.11.0",
+		"ws": "8.23.4"
+	}
+}
