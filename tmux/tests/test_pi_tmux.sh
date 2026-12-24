@@ -180,6 +180,20 @@ setup_many() {
 client() { tmux list-clients -F '#{client_name}' | head -1; }
 where() { tmux display -p -c "$(client)" '#{pane_id}'; }
 
+echo "tag"
+setup_many
+"$SCRIPT" tag "$C" openreplay
+eq "tag sets the tag on the window of the pane" "$(tmux show -wqv -t s:1 @pi_tag)" openreplay
+eq "the other pane in that window gets the same tag" "$(opt "$B" @pi_tag)" openreplay
+eq "other windows keep no tag" "$(tmux show -wqv -t s:2 @pi_tag)" ""
+"$SCRIPT" tag "$C" $'  my\ttask '
+eq "tabs become spaces, outer spaces go" "$(opt "$C" @pi_tag)" "my task"
+"$SCRIPT" tag "$C" ""
+eq "an empty tag removes the tag" "$(tmux show -wqv -t s:1 @pi_tag)" ""
+"$SCRIPT" tag "$C" x
+"$SCRIPT" tag "$C"
+eq "no tag argument removes the tag" "$(tmux show -wqv -t s:1 @pi_tag)" ""
+
 echo "list"
 setup_many
 out=$("$SCRIPT" list)

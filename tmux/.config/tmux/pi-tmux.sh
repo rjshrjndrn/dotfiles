@@ -20,6 +20,7 @@
 #   pi-tmux.sh go <pane> [client]
 #   pi-tmux.sh pick [client]        fzf over list, then go
 #   pi-tmux.sh jump [client]        go to the first waiting pane
+#   pi-tmux.sh tag <pane> [name]    set the task tag of the pane's window; no name removes it
 set -u
 
 SELF=$(readlink -f "$0")
@@ -134,6 +135,17 @@ list() {
 		sort -t$'\t' -k1,1n -k2,2n | cut -f3-
 }
 
+tag() {
+	local pane=$1 name=${2:-}
+	name=${name//$'\t'/ }
+	name=$(sed 's/^ *//; s/ *$//' <<<"$name")
+	if [[ -n $name ]]; then
+		tmux set -w -t "$pane" @pi_tag "$name"
+	else
+		tmux set -wu -t "$pane" @pi_tag
+	fi
+}
+
 go() {
 	local pane=$1 client=${2:-}
 	tmux select-window -t "$pane" \; select-pane -t "$pane"
@@ -208,7 +220,7 @@ notify() {
 cmd=${1:-}
 shift || true
 case $cmd in
-state | focus | refresh | list | go | pick | jump | notify) "$cmd" "$@" ;;
+state | focus | refresh | list | go | pick | jump | notify | tag) "$cmd" "$@" ;;
 *)
 	sed -n '2,/^set -u/p' "$SELF" | sed '$d; s/^# \{0,1\}//' >&2
 	exit 2
