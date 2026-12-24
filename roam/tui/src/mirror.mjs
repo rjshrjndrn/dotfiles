@@ -21,6 +21,8 @@ const part = (p) => (p.type === "image" ? { type: "text", text: "[image: see the
 
 /** The pi messages of one Roam entry: none for a kind that has no user, assistant or tool result message. */
 export function messagesOf(entry) {
+	// Roam gives the summary for the model as a user message. pi draws its own kind of summary only at a start, not live.
+	if (entry.kind === "pi.compaction") return [];
 	const out = [];
 	for (const message of entry.model ?? []) {
 		if (!["user", "assistant", "toolResult"].includes(message.role)) continue;

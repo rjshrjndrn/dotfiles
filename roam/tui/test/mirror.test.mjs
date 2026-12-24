@@ -33,6 +33,10 @@ test("mirror: an unknown kind gives nothing and no error", () => {
 	])
 		assert.deepEqual(messagesOf(entry), []);
 });
+test("mirror: the summary of a compaction is not a prompt, so Up does not offer it", () => {
+	const model = [{ role: "user", content: [text("The conversation history before this point was compacted")] }];
+	assert.deepEqual(messagesOf({ id: 5, kind: "pi.compaction", model }), []);
+});
 test("mirror: 300 entries give 300 messages in order", () => {
 	const all = Array.from({ length: 300 }, (_, i) => input(i, `m${i}`)).flatMap(messagesOf);
 	assert.deepEqual(all.map((m) => m.content[0].text), Array.from({ length: 300 }, (_, i) => `m${i}`));
