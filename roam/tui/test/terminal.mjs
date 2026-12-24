@@ -1,0 +1,36 @@
+// A terminal without a screen: the real AgentSession and runtime, with a UI that notes what it must show.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createTerminal } from "../src/runtime.mjs";
+
+export async function until(what, check, ms = 15_000) {
+	const end = Date.now() + ms;
+	for (;;) {
+		const value = await check();
+		if (value) return value;
+		if (Date.now() > end) throw new Error(`timeout: ${what}`);
+		await new Promise((r) => setTimeout(r, 20));
+	}
+}
+
+export async function openTerminal(link, extensionFactories = []) {
+	const dir = mkdtempSync(join(tmpdir(), "pi-roam-test-"));
+	const notices = [];
+	const events = [];
+	const terminal = await createTerminal({ link, cwd: dir, agentDir: join(dir, "agent"), extensionFactories });
+	const { session } = terminal.runtime;
+	session.subscribe((event) => void events.push(event));
+	const uiContext = { notify: (text) => notices.push(text), setEditorComponent() {}, setStatus() {} };
+	await session.bindExtensions({ uiContext, mode: "tui", onError: (e) => notices.push(`extension: ${e.error}`) });
+	await terminal.start();
+	const close = async () => {
+		await terminal.runtime.dispose();
+		rmSync(dir, { recursive: true, force: true });
+	};
+	return { ...terminal, session, notices, events, dir, close };
+}
+
+/** The words of the user messages in pi's copy, or in Roam's entries. */
+export const said = (messages) =>
+	messages.filter((m) => m.role === "user").map((m) => m.content.map((c) => c.text).join(""));

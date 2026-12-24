@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "roamtui.slow",
+	"version": "0.1.0",
+	"title": "Slow tool",
+	"description": "Test only: a tool that waits, so that a test can press Esc in a run."
+}

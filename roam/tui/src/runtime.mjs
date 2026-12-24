@@ -1,0 +1,90 @@
+// pi's real services, session and runtime around the Roam engine. Nothing of the user's pi folder is read.
+import * as pi from "@earendil-works/pi-coding-agent";
+import { joinRoam, noModel, RoamAgent } from "./agent.mjs";
+import { apply, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
+import { historyEnd, messagesOf } from "./mirror.mjs";
+
+/** A label for pi's footer and its model check. The address is a closed port. */
+const MODEL = {
+	...{ id: "roam-session-model", name: "Roam session model", reasoning: false, input: ["text"] },
+	...{ cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 8192 },
+};
+const PROVIDER = { name: "Roam", baseUrl: "http://127.0.0.1:9/closed", apiKey: "none", api: "roam", models: [MODEL] };
+const MODEL_CALLS = [
+	...["stream", "streamSimple", "streamDeferred", "complete", "completeSimple", "fetchDeferred"],
+	...["generateImages", "classify"],
+];
+
+export async function createTerminal({ link, cwd, agentDir, extensionFactories = [] }) {
+	let ui;
+	const notice = (text) => ui?.notify(text, "warning");
+	const onStart = (_event, ctx) => {
+		ui = ctx.ui;
+		ui.setEditorComponent((tui, theme, keybindings) => new RoamEditor(tui, theme, keybindings, notice));
+	};
+	const roam = (api) => {
+		api.registerProvider("roam", { ...PROVIDER, streamSimple: noModel });
+		api.on("session_start", onStart);
+	};
+
+	const sessionManager = pi.SessionManager.inMemory(cwd);
+	const entries = await link.history();
+	const history = entries.slice(0, historyEnd(entries));
+	for (const message of history.flatMap(messagesOf)) sessionManager.appendMessage(message);
+
+	let agent;
+	let calls = 0;
+	const blocked = () => {
+		calls++;
+		return noModel();
+	};
+	const create = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
+		const settingsManager = pi.SettingsManager.inMemory({
+			...{ compaction: { enabled: false }, retry: { enabled: false } },
+			...{ branchSummary: { skipPrompt: true }, quietStartup: true },
+		});
+		const services = await pi.createAgentSessionServices({
+			...{ cwd, agentDir, settingsManager },
+			resourceLoaderOptions: {
+				...{ noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true },
+				extensionFactories: [roam, ...extensionFactories],
+			},
+		});
+		const { modelRuntime, resourceLoader } = services;
+		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
+		const [model] = modelRuntime.getAllModels("roam");
+		agent = new RoamAgent({ link, known: history.map((e) => e.id), model, sessionManager, notice });
+		agent.streamFunction = blocked;
+		const session = new pi.AgentSession({
+			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
+			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
+		});
+		joinRoam({ session, agent, link, notice });
+		return { session, services, extensionsResult: resourceLoader.getExtensions(), diagnostics: services.diagnostics };
+	};
+	const runtime = await pi.createAgentSessionRuntime(create, { cwd, agentDir, sessionManager });
+	apply(runtime, RUNTIME, notice);
+	const dispose = runtime.dispose.bind(runtime);
+	runtime.dispose = () => {
+		agent.leaving = true;
+		return dispose();
+	};
+	apply(sessionManager, SESSION_MANAGER, notice);
+	apply(pi.SessionManager, STATICS, notice);
+
+	return {
+		...{ runtime, agent, sessionManager, services: runtime.services },
+		blockedCalls: () => calls,
+		/** Follows Roam. Only after pi drew the history, or the first changes show 2 times. */
+		async start() {
+			let last = "[]";
+			await link.onReturned((items) => {
+				const now = JSON.stringify(items);
+				if (now !== last && items.length > 0)
+					notice(`Roam holds ${items.length} withdrawn messages. Take them back on the web page.`);
+				last = now;
+			});
+			await link.onView((view) => agent.see(view));
+		},
+	};
+}

@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { RUNTIME, SESSION, STATICS } from "../src/deny.mjs";
+import { attach } from "../src/link.mjs";
+import { messagesOf } from "../src/mirror.mjs";
+import { slowTool, startRoam } from "./fixture.ts";
+import { openTerminal, said, until } from "./terminal.mjs";
+
+let roam, link, peer, terminal, session;
+let returned = [];
+let view;
+const roamSaid = async () => said((await peer.history()).flatMap(messagesOf));
+const shown = () => terminal.sessionManager.getEntries().map((e) => e.message);
+const texts = () => shown().map((m) => m.content.map((c) => c.text ?? c.name).join(""));
+const idle = () => until("the terminal is idle", () => !session.isStreaming);
+const inRun = () => until("the slow tool runs", () => view.docs["pi.live"]?.tools?.length && session.isStreaming);
+const inbox = () => view.docs["pi.inbox"]?.items.length ?? 0;
+
+before(async () => {
+	// The tests below run in order, and each prompt takes the next answer.
+	roam = await startRoam(["ONE", "TWO", "THREE", "FOUR", slowTool, "SIX", slowTool, "EIGHT"]);
+	peer = await attach(roam);
+	await peer.onReturned((items) => (returned = items));
+	await peer.onView((v) => (view = v));
+	await peer.submit("before the attach", "followUp", crypto.randomUUID());
+	await until("ONE", async () => (await peer.history()).some((e) => JSON.stringify(e.model ?? "").includes("ONE")));
+	link = await attach(roam);
+	terminal = await openTerminal(link);
+	session = terminal.session;
+});
+after(async () => {
+	await terminal?.close();
+	for (const one of [link, peer]) one?.close();
+	await roam?.close();
+});
+
+test("attach: a wrong token or session is an error, not a wait for all time", async () => {
+	await assert.rejects(attach({ ...roam, token: "wrong" }), /Roam closed the connection/);
+	await assert.rejects(attach({ ...roam, session: roam.session.replace(/.$/, "x"), timeout: 1500 }), /did not open the session/);
+});
+test("attach: the conversation from before is there", () => {
+	assert.deepEqual(texts(), ["before the attach", "ONE"]);
+	assert.equal(session.isStreaming, false);
+});
+test("prompt: it goes to Roam and its answer comes back; 2 equal prompts are 2 entries", async () => {
+	await session.prompt("same");
+	assert.equal(session.isStreaming, false);
+	await session.prompt("same");
+	assert.deepEqual(texts(), ["before the attach", "ONE", "same", "TWO", "same", "THREE"]);
+	assert.deepEqual(await roamSaid(), ["before the attach", "same", "same"]);
+	assert.equal(terminal.events.filter((e) => e.type === "agent_end").length, 2);
+});
+test("another client: its message and its run show here", async () => {
+	await peer.submit("from the web page", "followUp", crypto.randomUUID());
+	await until("FOUR", () => texts().includes("FOUR"));
+	await idle();
+	assert.deepEqual(texts().slice(-2), ["from the web page", "FOUR"]);
+	assert.equal(terminal.events.filter((e) => e.type === "agent_start").length, 3);
+});
+test("refused members change nothing, in a run too", async () => {
+	void session.prompt("slow 1");
+	await inRun();
+	await session.prompt("steered", { streamingBehavior: "steer" });
+	await session.prompt("queued", { streamingBehavior: "followUp" });
+	await until("2 inbox items", () => inbox() === 2);
+	assert.deepEqual([session.getSteeringMessages(), session.getFollowUpMessages()], [["steered"], ["queued"]]);
+	const before = [await peer.newest(), shown().length, session.model, session.sessionName];
+	const owners = [[session, SESSION], [terminal.runtime, RUNTIME], [SessionManager, STATICS]];
+	for (const [owner, table] of owners)
+		for (const [name, rule] of Object.entries(table).filter(([, r]) => typeof r === "object")) {
+			terminal.notices.length = 0;
+			await owner[name]("x", {});
+			assert.deepEqual(terminal.notices, [rule.text], name);
+		}
+	assert.deepEqual([await peer.newest(), shown().length, session.model, session.sessionName], before);
+	assert.equal(inbox(), 2);
+});
+test("tree: a select in a run does not stop the run", async () => {
+	// The calls of pi's showTreeSelector, in its order.
+	assert.equal(session.settingsManager.getBranchSummarySkipPrompt(), true);
+	session.clearQueue();
+	await session.abort();
+	assert.deepEqual(await session.navigateTree("x", {}), { cancelled: true });
+	await new Promise((r) => setTimeout(r, 300));
+	assert.ok(view.docs["pi.live"]?.run && session.isStreaming);
+	assert.equal(inbox(), 2);
+});
+test("Esc with 2 queued messages: Roam stops and keeps them, the editor gets nothing", async () => {
+	terminal.notices.length = 0;
+	// The calls of pi's Esc handler, in its order.
+	assert.deepEqual(session.clearQueue(), { steering: [], followUp: [] });
+	await session.abort();
+	assert.equal(session.isStreaming, false);
+	await until("returned", () => returned.length === 2);
+	assert.equal(view.docs["pi.live"]?.run, undefined);
+	assert.deepEqual([session.getSteeringMessages(), session.getFollowUpMessages()], [[], []]);
+	const notice = "Roam holds 2 withdrawn messages. Take them back on the web page.";
+	await until("the notice", () => terminal.notices.includes(notice));
+	await session.prompt("after the stop");
+	assert.deepEqual((await roamSaid()).slice(-2), ["slow 1", "after the stop"]);
+	assert.equal(texts().at(-1), "SIX");
+	assert.equal(returned.length, 2);
+});
+test("quit in a run leaves the run on Roam", async () => {
+	await peer.submit("slow 2", "followUp", crypto.randomUUID());
+	await inRun();
+	await terminal.close();
+	await new Promise((r) => setTimeout(r, 300));
+	assert.ok(view.docs["pi.live"]?.run);
+	terminal = undefined;
+});
+test("attach in a run: the tool that waits gets its end, and a prompt steers", async () => {
+	terminal = await openTerminal(link);
+	session = terminal.session;
+	await inRun();
+	const had = (type) => terminal.events.some((e) => e.type === type);
+	await until("the tool row", () => had("tool_execution_start"));
+	await session.prompt("typed at the start");
+	await until("the inbox", () => inbox() === 1);
+	await session.abort();
+	assert.ok(had("tool_execution_end"));
+	assert.equal(session.isStreaming, false);
+});
+test("a refused submit shows the text, and the run ends", async () => {
+	const broken = await openTerminal({ ...link, submit: async () => Promise.reject(new Error("no")) });
+	await assert.rejects(broken.session.prompt("my words"), /my words.*no/s);
+	assert.equal(broken.session.isStreaming, false);
+	assert.equal(broken.agent.unanswered.size, 0);
+	await broken.close();
+});
+test("socket loss: each text without an answer is kept for the last print", async () => {
+	const lost = await openTerminal({ ...link, isOpen: () => false, submit: async () => Promise.reject(new Error("gone")) });
+	await assert.rejects(lost.session.prompt("my words"));
+	assert.deepEqual([...lost.agent.unanswered.values()], ["my words"]);
+	await lost.close();
+	const dead = await attach(roam);
+	dead.close();
+	await dead.closed;
+	assert.equal(dead.isOpen(), false);
+});
