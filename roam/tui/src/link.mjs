@@ -28,10 +28,7 @@ function checkAddress(url) {
 		throw new Error(`${protocol}//${hostname} sends the token without encryption. Use wss:// for another machine.`);
 }
 
-/**
- * Connects and finds the main conversation. The token goes in the link's subprotocol, as the web page sends it, and in
- * the header, because Roam's test server reads only that.
- */
+/** Connects and finds the main conversation. */
 export async function attach({ url, token, session, timeout = 15_000 }) {
 	checkAddress(url);
 	let lastError;
@@ -39,7 +36,7 @@ export async function attach({ url, token, session, timeout = 15_000 }) {
 	const host = v1.createHost({ onError });
 	await host.load([], ctx);
 	const headers = { authorization: `Bearer ${token}` };
-	const socket = new WebSocket(url, [v1.LINK_PROTOCOL, `${v1.TOKEN_PROTOCOL}${token}`], { headers });
+	const socket = new WebSocket(url, v1.LINK_PROTOCOL, { headers });
 	socket.addEventListener("error", onError);
 	const closed = new Promise((resolve) => socket.addEventListener("close", () => resolve()));
 	host.connect(v1.webSocketLink(socket), { principal: { kind: "server" } }, ctx);
