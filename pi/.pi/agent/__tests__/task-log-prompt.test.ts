@@ -88,6 +88,21 @@ describe("buildPrompt", () => {
     expect(buildPrompt(base)).toMatch(/no W: line.*add one/);
   });
 
+  // A block is a high-level view of the task, not a list of steps.
+  it("asks for a high-level view without steps, commits, tests, files or functions", () => {
+    const p = buildPrompt(base);
+    expect(p).toContain("High level: the task, its reason and its result.");
+    expect(p).toContain("No steps, commits, tests, file names or function names.");
+  });
+
+  it("limits a block to 3 sub-lines of max 15 words, also on update", () => {
+    const p = buildPrompt(base);
+    expect(p).toContain("max 3 in all");
+    expect(p).toContain("max 15 words");
+    expect(p).not.toContain("max 5 in all");
+    expect(p).toMatch(/merge the old and new lines.*max 3/);
+  });
+
   it("drops the facts-only rules and keeps the secret rule", () => {
     const p = buildPrompt(base);
     expect(p).not.toContain("results only");
