@@ -1,0 +1,32 @@
+// Roam entries -> pi messages. Pure: no I/O, no pi, no socket.
+import { inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
+
+// Text of a session comes from other people and agents. pi's components send control sequences on to the terminal,
+// so they go here: whole strings (OSC, DCS, APC, PM, SOS), then CSI, then each control left. Newline and tab stay.
+const STRINGS = /(?:\x1b[\]P_^X]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x80-\x9f]*(?:\x07|\x1b\\|\x9c)/g;
+const CSI = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g;
+const CONTROLS = /[\0-\x08\x0b-\x1f\x7f-\x9f]/g;
+export const clean = (text) => text.replace(STRINGS, "").replace(CSI, "").replace(CONTROLS, "");
+
+/** A copy of a JSON value with each string and key clean. */
+export function cleanDeep(value) {
+	if (typeof value === "string") return clean(value);
+	if (Array.isArray(value)) return value.map(cleanDeep);
+	if (value === null || typeof value !== "object") return value;
+	return Object.fromEntries(Object.entries(value).map(([key, v]) => [clean(key), cleanDeep(v)]));
+}
+
+/** Roam sends an image as a reference, not as bytes, and pi cannot draw that. */
+const part = (p) => (p.type === "image" ? { type: "text", text: "[image: see the web page]" } : p);
+
+/** The pi messages of one Roam entry: none for a kind that has no user, assistant or tool result message. */
+export function messagesOf(entry) {
+	const out = [];
+	for (const message of entry.model ?? []) {
+		if (!["user", "assistant", "toolResult"].includes(message.role)) continue;
+		let content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
+		if (message.role === "user" && inputAuthor(entry)) content = saidParts(content, entry);
+		out.push(cleanDeep({ ...message, content: content.map(part) }));
+	}
+	return out;
+}

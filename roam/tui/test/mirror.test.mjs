@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { clean, messagesOf } from "../src/mirror.mjs";
+
+const text = (t) => ({ type: "text", text: t });
+const input = (id, said) => ({
+	...{ id, kind: "pi.harness.input", conversationId: 1, data: { author: { kind: "person", person: "p", name: "N" } } },
+	model: [{ role: "user", content: [text('<sender name="N">\n'), text(said)], timestamp: 5 }],
+});
+const assistant = (content) => ({ role: "assistant", content, stopReason: "stop", timestamp: 6, usage: { totalTokens: 1 } });
+
+test("mirror: a user entry loses the sender block and keeps the words", () => {
+	assert.deepEqual(messagesOf(input(1, "hello")), [{ role: "user", content: [text("hello")], timestamp: 5 }]);
+});
+test("mirror: typed words that look like a sender block stay", () => {
+	assert.deepEqual(messagesOf(input(1, "<sender me> hi"))[0].content, [text("<sender me> hi")]);
+});
+test("mirror: assistant and tool result entries stay whole", () => {
+	const answer = assistant([text("hi"), { type: "toolCall", id: "t1", name: "bash", arguments: { command: "ls", n: 2 } }]);
+	assert.deepEqual(messagesOf({ id: 2, kind: "pi.assistant", model: [answer] }), [answer]);
+	const result = { role: "toolResult", toolCallId: "t1", toolName: "bash", content: [text("a\nb")], isError: false, timestamp: 7 };
+	assert.deepEqual(messagesOf({ id: 3, kind: "pi.tool-result", model: [result] }), [result]);
+});
+test("mirror: an image reference becomes a label, because the terminal has no bytes", () => {
+	const entry = { id: 4, kind: "pi.user", model: [{ role: "user", content: [{ type: "image", ref: 1 }], timestamp: 1 }] };
+	assert.deepEqual(messagesOf(entry)[0].content, [text("[image: see the web page]")]);
+});
+test("mirror: an unknown kind gives nothing and no error", () => {
+	for (const entry of [
+		{ id: 1, kind: "x.unknown" },
+		{ id: 2, kind: "x.unknown", data: { a: 1 }, model: [] },
+		{ id: 3, kind: "pi.system", model: [{ role: "system", content: "s" }] },
+	])
+		assert.deepEqual(messagesOf(entry), []);
+});
+test("mirror: 300 entries give 300 messages in order", () => {
+	const all = Array.from({ length: 300 }, (_, i) => input(i, `m${i}`)).flatMap(messagesOf);
+	assert.deepEqual(all.map((m) => m.content[0].text), Array.from({ length: 300 }, (_, i) => `m${i}`));
+});
+
+const CLEAN = [
+	["OSC 52, BEL", "a\x1b]52;c;ZXZpbA==\x07b", "ab"],
+	["OSC 8, ST", "a\x1b]8;;http://e\x1b\\link\x1b]8;;\x1b\\b", "alinkb"],
+	["CSI 2J", "a\x1b[2Jb", "ab"],
+	["CSI private mode", "a\x1b[?1049hb", "ab"],
+	["DCS", "a\x1bP+q544e\x1b\\b", "ab"],
+	["APC, PM, SOS", "a\x1b_x\x1b\\\x1b^y\x1b\\\x1bXz\x1b\\b", "ab"],
+	["C1 CSI", "a\u009b31mb", "ab"],
+	["C1 OSC and ST", "a\u009d52;c;x\u009cb", "ab"],
+	["other C1", "a\u0085\u008eb", "ab"],
+	["lone ESC", "a\x1bb\x1b", "ab"],
+	["string without an end", "a\x1b]52;c;x", "a]52;c;x"],
+	["sequence made by the removal", "a\x1b\x1b[2J[2Jb", "a[2Jb"],
+	["other C0", "a\0\x07\x08\r\x0bb", "ab"],
+	["newline and tab stay", "a\n\tb", "a\n\tb"],
+	["Unicode stays", "é 日本 🙂", "é 日本 🙂"],
+];
+for (const [name, dirty, want] of CLEAN) test(`clean: ${name}`, () => assert.equal(clean(dirty), want));
+
+test("clean: a long hostile text takes linear time", () => {
+	const start = performance.now();
+	for (const s of ["\u009d", "\x1b]", "\x1b[", "\u009b0", "\x1b]a"]) clean(s.repeat(200_000));
+	assert.ok(performance.now() - start < 2000);
+});
+test("clean: user, assistant, thinking, tool call and tool result text", () => {
+	const bad = "x\x1b]52;c;Zg==\x07\u009b2Jy";
+	const entries = [
+		input(1, bad),
+		{ id: 2, kind: "pi.assistant", model: [assistant([text(bad), { type: "thinking", thinking: bad }])] },
+		{ id: 3, kind: "pi.assistant", model: [assistant([{ type: "toolCall", id: "t", name: bad, arguments: { [bad]: [bad] } }])] },
+		{ id: 4, kind: "pi.tool-result", model: [{ role: "toolResult", toolCallId: "t", toolName: "b", content: [text(bad)], details: { diff: bad } }] },
+	];
+	const before = structuredClone(entries);
+	const out = JSON.stringify(entries.flatMap(messagesOf));
+	assert.doesNotMatch(out, /\\u001b|\\u0007|[\x80-\x9f]|52;c/);
+	assert.equal(out.match(/xy/g).length, 8);
+	assert.deepEqual(entries, before);
+});
