@@ -235,6 +235,20 @@ F=$(tmux split-window -t s:2 -P -F '#{pane_id}')
 [[ $(start s:2 "$F") == *"load:pos(3)"* ]] && ok "no pi waits, active pane is not a pi: the pi in that window" || bad "no pi waits, active pane is not a pi: the pi in that window"
 [[ $(start s:0) != *"pos("* ]] && ok "no pi waits, no pi in the window: start on the first line" || bad "no pi waits, no pi in the window: start on the first line"
 
+echo "pick marks the current pi (the cursor can be on another line)"
+# The pane ids of the lines that fzf got with the mark.
+marked() { grep -F '▶' "$STUB_LOG.fzf-input" | cut -f1 | tr '\n' ' '; }
+setup_many
+start s:2 >/dev/null
+eq "the pi of the current window is marked" "$(marked)" "$D "
+start s:1 "$B" >/dev/null
+eq "the active pi pane is marked, one line only" "$(marked)" "$B "
+F=$(tmux split-window -t s:2 -P -F '#{pane_id}')
+start s:2 "$F" >/dev/null
+eq "active pane is not a pi: the pi in that window is marked" "$(marked)" "$D "
+start s:0 >/dev/null
+eq "no pi in the window: no mark" "$(marked)" ""
+
 echo "prefix T binding (the real line from .tmux.conf)"
 setup_many
 E=$(tmux new-session -d -s t -P -F '#{pane_id}')

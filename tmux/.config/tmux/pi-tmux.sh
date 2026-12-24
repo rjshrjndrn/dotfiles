@@ -140,8 +140,8 @@ go() {
 	tmux switch-client ${client:+-c "$client"} -t "$pane"
 }
 
-# The line to start on: the active pane of the client if it is a pi, else
-# the first pi in its window. No output: start on the first line.
+# The line of the current pi: the active pane of the client if it is a pi,
+# else the first pi in its window. No output: no pi in the window.
 start_line() {
 	local rows=$1 client=$2 win act
 	read -r win act < <(tmux display -p ${client:+-c "$client"} '#{window_id} #{pane_id}')
@@ -152,13 +152,16 @@ start_line() {
 }
 
 pick() {
-	local client=${1:-} rows n sel bind=()
+	local client=${1:-} rows here n sel bind=()
 	rows=$(list)
+	here=$(start_line "$rows" "$client")
 	# Enter goes to the first waiting pi; with none, to the current one.
 	n=$(awk -F'\t' '$2 ~ / waiting / { print NR; exit }' <<<"$rows")
-	[[ -n $n ]] || n=$(start_line "$rows" "$client")
+	[[ -n $n ]] || n=$here
 	[[ -n $n ]] && bind=(--bind "load:pos($n)")
+	# ▶ marks the current pi, so you see it also when the cursor is elsewhere.
 	sel=$(printf '%s' "${rows:+$rows$'\n'}" |
+		awk -F'\t' -v h="$here" 'BEGIN { OFS = "\t" } { $2 = (NR == h ? "▶ " : "  ") $2; print }' |
 		fzf --ansi --delimiter=$'\t' --with-nth=2.. --prompt='π ' --reverse --no-sort "${bind[@]}") || return 0
 	[[ -n $sel ]] && go "${sel%%$'\t'*}" "$client"
 }
