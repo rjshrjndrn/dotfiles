@@ -84,9 +84,16 @@ export class RoamAgent {
 		this.#look();
 	}
 	#look() {
+		let view;
 		this.#show(async () => {
-			const view = this.#view;
-			return this.#pump.read({ ...view, entries: [...(await this.#gap(view)), ...view.entries] });
+			view = this.#view;
+			view = { ...view, entries: [...(await this.#gap(view)), ...view.entries] };
+			return this.#pump.read(view);
+		});
+		this.#show(() => {
+			const why = this.#pump.failure(view);
+			if (why !== undefined) this.#notice(`The run on Roam failed: ${why}`);
+			return [];
 		});
 	}
 	/** A view holds only the newest entries. After a pause (Ctrl+Z), older ones can be new here too. */

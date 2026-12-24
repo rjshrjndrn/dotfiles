@@ -2,7 +2,7 @@
 import * as pi from "@earendil-works/pi-coding-agent";
 import { joinRoam, noModel, RoamAgent } from "./agent.mjs";
 import { apply, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
-import { historyEnd, messagesOf } from "./mirror.mjs";
+import { clean, historyEnd, messagesOf } from "./mirror.mjs";
 
 /** A label for pi's footer and its model check. The address is a closed port. */
 const MODEL = {
@@ -17,7 +17,7 @@ const MODEL_CALLS = [
 
 export async function createTerminal({ link, cwd, agentDir, extensionFactories = [] }) {
 	let ui;
-	const notice = (text) => ui?.notify(text, "warning");
+	const notice = (text) => ui?.notify(clean(text), "warning");
 	const onStart = (_event, ctx) => {
 		ui = ctx.ui;
 		ui.setEditorComponent((tui, theme, keybindings) => new RoamEditor(tui, theme, keybindings, notice));

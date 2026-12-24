@@ -10,6 +10,7 @@ export class Pump {
 	/** The newest entry id on the screen; 0 for none. */
 	shown = 0;
 	#known;
+	#failed;
 	#streaming = false;
 	#last;
 
@@ -38,6 +39,18 @@ export class Pump {
 			events.push(...this.#update(messagesOf({ model: [live.generation.message] })[0]));
 		if (this.running && this.#settled(view)) events.push(...this.#end());
 		return events;
+	}
+
+	/** Why the newest run failed, 1 time. The first view gives only what failed before the attach. */
+	failure({ entries, docs }) {
+		const failed = docs["pi.live"]?.runFailure;
+		const old = this.#failed;
+		this.#failed = failed?.taskId ?? old ?? 0;
+		// "aborted" is a Stop.
+		if (old === undefined || !failed || failed.taskId === old || failed.reason === "aborted") return;
+		const { reason, detail = reason.replaceAll("_", " ") } = failed;
+		const shows = (m) => m.role === "assistant" && m.stopReason === "error" && m.errorMessage === detail;
+		return reason === "model_error" && entries.some((e) => e.model?.some(shows)) ? undefined : detail;
 	}
 
 	/**

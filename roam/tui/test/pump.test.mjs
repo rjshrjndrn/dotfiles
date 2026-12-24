@@ -109,3 +109,25 @@ test("history: a tool call without its result is left for the pump, so its row c
 	assert.equal(historyEnd([user(1, "q"), answer(2, [call, { ...call, id: "t2" }]), result(3)]), 1);
 	assert.equal(historyEnd([]), 0);
 });
+
+const failed = (taskId, reason, detail) => ({ runFailure: { taskId, inputs: [], reason, ...(detail && { detail }) } });
+const broken = (id, errorMessage) => ({
+	...{ id, kind: "pi.assistant" },
+	model: [{ role: "assistant", content: [], stopReason: "error", errorMessage }],
+});
+/** [name, the views, what failure() gives for each] */
+const FAILURES = [
+	["no model", [view([]), view([], RUN), view([], failed(1, "no_model", "No model"))], [undefined, undefined, "No model"]],
+	["one time", [view([]), view([], failed(1, "no_model", "x")), view([], failed(1, "no_model", "x"))], [undefined, "x", undefined]],
+	["2 runs, the same reason", [view([]), view([], failed(1, "no_model", "x")), view([], failed(2, "no_model", "x"))], [undefined, "x", "x"]],
+	["from before the attach", [view([], failed(1, "no_model", "x")), view([], RUN), view([], failed(2, "faulted", "y"))], [undefined, undefined, "y"]],
+	["a Stop", [view([]), view([], failed(1, "aborted"))], [undefined, undefined]],
+	["no detail", [view([]), view([], failed(1, "nothing_to_answer"))], [undefined, "nothing to answer"]],
+	["a model error that shows as a message", [view([]), view([broken(1, "429")], failed(1, "model_error", "429"))], [undefined, undefined]],
+	["a model error without its own message", [view([]), view([broken(1, "429")], failed(1, "model_error", "Compaction failed"))], [undefined, "Compaction failed"]],
+];
+for (const [name, views, want] of FAILURES)
+	test(`failure: ${name}`, () => {
+		const pump = new Pump([]);
+		assert.deepEqual(views.map((v) => pump.failure(v)), want);
+	});

@@ -10,18 +10,18 @@ import { testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testin
 
 export const slowTool = callAnswer("spike_slow", { ms: 60000 });
 
-/** The answers go by the number of answers the conversation has; the last one repeats. */
-export async function startRoam(script: Parameters<typeof testModelProvider>[1]["script"]) {
+/** The answers go by the number of answers the conversation has; the last one repeats. No script: no model. */
+export async function startRoam(script?: Parameters<typeof testModelProvider>[1]["script"]) {
 	const slowplug = fileURLToPath(new URL("./slowplug/", import.meta.url));
 	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER] }, context);
 	const owner = await machineOwner(server, context);
 	const session = await server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const pi = await things.pi({}, ctx);
-		const provider = await testModelProvider(server, { workspace: pi, by: owner, script }, context);
-		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+		const faux = () => testModelProvider(server, { workspace: pi, by: owner, script }, context);
+		const model = script && ({ provider: await faux(), model: ids.model("faux-1"), thinking: "off" } as const);
 		const by = { kind: "person", person: owner.person } as const;
-		const made = await makeWorkspace(things, SessionWorkspace, { workspace: pi, name: "Demo", input: { model }, by }, ctx);
+		const made = await makeWorkspace(things, SessionWorkspace, { workspace: pi, name: "Demo", input: model ? { model } : {}, by }, ctx);
 		return sessionOf(made.workspace);
 	}, context);
 	const url = `ws://127.0.0.1:${server.port}/chord`;
