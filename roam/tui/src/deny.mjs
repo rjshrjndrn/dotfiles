@@ -1,0 +1,109 @@
+// What pi's screen may do here. Each member, command and key that it uses has a rule; a test reads pi's code and fails
+// on a name without one. "roam": agent.mjs sends it to Roam. "read": it acts on this terminal only. Else: refused.
+import { CustomEditor } from "@earendil-works/pi-coding-agent";
+
+const nothing = () => undefined;
+const later = async () => undefined;
+const cancelled = async () => ({ cancelled: true });
+const refuse = (label, answer = nothing) => ({ text: `Not in pi-roam yet: ${label}`, answer });
+const rules = (rule, names) => Object.fromEntries(names.map((name) => [name, rule]));
+const refused = (names) => Object.fromEntries(names.map((name) => [name, refuse(name)]));
+
+export const SESSION = {
+	...rules("roam", ["abort", "clearQueue", "followUp", "prompt", "steer"]),
+	...rules("read", ["abortBash", "abortBranchSummary", "abortCompaction", "abortRetry", "bindExtensions"]),
+	...rules("read", ["getAvailableThinkingLevels", "getContextUsage", "getFollowUpMessages", "getLastAssistantText"]),
+	...rules("read", ["getSessionStats", "getSteeringMessages", "getToolDefinition", "getUserMessagesForForking"]),
+	...rules("read", ["subscribe", "waitForIdle"]),
+	compact: refuse("/compact", later),
+	cycleModel: refuse("model change", later),
+	cycleThinkingLevel: refuse("thinking level"),
+	executeBash: refuse("!command", async () => ({ output: "", exitCode: undefined, cancelled: true, truncated: false })),
+	exportToHtml: refuse("/export", later),
+	exportToJsonl: refuse("/export"),
+	navigateTree: { text: "Branch moves come in slice 2.", answer: cancelled },
+	recordBashResult: refuse("!command"),
+	reload: refuse("/reload", later),
+	setAutoCompactionEnabled: refuse("auto-compaction"),
+	setCacheWarmingMode: refuse("cache warming"),
+	setFollowUpMode: refuse("follow-up mode"),
+	setModel: refuse("model change", later),
+	setScopedModels: refuse("/scoped-models"),
+	setSessionName: refuse("/name"),
+	setSteeringMode: refuse("steering mode"),
+	setThinkingLevel: refuse("thinking level"),
+};
+export const RUNTIME = {
+	...rules("read", ["dispose", "setBeforeSessionInvalidate", "setRebindSession", "takeUnreportedDiagnostics"]),
+	fork: refuse("/fork", cancelled),
+	importFromJsonl: refuse("/import", cancelled),
+	newSession: refuse("/new", cancelled),
+	switchSession: refuse("/resume", cancelled),
+};
+/** Static members: without a rule, /resume would list and change the session files of this machine. */
+export const STATICS = {
+	forkFrom: refuse("/fork", () => ({ getSessionFile: nothing })),
+	list: refuse("/resume", async () => []),
+	listAll: refuse("/resume", async () => []),
+	open: refuse("session rename", () => ({ appendSessionInfo: nothing })),
+};
+export const SESSION_MANAGER = {
+	...rules("read", ["buildContextEntries", "getBranch", "getCustomSessionDir", "getCwd", "getEntries", "getEntry"]),
+	...rules("read", ["getLeafId", "getSessionDir", "getSessionFile", "getSessionId", "getSessionName", "getTree"]),
+	...rules("read", ["isPersisted"]),
+	appendLabelChange: refuse("labels"),
+};
+export const COMMANDS = {
+	...rules("read", ["/arminsayshi", "/changelog", "/copy", "/debug", "/dementedelves", "/hotkeys", "/quit", "/radius"]),
+	...rules("read", ["/session", "/settings", "/tree"]),
+	...refused(["/bug", "/clone", "/compact", "/export", "/fork", "/import", "/login", "/logout", "/model", "/name", "/new"]),
+	...refused(["/reload", "/resume", "/scoped-models", "/share", "/thinking", "/trust"]),
+};
+export const KEYS = {
+	...rules("read", ["app.clear", "app.editor.external", "app.message.copy", "app.message.followUp", "app.session.tree"]),
+	...rules("read", ["app.suspend", "app.thinking.toggle", "app.tools.expand"]),
+	"app.message.dequeue": refuse("take back queued messages"),
+	"app.model.cycleBackward": refuse("model change"),
+	"app.model.cycleForward": refuse("model change"),
+	"app.model.select": refuse("model change"),
+	"app.session.fork": refuse("/fork"),
+	"app.session.new": refuse("/new"),
+	"app.session.resume": refuse("/resume"),
+	"app.thinking.cycle": refuse("thinking level"),
+};
+
+/** Puts the refusals of `table` in place of the members of `target`. */
+export function apply(target, table, notice) {
+	for (const [name, rule] of Object.entries(table))
+		if (typeof rule === "object")
+			target[name] = () => {
+				notice(rule.text);
+				return rule.answer();
+			};
+}
+
+/** The refusal for a typed text; undefined if pi may have it. */
+export function refusedInput(text) {
+	const [word] = text.trim().split(/\s/);
+	if (word.startsWith("!")) return SESSION.executeBash.text;
+	return Object.hasOwn(COMMANDS, word) ? COMMANDS[word].text : undefined;
+}
+
+/**
+ * pi's editor with the refused commands and keys stopped before pi sees them. The members alone are not enough: pi
+ * shows "Session name set" after a refused `setSessionName`.
+ */
+export class RoamEditor extends CustomEditor {
+	constructor(tui, theme, keybindings, notice) {
+		super(tui, theme, keybindings);
+		let submit;
+		Object.defineProperty(this, "onSubmit", {
+			get: () => submit && ((text) => (refusedInput(text) ? notice(refusedInput(text)) : submit(text))),
+			set: (handler) => (submit = handler),
+		});
+		this.onPasteImage = () => notice(refuse("image paste").text);
+		const set = this.actionHandlers.set.bind(this.actionHandlers);
+		this.actionHandlers.set = (key, handler) =>
+			set(key, KEYS[key] === "read" ? handler : () => notice((KEYS[key] ?? refuse(key)).text));
+	}
+}

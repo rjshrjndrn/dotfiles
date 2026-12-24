@@ -1,6 +1,8 @@
 # Node 26 comes from mise. The commands below run in this folder only.
 NODE := mise x node@26 --
-TEST := $(NODE) node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000
+# pi and Roam get an empty home, so no test can read or change the user's files.
+CLEAN := home=$$(mktemp -d) && trap 'rm -rf "$$home"' EXIT && $(NODE) env HOME="$$home" PI_CODING_AGENT_DIR="$$home/agent"
+TEST := node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000
 
 .PHONY: help install test demo
 
@@ -11,7 +13,7 @@ install: ## Install the exact packages of package-lock.json
 	$(NODE) npm ci --no-audit --no-fund
 
 test: ## Run all tests (test server and faux model, no network)
-	$(TEST) "tui/test/*.test.mjs"
+	@$(CLEAN) $(TEST) "tui/test/*.test.mjs"
 
 demo: ## Run the terminal in a private tmux and check the screen
-	$(NODE) sh tui/test/demo.sh
+	@$(CLEAN) sh tui/test/demo.sh
