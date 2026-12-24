@@ -249,6 +249,24 @@ eq "active pane is not a pi: the pi in that window is marked" "$(marked)" "$D "
 start s:0 >/dev/null
 eq "no pi in the window: no mark" "$(marked)" ""
 
+echo "pick with the real fzf"
+real_fzf=$(type -ap fzf | grep -v "^$T/bin/" | head -1)
+if [[ -z $real_fzf ]]; then
+	ok "skip: no real fzf"
+else
+	mkdir -p "$T/realbin" && ln -sf "$real_fzf" "$T/realbin/fzf"
+	setup_many
+	tmux select-window -t s:2 # the current pi D runs; C waits
+	# Run pick in a hidden window, so the client stays on s:2.
+	P=$(tmux new-window -d -t s:3 -P -F '#{pane_id}' \
+		"env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE PATH=$T/realbin:\$PATH $SCRIPT pick $(client)")
+	for _ in $(seq 50); do tmux capture-pane -p -t "$P" | grep -q '3/3' && break; sleep 0.1; done
+	sleep 0.3 # let the load:pos action run
+	tmux send-keys -t "$P" Enter
+	for _ in $(seq 30); do [[ $(where) == "$C" ]] && break; sleep 0.1; done
+	eq "Enter goes to the first waiting pi, not the current one" "$(where)" "$C"
+fi
+
 echo "prefix T binding (the real line from .tmux.conf)"
 setup_many
 E=$(tmux new-session -d -s t -P -F '#{pane_id}')
