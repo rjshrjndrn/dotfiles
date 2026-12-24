@@ -16,7 +16,8 @@
 #   pi-tmux.sh state <pane> start|exit|idle|running|prompt|done|clear [title]
 #   pi-tmux.sh focus <pane>
 #   pi-tmux.sh refresh
-#   pi-tmux.sh list                 pi panes: waiting first, oldest first
+#   pi-tmux.sh list                 pi panes in tag groups, each after a header line
+#                                   (empty pane id); waiting first, oldest first
 #   pi-tmux.sh go <pane> [client]
 #   pi-tmux.sh pick [client]        fzf over list, then go
 #   pi-tmux.sh jump [client]        go to the first waiting pane
@@ -116,23 +117,63 @@ focus() {
 	refresh
 }
 
-list() {
+# The git repo name of a folder, also from a subfolder or a worktree.
+repo_name() {
+	local d
+	d=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+	[[ ${d##*/} == .git ]] && d=${d%/.git}
+	d=${d##*/}
+	echo "${d%.git}"
+}
+
+# The pane lines with the group in front: the window tag, else the git
+# repo name, else unknown. US (\x1f) splits the tmux fields, because read
+# joins empty fields that a tab splits.
+grouped() {
+	local us=$'\x1f' id st since win path title tag
+	local -A repo=()
 	tmux list-panes -a -f '#{@pi_state}' \
-		-F '#{pane_id}	#{@pi_state}	#{@pi_since}	#{session_name}:#{window_index}	#{pane_current_path}	#{@pi_title}' |
+		-F "#{pane_id}$us#{@pi_state}$us#{@pi_since}$us#{session_name}:#{window_index}$us#{pane_current_path}$us#{@pi_title}$us#{@pi_tag}" |
+		while IFS=$us read -r id st since win path title tag; do
+			if [[ -z $tag ]]; then
+				[[ -v repo[$path] ]] || repo[$path]=$(repo_name "$path")
+				tag=${repo[$path]:-unknown}
+			fi
+			printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$tag" "$id" "$st" "$since" "$win" "$path" "$title"
+		done
+}
+
+list() {
+	grouped |
 		awk -F'\t' -v home="$HOME" 'BEGIN {
 			OFS = "\t"
 			rank["prompt"] = 0; rank["done"] = 1; rank["running"] = 2; rank["idle"] = 3
 			icon["prompt"] = "?"; icon["done"] = "✓"; icon["running"] = "…"; icon["idle"] = "·"
 		}
 		{
-			path = $5
+			path = $6
 			if (index(path, home) == 1) path = "~" substr(path, length(home) + 1)
 			# Same word and color as the status line segment.
-			label = icon[$2] " " $2
-			if ($2 == "prompt" || $2 == "done") label = "\033[33m" icon[$2] " waiting · " $2 "\033[0m"
-			print rank[$2] + 0, $3 + 0, $1, label, $4, path, $6
+			label = icon[$3] " " $3
+			if ($3 == "prompt" || $3 == "done") label = "\033[33m" icon[$3] " waiting · " $3 "\033[0m"
+			print rank[$3] + 0, $4 + 0, $1, $2, label, $5, path, $7
 		}' |
-		sort -t$'\t' -k1,1n -k2,2n | cut -f3-
+		sort -t$'\t' -k1,1n -k2,2n |
+		# Group key: a group with a waiting pi comes first, in the order of its
+		# first line. Then the other groups A-Z, unknown last. NR keeps the
+		# line order in a group.
+		awk -F'\t' 'BEGIN { OFS = "\t" }
+		{
+			if (!($3 in first)) { first[$3] = NR; wait[$3] = ($1 <= 1) }
+			k2 = wait[$3] ? first[$3] : ($3 == "unknown")
+			print (wait[$3] ? 0 : 1), k2, $3, NR, $4, $5, $6, $7, $8
+		}' |
+		sort -t$'\t' -k1,1n -k2,2n -k3,3f -k4,4n |
+		awk -F'\t' 'BEGIN { OFS = "\t" }
+		{
+			if ($3 != group) { group = $3; print "", "\033[1m" group "\033[0m" }
+			print $5, $6, $7, $8, $9
+		}'
 }
 
 tag() {

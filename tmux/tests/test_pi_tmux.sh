@@ -175,6 +175,8 @@ setup_many() {
 	tmux set -p -t "$B" @pi_state "done" \; set -p -t "$B" @pi_since 100
 	tmux set -p -t "$C" @pi_state prompt \; set -p -t "$C" @pi_since 300 \; set -p -t "$C" @pi_title "Allow rm?"
 	tmux set -p -t "$D" @pi_state running \; set -p -t "$D" @pi_since 50
+	# Fixed tags: the groups must not depend on the folder the test runs in.
+	tmux set -w -t s:1 @pi_tag alpha \; set -w -t s:2 @pi_tag beta
 	sleep 0.3 # let the shells start, so pane_current_path is set
 }
 client() { tmux list-clients -F '#{client_name}' | head -1; }
@@ -185,7 +187,7 @@ setup_many
 "$SCRIPT" tag "$C" openreplay
 eq "tag sets the tag on the window of the pane" "$(tmux show -wqv -t s:1 @pi_tag)" openreplay
 eq "the other pane in that window gets the same tag" "$(opt "$B" @pi_tag)" openreplay
-eq "other windows keep no tag" "$(tmux show -wqv -t s:2 @pi_tag)" ""
+eq "other windows keep no tag" "$(tmux show -wqv -t s:0 @pi_tag)" ""
 "$SCRIPT" tag "$C" $'  my\ttask '
 eq "tabs become spaces, outer spaces go" "$(opt "$C" @pi_tag)" "my task"
 "$SCRIPT" tag "$C" ""
@@ -197,7 +199,8 @@ eq "no tag argument removes the tag" "$(tmux show -wqv -t s:1 @pi_tag)" ""
 echo "list"
 setup_many
 out=$("$SCRIPT" list)
-eq "lists only pi panes, prompts first, then done, then running" "$(cut -f1 <<<"$out" | tr '\n' ' ')" "$C $B $D "
+eq "lists only pi panes, prompts first, then done, then running" "$(cut -f1 <<<"$out" | tr '\n' ' ')" " $C $B  $D "
+eq "a header line starts each group: no pane id, bold tag" "$(sed -n 1p <<<"$out")" $'\t\e[1malpha\e[0m'
 line=$(grep -F "$C" <<<"$out")
 [[ $line == *prompt* && $line == *s:1* && $line == *"Allow rm?"* ]] && ok "line shows state, window and title" || bad "line shows state, window and title: [$line]"
 [[ $line == *"~"* && $line != *"$HOME"* ]] && ok "home folder shows as ~" || bad "home folder shows as ~: [$line]"
@@ -211,6 +214,38 @@ for p in "$C" "$B"; do
 done
 l=$(grep -F "$D" <<<"$out")
 [[ $l != *waiting* && $l != *"$YEL"* ]] && ok "running pane is plain" || bad "running pane is plain: [$l]"
+
+echo "list groups"
+setup
+G=$T/repos
+mkdir -p "$G/openreplay/api" "$G/plain"
+gitq() { git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }
+gitq -C "$G/openreplay" init
+gitq -C "$G/openreplay" commit --allow-empty -m init
+gitq -C "$G/openreplay" worktree add "$G/or-wt"
+# mkp <window> <folder> <state> <since>: a new window with one pi pane.
+mkp() {
+	local p
+	p=$(tmux new-window -d -t "s:$1" -c "$2" -P -F '#{pane_id}')
+	tmux set -p -t "$p" @pi_state "$3" \; set -p -t "$p" @pi_since "$4"
+	echo "$p"
+}
+R1=$(mkp 2 "$G/openreplay" running 10)
+R2=$(mkp 3 "$G/openreplay/api" running 20)
+R3=$(mkp 4 "$G/or-wt" running 30)
+U1=$(mkp 5 "$G/plain" running 40)
+X1=$(mkp 6 "$G/plain" running 50)
+X2=$(mkp 7 "$G/openreplay" running 60)
+tmux set -w -t s:6 @pi_tag zeta \; set -w -t s:7 @pi_tag beta
+sleep 0.3
+# grp: the list as "[header] pane pane [header] pane".
+grp() { "$SCRIPT" list | awk -F'\t' '$1 == "" { printf "[%s] ", $2; next } { printf "%s ", $1 }' | sed 's/\x1b\[[0-9;]*m//g'; }
+out=$(grp)
+[[ $out == *"[openreplay] $R1 $R2 $R3 "* ]] && ok "no tag: the git repo name, also in a subfolder or a worktree" || bad "no tag: the git repo name, also in a subfolder or a worktree: [$out]"
+[[ $out == *"[unknown] $U1 "* ]] && ok "no tag and no git repo: unknown" || bad "no tag and no git repo: unknown: [$out]"
+eq "no pi waits: groups A-Z, unknown last; a tag wins over the repo name" "$out" "[beta] $X2 [openreplay] $R1 $R2 $R3 [zeta] $X1 [unknown] $U1 "
+tmux set -p -t "$U1" @pi_state "done" \; set -p -t "$X1" @pi_state prompt \; set -p -t "$X1" @pi_since 90
+eq "groups with a waiting pi come first, in the order of their first waiting pi" "$(grp)" "[zeta] $X1 [unknown] $U1 [beta] $X2 [openreplay] $R1 $R2 $R3 "
 
 echo "go"
 "$SCRIPT" go "$C" "$(client)"
@@ -236,17 +271,19 @@ start() {
 }
 # A pi waits (list: 1=C s:1 prompt, 2=B s:1 done, 3=D s:2 running).
 setup_many
-[[ $(start s:2) == *"load:pos(1)"* ]] && ok "a waiting pi gets the cursor, not the current one" || bad "a waiting pi gets the cursor, not the current one"
-[[ $(start s:1 "$B") == *"load:pos(1)"* ]] && ok "with 2 waiting, the first one gets the cursor" || bad "with 2 waiting, the first one gets the cursor"
-[[ $(start s:0) == *"load:pos(1)"* ]] && ok "no pi in the window: the waiting pi gets the cursor" || bad "no pi in the window: the waiting pi gets the cursor"
+# Lines: 1=[alpha] 2=C 3=B 4=[beta] 5=D.
+[[ $(start s:2) == *"load:pos(2)"* ]] && ok "a waiting pi gets the cursor, not the current one" || bad "a waiting pi gets the cursor, not the current one"
+[[ $(start s:1 "$B") == *"load:pos(2)"* ]] && ok "with 2 waiting, the first one gets the cursor" || bad "with 2 waiting, the first one gets the cursor"
+[[ $(start s:0) == *"load:pos(2)"* ]] && ok "no pi in the window: the waiting pi gets the cursor" || bad "no pi in the window: the waiting pi gets the cursor"
 
 # No pi waits (list: 1=B s:1, 2=C s:1, 3=D s:2, all running).
 setup_many
 tmux set -p -t "$B" @pi_state running \; set -p -t "$C" @pi_state running \; set -p -t "$D" @pi_since 500
-[[ $(start s:2) == *"load:pos(3)"* ]] && ok "no pi waits: cursor starts on the pi of the current window" || bad "no pi waits: cursor starts on the pi of the current window"
-[[ $(start s:1 "$C") == *"load:pos(2)"* ]] && ok "no pi waits: active pi pane wins over a pi higher in the list" || bad "no pi waits: active pi pane wins over a pi higher in the list"
+# Lines: 1=[alpha] 2=B 3=C 4=[beta] 5=D.
+[[ $(start s:2) == *"load:pos(5)"* ]] && ok "no pi waits: cursor starts on the pi of the current window" || bad "no pi waits: cursor starts on the pi of the current window"
+[[ $(start s:1 "$C") == *"load:pos(3)"* ]] && ok "no pi waits: active pi pane wins over a pi higher in the list" || bad "no pi waits: active pi pane wins over a pi higher in the list"
 F=$(tmux split-window -t s:2 -P -F '#{pane_id}')
-[[ $(start s:2 "$F") == *"load:pos(3)"* ]] && ok "no pi waits, active pane is not a pi: the pi in that window" || bad "no pi waits, active pane is not a pi: the pi in that window"
+[[ $(start s:2 "$F") == *"load:pos(5)"* ]] && ok "no pi waits, active pane is not a pi: the pi in that window" || bad "no pi waits, active pane is not a pi: the pi in that window"
 [[ $(start s:0) != *"pos("* ]] && ok "no pi waits, no pi in the window: start on the first line" || bad "no pi waits, no pi in the window: start on the first line"
 
 echo "pick marks the current pi (the cursor can be on another line)"
@@ -274,7 +311,7 @@ else
 	# Run pick in a hidden window, so the client stays on s:2.
 	P=$(tmux new-window -d -t s:3 -P -F '#{pane_id}' \
 		"env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE PATH=$T/realbin:\$PATH $SCRIPT pick $(client)")
-	for _ in $(seq 50); do tmux capture-pane -p -t "$P" | grep -q '3/3' && break; sleep 0.1; done
+	for _ in $(seq 50); do tmux capture-pane -p -t "$P" | grep -q '5/5' && break; sleep 0.1; done
 	sleep 0.3 # let the load:pos action run
 	tmux send-keys -t "$P" Enter
 	for _ in $(seq 30); do [[ $(where) == "$C" ]] && break; sleep 0.1; done
