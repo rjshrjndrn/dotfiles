@@ -73,4 +73,25 @@ describe("buildPrompt", () => {
   it("adds the note", () => {
     expect(buildPrompt({ ...base, note: "tests pass" })).toContain("tests pass");
   });
+
+  // The diary helps the user recall the day: why, not only what.
+  it("asks for W: (why) first, then F: (found) and D: (decided) with a reason", () => {
+    const p = buildPrompt(base);
+    expect(p).toContain('"    - W: ');
+    expect(p).toContain('"    - F: ');
+    expect(p).toContain('"    - D: ');
+    expect(p).toMatch(/W: .*first sub-line/);
+    expect(p).toMatch(/because/);
+  });
+
+  it("adds a W: line when it updates an old block", () => {
+    expect(buildPrompt(base)).toMatch(/no W: line.*add one/);
+  });
+
+  it("drops the facts-only rules and keeps the secret rule", () => {
+    const p = buildPrompt(base);
+    expect(p).not.toContain("results only");
+    expect(p).not.toContain("max 8 sub-bullets");
+    expect(p).toContain("NEVER write passwords");
+  });
 });
