@@ -88,3 +88,15 @@ export function alignEntryIds(
     return m?.role === "toolResult" && m.toolCallId ? tcEntryId.get(m.toolCallId) ?? null : null;
   });
 }
+
+/**
+ * Move a slide cut past tool results whose toolCall is before the cut. The
+ * API rejects a tool_result without its tool_use. A slide keeps a suffix
+ * and results come after their call, so orphans are only at the head.
+ * Moving the cut (not filtering) keeps alignEntryIds right. This repairs
+ * cutoffs that the old cut rule persisted. Model: AcmSlide.tla "shift".
+ */
+export function skipOrphanResults(hook: any[], pos: number): number {
+  while (pos < hook.length && hook[pos]?.role === "toolResult") pos++;
+  return pos;
+}

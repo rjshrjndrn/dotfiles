@@ -126,6 +126,33 @@ describe("ACM on context_with_system", () => {
     expect(out[sysBefore.length + 1].content).toContain("user 3");
   });
 
+  // Session 01a2a7e7: the old cut rule persisted a custom entry between a
+  // toolCall and its results. Each request then got a 400.
+  it("sends no tool_result without its tool_use after a stale slide cutoff", async () => {
+    const m = (id: string, message: any) => ({ id, type: "message", message });
+    const call = (id: string, ...tc: string[]) => m(id, { role: "assistant", content: tc.map((t) => ({ type: "toolCall", id: t, name: "bash", arguments: {} })) });
+    const res = (id: string, tc: string) => m(id, { role: "toolResult", toolCallId: tc, toolName: "bash", content: [{ type: "text", text: id }] });
+    const entries: any[] = [
+      m("s0", { role: "system", content: "", sections: { preamble: "P" } }),
+      m("u1", { role: "user", content: "start" }),
+      call("a1", "t1", "t2"),
+      { id: "k1", type: "custom", customType: "task-log", data: {} },
+      res("r1", "t1"), res("r2", "t2"),
+      call("a2", "t3"), res("r3", "t3"),
+      m("u2", { role: "user", content: "continue" }),
+    ];
+    setActiveSlide({ cutoffEntryId: "k1", summary: "S" });
+    const out = run(entries, project(entries).messages);
+    const uses = new Set<string>();
+    for (const msg of out) {
+      if (msg.role === "assistant") for (const b of msg.content ?? []) if (b.type === "toolCall") uses.add(b.id);
+      if (msg.role === "toolResult") expect(uses.has(msg.toolCallId), `orphan ${msg.toolCallId}`).toBe(true);
+    }
+    const map = (await tools["acm_map"]("m", {}, undefined, vi.fn(), ctx(entries))).content[0].text as string;
+    expect(map).toMatch(/^a2\s+assistant/m);
+    expect(map).toMatch(/^r3\s+toolResult/m);
+  });
+
   it("maps tool results after a mid-session system message to their own entry ids", async () => {
     const { entries, messages } = session();
     run(entries, messages);

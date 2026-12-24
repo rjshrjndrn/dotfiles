@@ -7,7 +7,7 @@
  * failed reply (and its tool results) with a context_edit on retry.
  */
 import { describe, it, expect, vi } from "vitest";
-import { alignEntryIds, slideStart } from "../acm-lib/context-mapping.ts";
+import { alignEntryIds, skipOrphanResults, slideStart } from "../acm-lib/context-mapping.ts";
 import { project, hookMessages } from "./helpers/pi-projection.ts";
 
 let n = 0;
@@ -31,11 +31,12 @@ const branchSummary = (id: string) => ({ type: "branch_summary", id, summary: "s
 
 const summaryMsg = { role: "user", content: [{ type: "text", text: "<summary>\nS\n</summary>" }] };
 
-/** Run the mapping the way acm.ts does: cut, then align. */
+/** Run the mapping the way acm.ts does: cut, skip orphan results, then align. */
 function map(entries: any[], cutoff?: string, tc = new Map<string, string>(), conv?: any[]) {
   const p = project(entries);
   const hook = conv ?? hookMessages(p);
-  const cut = cutoff ? slideStart(p, cutoff, hook) : null;
+  const start = cutoff ? slideStart(p, cutoff, hook) : null;
+  const cut = start !== null && start > 0 ? skipOrphanResults(hook, start) : start;
   const messages = cut !== null && cut > 0 ? [summaryMsg, ...hook.slice(cut)] : hook;
   return { cut, messages, ids: alignEntryIds(p, hook.length, messages, cut, tc) };
 }
@@ -95,6 +96,31 @@ describe("slide cut", () => {
     ], "u2");
     expect(messages[1].content).toBe("u2");
     expect(ids).toEqual([null, "u2", "a2", "r1"]);
+  });
+
+  // Session 01a2a7e7: the old cut rule persisted a custom entry between a
+  // toolCall and its results. Each request then got a 400 (tool_result
+  // without tool_use). Model: AcmSlide.tla, Filter "shift".
+  it("skips results whose toolCall is before a stale cutoff, and keeps ids aligned", () => {
+    const { ids, messages } = map([
+      sys("s0"), user("u1"), asst("a1", "t1", "t2"), marker("k1"), result("r1", "t1"), result("r2", "t2"),
+      asst("a2", "t3"), marker("k2"), result("r3", "t3"), user("u2"),
+    ], "k1");
+    expect(messages.map((m: any) => m.role)).toEqual(["user", "assistant", "toolResult", "user"]);
+    expect(ids).toEqual([null, "a2", "r3", "u2"]);
+  });
+
+  it("keeps results whose toolCall is in the kept part", () => {
+    const { ids } = map([
+      sys("s0"), user("u1"), asst("a0"), user("u2"), asst("a1", "t1", "t2"), marker("k1"), result("r1", "t1"), result("r2", "t2"),
+    ], "u2");
+    expect(ids).toEqual([null, "u2", "a1", "r1", "r2"]);
+  });
+
+  it("sends only the summary when each kept message is an orphan result", () => {
+    const { ids, messages } = map([sys("s0"), user("u1"), asst("a1", "t1"), marker("k1"), result("r1", "t1")], "k1");
+    expect(messages).toEqual([summaryMsg]);
+    expect(ids).toEqual([null]);
   });
 
   it("does not cut when the cutoff is not in the context", () => {

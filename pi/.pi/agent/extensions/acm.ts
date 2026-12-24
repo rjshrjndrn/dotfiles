@@ -66,7 +66,7 @@ import { searchSessions } from "../acm-lib/session-search.ts";
 import { resolveId } from "../acm-lib/id-resolver.ts";
 import { buildEntryMap } from "../acm-lib/entry-map.ts";
 import { injectAcmContext, prependPinned } from "../acm-lib/context-mutations.ts";
-import { alignEntryIds, projectedIds, slideStart, type Projection } from "../acm-lib/context-mapping.ts";
+import { alignEntryIds, projectedIds, skipOrphanResults, slideStart, type Projection } from "../acm-lib/context-mapping.ts";
 import { collectEphemeralToolCallIds } from "../acm-lib/ephemeral.ts";
 import { hashMessages, firstChangedIndex } from "../acm-lib/prefix-diff.ts";
 import { buildAcmContext } from "../acm-lib/acm-context.ts";
@@ -498,7 +498,9 @@ export default function (pi: ExtensionAPI) {
     if (slide) {
       // Cut event.messages at the cutoff entry. pi gives this hook a copy,
       // so later in-place stubs do not touch the session's own entries.
-      const pos = slideStart(projection, slide.cutoffEntryId, event.messages);
+      const start = slideStart(projection, slide.cutoffEntryId, event.messages);
+      // A stale cutoff can split a tool pair: skip the orphan results.
+      const pos = start !== null && start > 0 ? skipOrphanResults(event.messages, start) : start;
       cut = pos;
       if (pos !== null && pos > 0) {
         event.messages = [
