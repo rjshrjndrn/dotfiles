@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clean, messagesOf } from "../src/mirror.mjs";
+import { clean, historyEnd, messagesOf } from "../src/mirror.mjs";
 
 const text = (t) => ({ type: "text", text: t });
 const input = (id, said) => ({
@@ -36,6 +36,13 @@ test("mirror: an unknown kind gives nothing and no error", () => {
 test("mirror: the summary of a compaction is not a prompt, so Up does not offer it", () => {
 	const model = [{ role: "user", content: [text("The conversation history before this point was compacted")] }];
 	assert.deepEqual(messagesOf({ id: 5, kind: "pi.compaction", model }), []);
+});
+test("mirror: a message without content is empty, and does not stop the attach", () => {
+	for (const role of ["user", "assistant", "toolResult"]) {
+		const entry = { id: 6, kind: `pi.${role}`, model: [{ role }] };
+		assert.deepEqual(messagesOf(entry), [{ role, content: [] }]);
+		assert.equal(historyEnd([entry]), 1);
+	}
 });
 test("mirror: 300 entries give 300 messages in order", () => {
 	const all = Array.from({ length: 300 }, (_, i) => input(i, `m${i}`)).flatMap(messagesOf);

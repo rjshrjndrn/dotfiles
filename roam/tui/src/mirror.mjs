@@ -26,7 +26,7 @@ export function messagesOf(entry) {
 	const out = [];
 	for (const message of entry.model ?? []) {
 		if (!["user", "assistant", "toolResult"].includes(message.role)) continue;
-		let content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
+		let content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content ?? []);
 		if (message.role === "user" && inputAuthor(entry)) content = saidParts(content, entry);
 		out.push(cleanDeep({ ...message, content: content.map(part) }));
 	}
@@ -42,6 +42,6 @@ export function historyEnd(entries) {
 	if (at === -1) return entries.length;
 	const messages = entries.slice(at).flatMap((e) => e.model ?? []);
 	const done = new Set(messages.filter((m) => m.role === "toolResult").map((m) => m.toolCallId));
-	const calls = messages.filter((m) => m.role === "assistant").flatMap((m) => m.content);
+	const calls = messages.filter((m) => m.role === "assistant").flatMap((m) => m.content ?? []);
 	return calls.some((c) => c.type === "toolCall" && !done.has(c.id)) ? at : entries.length;
 }
