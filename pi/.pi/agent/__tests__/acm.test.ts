@@ -404,6 +404,63 @@ describe("findHybridCutoff", () => {
   });
 });
 
+// ── findHybridCutoff: tool pairs (model AcmSlide, CutRule "inflight") ──
+// A cut must never split a toolCall from its toolResult, and must never
+// come after a call in flight (no result and no later user message).
+// Session 01a2a7e7 lines 741-744: a custom entry between a toolCall and
+// its results became the cutoff, and each later request got a 400.
+
+describe("findHybridCutoff tool pairs", () => {
+  const now = Date.now();
+  const OLD = 60 * 60 * 1000; // older than keepMinutes: 5
+  const NEW = 0;
+  const user = (age: number) => ({ type: "message", message: { role: "user" }, timestamp: now - age });
+  const text = (age: number) => ({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "x" }] }, timestamp: now - age });
+  const call = (age: number, ...ids: string[]) => ({
+    type: "message",
+    message: { role: "assistant", content: ids.map((id) => ({ type: "toolCall", id, name: "bash", arguments: {} })) },
+    timestamp: now - age,
+  });
+  const res = (age: number, id: string) => ({ type: "message", message: { role: "toolResult", toolCallId: id }, timestamp: now - age });
+  const custom = (age: number) => ({ type: "custom", customType: "task-log", timestamp: now - age });
+
+  // Each row: branch, and the cutoff that a pair-safe rule must return.
+  // The raw time cutoff is the first NEW entry.
+  const rows: Array<{ name: string; branch: any[]; want: number }> = [
+    {
+      name: "custom entry between a toolCall and its results (measured)",
+      branch: [user(OLD), text(OLD), user(OLD), call(OLD, "a", "b"), custom(NEW), res(NEW, "a"), res(NEW, "b"), text(NEW), user(NEW), call(NEW, "s"), custom(NEW)],
+      want: 2,
+    },
+    {
+      name: "custom entry between 2 results of one batch",
+      branch: [user(OLD), user(OLD), call(OLD, "a", "b"), res(OLD, "a"), custom(NEW), res(NEW, "b"), user(NEW)],
+      want: 1,
+    },
+    {
+      name: "custom entry after the slide's own call in flight",
+      branch: [user(OLD), text(OLD), user(OLD), call(OLD, "s"), custom(NEW)],
+      want: 2,
+    },
+    {
+      name: "call of a killed pi (no result, later user message) does not block",
+      branch: [user(OLD), call(OLD, "k"), user(OLD), text(OLD), user(NEW), text(NEW), user(NEW)],
+      want: 4,
+    },
+    {
+      name: "custom entry after a complete pair stays a valid cut",
+      branch: [user(OLD), call(OLD, "a"), res(OLD, "a"), custom(NEW), user(NEW), text(NEW)],
+      want: 3,
+    },
+  ];
+
+  for (const row of rows) {
+    it(row.name, () => {
+      expect(findHybridCutoff(row.branch, { keepMinutes: 5 })).toBe(row.want);
+    });
+  }
+});
+
 // ── rehydrateState: pinned content ──────────────────────────────────
 
 // Pins saved before the drop-thinking fix hold thinking as prose, which a

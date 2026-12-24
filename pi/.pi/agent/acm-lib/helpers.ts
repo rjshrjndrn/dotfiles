@@ -79,6 +79,37 @@ export function compactMessage(msg: any, entryId: string): { content: any[]; sav
   return { content: [{ type: "text", text: stub }], saved: totalChars - stub.length };
 }
 
+/**
+ * blocked[k] is true when a cut at k splits a toolCall from its result, or
+ * comes after a call that has no result and no later user message.
+ */
+function pairBlockedCuts(branch: any[]): boolean[] {
+  const n = branch.length;
+  const resultAt = new Map<string, number>();
+  let lastUser = -1;
+  for (let i = 0; i < n; i++) {
+    const m = branch[i]?.type === "message" ? branch[i].message : undefined;
+    if (m?.role === "toolResult" && m.toolCallId) resultAt.set(m.toolCallId, i);
+    if (m?.role === "user") lastUser = i;
+  }
+  const delta = new Array<number>(n + 1).fill(0);
+  for (let i = 0; i < n; i++) {
+    const m = branch[i]?.type === "message" ? branch[i].message : undefined;
+    if (m?.role !== "assistant" || !Array.isArray(m.content)) continue;
+    for (const b of m.content) {
+      if (b?.type !== "toolCall" || !b.id) continue;
+      const r = resultAt.get(b.id);
+      // Block cuts i+1..end: up to the result, or to the end when in flight.
+      const end = r != null ? r : lastUser > i ? i : n - 1;
+      if (end > i) { delta[i + 1]++; delta[end + 1]--; }
+    }
+  }
+  const blocked: boolean[] = [];
+  let open = 0;
+  for (let k = 0; k < n; k++) { open += delta[k]; blocked.push(open > 0); }
+  return blocked;
+}
+
 export function findHybridCutoff(branch: any[], opts?: { keepMessages?: number; keepMinutes?: number }): number {
   const keepMessages = opts?.keepMessages;
   const keepMinutes = opts?.keepMinutes;
@@ -152,9 +183,15 @@ export function findHybridCutoff(branch: any[], opts?: { keepMessages?: number; 
   // Snap to user message boundary — cutting at assistant/toolResult would
   // leave orphaned tool_use blocks without matching tool_result, which
   // fails Anthropic API validation (tool_result.tool_use_id required).
+  // A cut must also not split a tool pair, and must not come after a call
+  // in flight (no result and no later user message). Custom entries
+  // (task-log, acm-pin, acm-clear-state) are written inside pairs.
+  // Model: acm-lib/model/AcmSlide.tla, CutRule "inflight".
+  const blocked = pairBlockedCuts(branch);
   const validCuts: number[] = [];
   for (let i = effectiveStart; i < branch.length; i++) {
     const e = branch[i];
+    if (blocked[i]) continue;
     if (e.type === "compaction" || e.type === "branch_summary" || e.type === "custom") {
       validCuts.push(i);
     } else if (e.type === "message" && e.message?.role === "user") {
