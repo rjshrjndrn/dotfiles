@@ -73,13 +73,13 @@ export async function attach({ url, token, session, timeout = 15_000 }) {
 		abort: () => conversation.abort(ctx),
 		/** The id of the newest entry; 0 for an empty conversation. */
 		newest: async () => (await conversation.entries({ order: "descending", limit: 1 }, ctx)).items[0]?.id ?? 0,
-		/** All entries, the oldest first. */
-		async history() {
+		/** The entries with the ids `minEntry` to `maxEntry`, the oldest first; all entries without them. */
+		async history(minEntry, maxEntry) {
 			const all = [];
 			for (let more = true; more; ) {
-				const from = all.length > 0 ? { minEntry: all.at(-1).id + 1 } : {};
-				const page = await conversation.entries({ order: "ascending", limit: 100, ...from }, ctx);
+				const page = await conversation.entries({ order: "ascending", limit: 100, minEntry, maxEntry }, ctx);
 				all.push(...page.items);
+				minEntry = all.at(-1)?.id + 1;
 				more = page.more && page.items.length > 0;
 			}
 			return all;

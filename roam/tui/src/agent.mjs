@@ -84,7 +84,21 @@ export class RoamAgent {
 		this.#look();
 	}
 	#look() {
-		this.#show(() => this.#pump.read(this.#view));
+		this.#show(async () => {
+			const view = this.#view;
+			return this.#pump.read({ ...view, entries: [...(await this.#gap(view)), ...view.entries] });
+		});
+	}
+	/** A view holds only the newest entries. After a pause (Ctrl+Z), older ones can be new here too. */
+	async #gap({ before = 0 }) {
+		const from = this.#pump.shown + 1;
+		if (before < from) return [];
+		try {
+			return await this.#link.history(from, before);
+		} catch (error) {
+			this.#notice(`Some messages do not show here. See them on the web page: ${error.message}`);
+			return [];
+		}
 	}
 
 	async #send(text, whenBusy) {
@@ -110,7 +124,7 @@ export class RoamAgent {
 	#show(events) {
 		this.#queue = this.#queue
 			.then(async () => {
-				for (const event of events()) await this.#emit(event);
+				for (const event of await events()) await this.#emit(event);
 			})
 			.catch((error) => this.#notice(`pi could not show a change: ${error.message}`));
 	}

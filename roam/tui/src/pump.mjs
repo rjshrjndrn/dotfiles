@@ -7,12 +7,15 @@ export class Pump {
 	pending = 0;
 	/** The newest entry id read after an answer: a view without it is too old to settle on. */
 	newest = 0;
+	/** The newest entry id on the screen; 0 for none. */
+	shown = 0;
 	#known;
 	#streaming = false;
 	#last;
 
 	constructor(known) {
 		this.#known = new Set(known);
+		this.shown = known.at(-1) ?? 0;
 	}
 
 	/** Starts the run on the screen; nothing if it is there already. */
@@ -27,6 +30,7 @@ export class Pump {
 		const live = view.docs["pi.live"] ?? {};
 		const fresh = view.entries.filter((e) => !this.#known.has(e.id));
 		for (const entry of fresh) this.#known.add(entry.id);
+		this.shown = Math.max(this.shown, view.entries.at(-1)?.id ?? 0);
 		const messages = fresh.flatMap(messagesOf);
 		const events = live.run !== undefined || messages.length > 0 ? this.start() : [];
 		for (const message of messages) events.push(...this.#whole(message));
