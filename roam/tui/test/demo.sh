@@ -22,6 +22,8 @@ gone() { until_ok hasnt "$2"; result $? "$1" 20; }
 peer() { "${node[@]}" peer.mjs "$@"; }
 # refused <name> <text on the screen>: the action is refused, and Roam's state is the same as before
 refused() { see "$1: refused" "$2"; [ "$(peer state)" = "$state" ]; result $? "$1: Roam unchanged"; }
+# refusals <n>: the screen and what scrolled away have n refused branch moves
+refusals() { [ "$(tm capture-pane -p -S - -t demo | grep -cF "Branch moves come in slice 2.")" = "$1" ]; }
 start() {
 	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" --session \"\$SESSION\"'; echo EXIT \$?; exec cat"
 	tm set -g escape-time 0
@@ -55,6 +57,10 @@ key C-v; refused "image paste" "Not in pi-roam yet: image paste"
 has "Session name set"; [ $? = 1 ]; result $? "no false success line"
 key '/tree' Enter; see "tree drawn" "Session Tree"
 key Up Up Enter; refused "tree select" "Branch moves come in slice 2."
+gone "tree closed" "Session Tree"
+# 2 presses, as a person does them: without the pause, the terminal reads Alt+Esc.
+key Escape; sleep 0.1; key Escape; see "double Esc opens the tree" "Session Tree"
+key Escape; gone "Esc closes the tree" "Session Tree"
 
 key 'run the slow tool' Enter; see "run shown" "Working"
 until_ok peer busy; result $? "the slow tool runs"
@@ -62,6 +68,10 @@ key 'STEER TEXT' Enter; see "steer queued" "Steering: STEER TEXT"
 key 'QUEUED TEXT' M-Enter; see "follow-up queued" "Follow-up: QUEUED TEXT"
 until_ok peer inbox 2; result $? "Roam has 2 queued messages"
 state=$(peer state)
+key '/tree' Enter; see "tree drawn in a run" "Session Tree"
+key Up Up Enter; until_ok refusals 2; result $? "tree select in a run: refused again" 20
+[ "$(peer state)" = "$state" ]; result $? "tree select in a run: Roam unchanged"
+peer busy; result $? "tree select in a run: the run on Roam continues"
 key M-Up; refused "Alt+Up in a run" "Not in pi-roam yet: take back queued messages"
 key Escape; see "Esc: the notice" "Roam holds 2 withdrawn messages. Take them back on the web page."
 gone "Esc: idle" "Working"
