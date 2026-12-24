@@ -211,6 +211,23 @@ has "fzf shows the colors" "--ansi"
 "$SCRIPT" pick "$(client)"
 eq "pick does nothing when you cancel" "$(where)" "$D"
 
+echo "pick start line (list: 1=C s:1, 2=B s:1, 3=D s:2)"
+# start <window> [pane]: put the client there, run pick, print the fzf args.
+start() {
+	tmux select-window -t "$1"
+	[[ -n ${2:-} ]] && tmux select-pane -t "$2"
+	: >"$STUB_LOG"
+	"$SCRIPT" pick "$(client)"
+	cat "$STUB_LOG"
+}
+setup_many
+[[ $(start s:2) == *"load:pos(3)"* ]] && ok "cursor starts on the pi of the current window" || bad "cursor starts on the pi of the current window"
+[[ $(start s:1 "$B") == *"load:pos(2)"* ]] && ok "active pi pane wins over a pi higher in the list" || bad "active pi pane wins over a pi higher in the list"
+[[ $(start s:1 "$C") == *"load:pos(1)"* ]] && ok "a change of active pane moves the start line" || bad "a change of active pane moves the start line"
+F=$(tmux split-window -t s:2 -P -F '#{pane_id}')
+[[ $(start s:2 "$F") == *"load:pos(3)"* ]] && ok "active pane is not a pi: start on the pi in that window" || bad "active pane is not a pi: start on the pi in that window"
+[[ $(start s:0) != *"pos("* ]] && ok "no pi in the window: start on the first line" || bad "no pi in the window: start on the first line"
+
 echo "prefix T binding (the real line from .tmux.conf)"
 setup_many
 E=$(tmux new-session -d -s t -P -F '#{pane_id}')

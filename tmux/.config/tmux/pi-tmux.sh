@@ -140,10 +140,25 @@ go() {
 	tmux switch-client ${client:+-c "$client"} -t "$pane"
 }
 
+# The line to start on: the active pane of the client if it is a pi, else
+# the first pi in its window. No output: start on the first line.
+start_line() {
+	local rows=$1 client=$2 win act
+	read -r win act < <(tmux display -p ${client:+-c "$client"} '#{window_id} #{pane_id}')
+	awk -F'\t' -v act="$act" -v panes=" $(tmux list-panes -t "$win" -F '#{pane_id}' | tr '\n' ' ')" '
+		$1 == act { print NR; found = 1; exit }
+		!first && index(panes, " " $1 " ") { first = NR }
+		END { if (!found && first) print first }' <<<"$rows"
+}
+
 pick() {
-	local sel
-	sel=$(list | fzf --ansi --delimiter=$'\t' --with-nth=2.. --prompt='π ' --reverse --no-sort) || return 0
-	[[ -n $sel ]] && go "${sel%%$'\t'*}" "${1:-}"
+	local client=${1:-} rows n sel bind=()
+	rows=$(list)
+	n=$(start_line "$rows" "$client")
+	[[ -n $n ]] && bind=(--bind "load:pos($n)")
+	sel=$(printf '%s' "${rows:+$rows$'\n'}" |
+		fzf --ansi --delimiter=$'\t' --with-nth=2.. --prompt='π ' --reverse --no-sort "${bind[@]}") || return 0
+	[[ -n $sel ]] && go "${sel%%$'\t'*}" "$client"
 }
 
 jump() {
