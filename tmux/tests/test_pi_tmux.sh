@@ -321,16 +321,40 @@ if [[ -z $real_fzf ]]; then
 	ok "skip: no real fzf"
 else
 	mkdir -p "$T/realbin" && ln -sf "$real_fzf" "$T/realbin/fzf"
-	setup_many
-	tmux select-window -t s:2 # the current pi D runs; C waits
-	# Run pick in a hidden window, so the client stays on s:2.
-	P=$(tmux new-window -d -t s:3 -P -F '#{pane_id}' \
-		"env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE PATH=$T/realbin:\$PATH $SCRIPT pick $(client)")
-	for _ in $(seq 50); do tmux capture-pane -p -t "$P" | grep -q '5/5' && break; sleep 0.1; done
-	sleep 0.3 # let the load:pos action run
-	tmux send-keys -t "$P" Enter
-	for _ in $(seq 30); do [[ $(where) == "$C" ]] && break; sleep 0.1; done
-	eq "Enter goes to the first waiting pi, not the current one" "$(where)" "$C"
+	# realpick <query> [keys...]: run pick with the real fzf, type the query,
+	# press the keys and Enter. Print the pane the client is on after that.
+	# Lines: 1=[alpha] 2=C 3=B 4=[<tag of s:2>] 5=D. The client is on A (not a
+	# pi), so Enter on a header (no move) shows as A.
+	realpick() {
+		local q=$1 P k
+		shift
+		setup_many
+		# Default: a search for the tag matches the header and D.
+		tmux set -w -t s:2 @pi_tag "${TAG2:-${T##*/}}"
+		tmux select-window -t s:0
+		# Run pick in a hidden window, so the client stays on s:0.
+		P=$(tmux new-window -d -t s:3 -P -F '#{pane_id}' \
+			"env -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE PATH=$T/realbin:\$PATH $SCRIPT pick $(client)")
+		for _ in $(seq 50); do tmux capture-pane -p -t "$P" | grep -q '5/5' && break; sleep 0.1; done
+		sleep 0.3 # let the load:pos action run
+		[[ -n $q ]] && tmux send-keys -t "$P" -l "$q" && sleep 0.4
+		for k in "$@"; do tmux send-keys -t "$P" "$k"; sleep 0.25; done
+		tmux send-keys -t "$P" Enter
+		sleep 0.5
+		where
+	}
+	eq "Enter goes to the first waiting pi" "$(realpick "")" "$C"
+	eq "Down goes to the next pi" "$(realpick "" Down)" "$B"
+	eq "Down skips a header" "$(realpick "" Down Down)" "$D"
+	eq "Up skips a header" "$(realpick "" Down Down Up)" "$B"
+	eq "Up on the first pi stays on it (the top line is a header)" "$(realpick "" Up)" "$C"
+	eq "C-j and C-k skip a header too" "$(realpick "" C-j C-j C-j C-k)" "$B"
+	eq "C-n skips a header too" "$(realpick "" C-n C-n)" "$D"
+	eq "C-p skips a header too" "$(realpick "" C-p)" "$C"
+	eq "a search that matches a header puts the cursor on a pi" "$(realpick "${T##*/}")" "$D"
+	eq "a search, then Up: the cursor stays on a pi" "$(realpick "${T##*/}" Up)" "$D"
+	# "Allow" matches C (title "Allow rm?") and the header Allow-x below it.
+	eq "a search, then Down onto a header on the last line: back up" "$(TAG2=Allow-x realpick Allow Down)" "$C"
 fi
 
 echo "prefix T binding (the real line from .tmux.conf)"

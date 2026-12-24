@@ -212,6 +212,11 @@ pick() {
 	n=$(awk -F'\t' '$1 != "" && $2 ~ / waiting / { print NR; exit }' <<<"$rows")
 	[[ -n $n ]] || n=$here
 	[[ -n $n ]] && bind=(--bind "load:pos($n)")
+	# A header has no pane id ({1}): a move onto it moves one more line.
+	# A header on the top or the last line (a search can do that) sends the
+	# cursor back.
+	bind+=(--bind 'down,ctrl-j,ctrl-n:down+transform:[[ -n {1} ]] || { (( FZF_POS >= FZF_MATCH_COUNT )) && echo up || echo down; }'
+		--bind 'up,ctrl-k,ctrl-p:up+transform:[[ -n {1} ]] || { (( FZF_POS <= 1 )) && echo down || echo up; }')
 	# ▶ marks the current pi, so you see it also when the cursor is elsewhere.
 	sel=$(printf '%s' "${rows:+$rows$'\n'}" |
 		awk -F'\t' -v h="$here" 'BEGIN { OFS = "\t" } $1 != "" { $2 = (NR == h ? "▶ " : "  ") $2 } { print }' |
