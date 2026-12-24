@@ -17,6 +17,9 @@
  * at a time, so the last state always wins. The script keeps the state, the
  * status-line count and the desktop notification (tmux/.config/tmux/pi-tmux.sh).
  *
+ * /tag <name> sets the task tag of this pane's window: the pi picker
+ * (prefix T) groups by tag. /tag with no name removes it.
+ *
  * Only TUI instances report: a subagent or print run inherits the parent's
  * TMUX_PANE and must not overwrite its state.
  * PI_TMUX_BIN overrides the script path (tests).
@@ -31,16 +34,31 @@ export default function (pi: ExtensionAPI) {
   let queue: Promise<void> = Promise.resolve();
   let running = false;
 
-  const send = (ctx: ExtensionContext, state: string, title?: string): Promise<void> => {
-    const pane = process.env.TMUX_PANE;
-    if (!pane || ctx.mode !== "tui") return queue;
+  // One script call at a time, in order.
+  const call = (args: string[]): Promise<void> => {
     const bin = process.env.PI_TMUX_BIN ?? join(homedir(), ".config", "tmux", "pi-tmux.sh");
-    const args = ["state", pane, state, ...(title ? [title] : [])];
     queue = queue.then(
       () => new Promise<void>((resolve) => { execFile(bin, args, { timeout: 5000 }, () => resolve()); }),
     );
     return queue;
   };
+
+  const send = (ctx: ExtensionContext, state: string, title?: string): Promise<void> => {
+    const pane = process.env.TMUX_PANE;
+    if (!pane || ctx.mode !== "tui") return queue;
+    return call(["state", pane, state, ...(title ? [title] : [])]);
+  };
+
+  pi.registerCommand("tag", {
+    description: "Set the task tag of this tmux window (no name: remove it)",
+    handler: async (args, ctx) => {
+      const pane = process.env.TMUX_PANE;
+      if (!pane) { ctx.ui.notify("not in tmux: no tag", "warning"); return; }
+      const name = args.trim();
+      await call(["tag", pane, ...(name ? [name] : [])]);
+      ctx.ui.notify(name ? `tmux tag: ${name}` : "tmux tag removed", "info");
+    },
+  });
 
   pi.on("session_start", async (_e, ctx) => { void send(ctx, "start"); });
   pi.on("agent_start", async (_e, ctx) => { running = true; void send(ctx, "running"); });

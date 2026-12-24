@@ -17,10 +17,16 @@ const calls = () => (existsSync(logFile()) ? readFileSync(logFile(), "utf8").tri
 
 function load(mode = "tui") {
   const handlers: Record<string, Function> = {};
-  register({ on: (e: string, fn: Function) => { handlers[e] = fn; } } as any);
-  const ctx = { mode, hasUI: mode === "tui", cwd: "/work" };
+  const commands: Record<string, { handler: Function }> = {};
+  register({
+    on: (e: string, fn: Function) => { handlers[e] = fn; },
+    registerCommand: (name: string, opts: { handler: Function }) => { commands[name] = opts; },
+  } as any);
+  const notes: string[] = [];
+  const ctx = { mode, hasUI: mode === "tui", cwd: "/work", ui: { notify: (m: string) => { notes.push(m); } } };
   const fire = (e: string, event: object = {}) => handlers[e]?.({ type: e, ...event }, ctx);
-  return { handlers, fire };
+  const run = (name: string, args: string) => commands[name]?.handler(args, ctx);
+  return { handlers, fire, run, notes };
 }
 
 const saved = { pane: process.env.TMUX_PANE, bin: process.env.PI_TMUX_BIN };
@@ -99,6 +105,35 @@ describe("tmux-attention", () => {
       await fire("session_shutdown", { reason: "quit" });
     }
     expect(calls()).toEqual([]);
+  });
+
+  it("/tag sets the task tag of this pane's window", async () => {
+    const { run, notes } = load();
+    await run("tag", "  openreplay ");
+    expect(calls()).toEqual(["tag %7 openreplay"]);
+    expect(notes).toEqual(["tmux tag: openreplay"]);
+  });
+
+  it("/tag with no name removes the tag", async () => {
+    const { run, notes } = load();
+    await run("tag", "");
+    expect(calls()).toEqual(["tag %7"]);
+    expect(notes).toEqual(["tmux tag removed"]);
+  });
+
+  it("/tag waits for the state calls before it, so the calls stay in order", async () => {
+    const { fire, run } = load();
+    fire("session_start", { reason: "startup" });
+    await run("tag", "x");
+    expect(calls()).toEqual(["state %7 start", "tag %7 x"]);
+  });
+
+  it("/tag outside tmux says so and calls nothing", async () => {
+    delete process.env.TMUX_PANE;
+    const { run, notes } = load();
+    await run("tag", "x");
+    expect(calls()).toEqual([]);
+    expect(notes).toEqual(["not in tmux: no tag"]);
   });
 
   it("does not fail when the script is missing", async () => {
