@@ -1,0 +1,76 @@
+// Views of a Roam conversation -> the events of pi's agent. Pure: the caller sends the events on.
+import { messagesOf } from "./mirror.mjs";
+
+export class Pump {
+	running = false;
+	/** Submits of this terminal that have no answer yet, or whose newest entry id is not read yet. */
+	pending = 0;
+	/** The newest entry id read after an answer: a view without it is too old to settle on. */
+	newest = 0;
+	#known;
+	#streaming = false;
+	#last;
+
+	constructor(known) {
+		this.#known = new Set(known);
+	}
+
+	/** Starts the run on the screen; nothing if it is there already. */
+	start() {
+		if (this.running) return [];
+		this.running = true;
+		return [{ type: "agent_start" }, { type: "turn_start" }];
+	}
+
+	/** What is new in `view`. The same view again gives only the end, when it settles now. */
+	read(view) {
+		const live = view.docs["pi.live"] ?? {};
+		const fresh = view.entries.filter((e) => !this.#known.has(e.id));
+		for (const entry of fresh) this.#known.add(entry.id);
+		const messages = fresh.flatMap(messagesOf);
+		const events = live.run !== undefined || messages.length > 0 ? this.start() : [];
+		for (const message of messages) events.push(...this.#whole(message));
+		if (live.run !== undefined && live.generation?.message?.content)
+			events.push(...this.#update(messagesOf({ model: [live.generation.message] })[0]));
+		if (this.running && this.#settled(view)) events.push(...this.#end());
+		return events;
+	}
+
+	/**
+	 * No text match, because Roam gives no link from a submit to its entry. Settled does not mean "in the transcript":
+	 * a Stop can withdraw a prompt.
+	 */
+	#settled({ entries, docs }) {
+		const seen = (entries.at(-1)?.id ?? 0) >= this.newest;
+		return this.pending === 0 && seen && docs["pi.live"]?.run === undefined && !docs["pi.inbox"]?.items?.length;
+	}
+
+	#update(message) {
+		const start = this.#streaming ? [] : [{ type: "message_start", message }];
+		this.#streaming = true;
+		return [...start, { type: "message_update", message, assistantMessageEvent: { type: "start", partial: message } }];
+	}
+
+	#whole(message) {
+		const ends = [{ type: "message_start", message }, { type: "message_end", message }];
+		if (message.role === "user") return ends;
+		if (message.role === "toolResult") {
+			const { toolCallId, toolName, content, details, isError } = message;
+			return [{ type: "tool_execution_end", toolCallId, toolName, result: { content, details }, isError }, ...ends];
+		}
+		const events = [...this.#update(message), { type: "message_end", message }];
+		this.#streaming = false;
+		this.#last = message;
+		for (const c of message.content)
+			if (c.type === "toolCall")
+				events.push({ type: "tool_execution_start", toolCallId: c.id, toolName: c.name, args: c.arguments });
+		return events;
+	}
+
+	#end() {
+		const turn = this.#last ? [{ type: "turn_end", message: this.#last, toolResults: [] }] : [];
+		this.running = this.#streaming = false;
+		this.#last = undefined;
+		return [...turn, { type: "agent_end", messages: [] }];
+	}
+}

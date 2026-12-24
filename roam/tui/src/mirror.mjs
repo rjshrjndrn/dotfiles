@@ -30,3 +30,16 @@ export function messagesOf(entry) {
 	}
 	return out;
 }
+
+/**
+ * How many of `entries` are history. If the newest answer waits for a tool, it stays for the pump with all after it:
+ * pi forgets the tool rows of the history when a run starts, and the result would not show.
+ */
+export function historyEnd(entries) {
+	const at = entries.findLastIndex((e) => e.model?.some((m) => m.role === "assistant"));
+	if (at === -1) return entries.length;
+	const messages = entries.slice(at).flatMap((e) => e.model ?? []);
+	const done = new Set(messages.filter((m) => m.role === "toolResult").map((m) => m.toolCallId));
+	const calls = messages.filter((m) => m.role === "assistant").flatMap((m) => m.content);
+	return calls.some((c) => c.type === "toolCall" && !done.has(c.id)) ? at : entries.length;
+}

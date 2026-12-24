@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { historyEnd } from "../src/mirror.mjs";
+import { Pump } from "../src/pump.mjs";
+
+const text = (t) => [{ type: "text", text: t }];
+const user = (id, t) => ({ id, kind: "pi.user", model: [{ role: "user", content: text(t), timestamp: id }] });
+const call = { type: "toolCall", id: "t1", name: "slow", arguments: { ms: 1 } };
+const answer = (id, content) => ({
+	...{ id, kind: "pi.assistant" },
+	model: [{ role: "assistant", content: typeof content === "string" ? text(content) : content, stopReason: "stop" }],
+});
+const result = (id) => ({
+	...{ id, kind: "pi.tool-result" },
+	model: [{ role: "toolResult", toolCallId: "t1", toolName: "slow", content: text("done"), isError: false }],
+});
+const RUN = { run: { taskId: 1 } };
+const view = (entries, live = {}, items = []) => ({ entries, docs: { "pi.live": live, "pi.inbox": { items } } });
+const says = (partial) => ({ ...RUN, generation: { attempt: 1, message: { role: "assistant", content: text(partial) } } });
+/** Events as short words: the type, then the role or the tool, then the text. */
+const words = (events) =>
+	events.map((e) => [e.type, e.message?.role ?? e.toolName, e.message?.content?.[0]?.text].filter(Boolean).join(" "));
+
+test("pump: a prompt and its answer", () => {
+	const pump = new Pump([]);
+	assert.deepEqual(words(pump.read(view([user(1, "q")], RUN))), [
+		...["agent_start", "turn_start", "message_start user q", "message_end user q"],
+	]);
+	assert.deepEqual(words(pump.read(view([user(1, "q"), answer(2, "a")]))), [
+		...["message_start assistant a", "message_update assistant a", "message_end assistant a"],
+		...["turn_end assistant a", "agent_end"],
+	]);
+	assert.equal(pump.running, false);
+});
+test("pump: partial text, then the final text, is one message", () => {
+	const pump = new Pump([1]);
+	const events = [says("he"), says("hel")].flatMap((live) => pump.read(view([user(1, "q")], live)));
+	events.push(...pump.read(view([user(1, "q"), answer(2, "hello")], RUN)));
+	assert.deepEqual(words(events), [
+		...["agent_start", "turn_start", "message_start assistant he", "message_update assistant he"],
+		...["message_update assistant hel", "message_update assistant hello", "message_end assistant hello"],
+	]);
+});
+test("pump: partial text is clean", () => {
+	const events = new Pump([]).read(view([], says("a\x1b]52;c;x\x07b")));
+	assert.equal(events.at(-1).message.content[0].text, "ab");
+});
+test("pump: a tool starts after its call and ends with its result", () => {
+	const pump = new Pump([]);
+	const first = pump.read(view([answer(2, [call])], RUN));
+	assert.deepEqual(first.at(-1), { type: "tool_execution_start", toolCallId: "t1", toolName: "slow", args: { ms: 1 } });
+	const second = pump.read(view([answer(2, [call]), result(3)], RUN));
+	assert.deepEqual(words(second), ["tool_execution_end slow", "message_start toolResult done", "message_end toolResult done"]);
+	assert.deepEqual(second[0].result.content, text("done"));
+	assert.equal(second[0].isError, false);
+});
+test("pump: another client's run starts and ends here too", () => {
+	const pump = new Pump([1]);
+	assert.deepEqual(words(pump.read(view([user(1, "q")], RUN))), ["agent_start", "turn_start"]);
+	assert.deepEqual(words(pump.read(view([user(1, "q")]))), ["agent_end"]);
+});
+test("pump: a run that fell between 2 views still has a start and an end", () => {
+	const events = words(new Pump([]).read(view([user(1, "q"), answer(2, "a")])));
+	assert.equal(events[0], "agent_start");
+	assert.equal(events.at(-1), "agent_end");
+});
+test("pump: known entries and an idle view give nothing; the same view 2 times gives nothing new", () => {
+	const pump = new Pump([1, 2]);
+	assert.deepEqual(pump.read(view([user(1, "q"), answer(2, "a")])), []);
+	pump.read(view([user(1, "q"), answer(2, "a"), user(3, "r")], RUN));
+	assert.deepEqual(pump.read(view([user(1, "q"), answer(2, "a"), user(3, "r")], RUN)), []);
+});
+test("pump: an entry without a message starts no run", () => {
+	assert.deepEqual(new Pump([]).read(view([{ id: 1, kind: "x.unknown" }])), []);
+});
+
+/** [name, pending answers, newest entry id read, view, settled] */
+const SETTLE = [
+	["an answer is pending", 1, 0, view([user(1, "q")]), false],
+	["the idle view is older than the entry id read", 0, 3, view([user(1, "q")]), false],
+	["a run", 0, 1, view([user(1, "q")], RUN), false],
+	["an inbox item", 0, 1, view([user(1, "q")], {}, [{ id: 1 }]), false],
+	["2 equal prompts", 0, 2, view([user(1, "q"), user(2, "q")]), true],
+	["a prompt that a Stop withdrew is in no entry", 0, 1, view([user(1, "other")]), true],
+	["after a failed submit nothing is pending", 0, 0, view([]), true],
+	["no documents yet", 0, 0, { entries: [], docs: {} }, true],
+];
+for (const [name, pending, newest, now, settled] of SETTLE)
+	test(`settle: ${name}: ${settled ? "" : "not "}settled`, () => {
+		const pump = new Pump([]);
+		assert.equal(pump.start().length, 2);
+		Object.assign(pump, { pending, newest });
+		const last = pump.read(now).at(-1)?.type;
+		assert.equal(pump.running, !settled);
+		assert.equal(last === "agent_end", settled);
+	});
+test("settle: the same view settles when the pending answer comes", () => {
+	const pump = new Pump([]);
+	pump.start();
+	pump.pending = 1;
+	pump.read(view([user(1, "q")]));
+	Object.assign(pump, { pending: 0, newest: 1 });
+	assert.deepEqual(words(pump.read(view([user(1, "q")]))), ["agent_end"]);
+});
+
+test("history: a tool call without its result is left for the pump, so its row can end", () => {
+	assert.equal(historyEnd([user(1, "q"), answer(2, [call])]), 1);
+	assert.equal(historyEnd([user(1, "q"), answer(2, [call]), result(3)]), 3);
+	assert.equal(historyEnd([user(1, "q"), answer(2, [call, { ...call, id: "t2" }]), result(3)]), 1);
+	assert.equal(historyEnd([]), 0);
+});
