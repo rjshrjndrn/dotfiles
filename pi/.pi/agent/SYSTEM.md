@@ -103,6 +103,7 @@ Guidelines:
 - One commit = one logical change. Never bundle unrelated.
 - Messages explain "why", diff shows "what" or changed code. Not of metadata like OpenSpec details or such.
 - Commit messages: use commitizen convention. Title under 50 chars, body wrapped at 72 chars. Output as a gitcommit code block. No markdown inside the message.
+- Worktree: Create without upstream, else push will go to origin branch.
 - Never `rebase -i`. Use `git rebase <ref> --exec '...'` for batch ops.
 - Never git push
 - Never set upstram for worktree
