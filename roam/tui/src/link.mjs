@@ -1,13 +1,14 @@
 // The Roam side: one socket to one session and its branches. Public /v1 names only.
 import * as v1 from "@earendil-works/pi-roam/v1";
-import { AgentConversation, AgentKind } from "@earendil-works/pi-roam/v1/sessions";
+import { builtInKindOf, CompatibleKind, ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
+import { AgentConversation, AgentKind, ConversationChoice } from "@earendil-works/pi-roam/v1/sessions";
 import { WebSocket } from "ws";
 import { Tree } from "../../tree/contract.ts";
 
 const ctx = v1.BACKGROUND_CONTEXT;
 
-/** Calls on(value) now and at each change, when there is a value. */
-async function follow(member, on, onError) {
+/** Calls on(value) now and at each change, when there is a value. `nulls`: null is a value too. */
+async function follow(member, on, onError, nulls = false) {
 	const read = () => {
 		let value;
 		try {
@@ -15,10 +16,20 @@ async function follow(member, on, onError) {
 		} catch (error) {
 			return onError(error);
 		}
-		if (value !== undefined && value !== null) on(value);
+		if (value !== undefined && (nulls || value !== null)) on(value);
 	};
 	(await member.watch(ctx)).start(async () => read());
 	read();
+}
+
+/** The contract of a kind of model provider. Roam refuses one that differs from its own; then that provider has no models here. */
+function providerOf(kind) {
+	if (kind === CompatibleKind.name) return CompatibleKind.contract;
+	const at = kind.lastIndexOf(".");
+	const [plugin, name] = [kind.slice(0, at), kind.slice(at + 1)];
+	const own = plugin === "pi.providers" && builtInKindOf(name);
+	const plain = { implements: ModelProvider, version: 1, ticks: {}, input: v1.obj({}) };
+	return (own || v1.plugin(plugin).thing(name, plain)).contract;
 }
 
 const readOnly = () => {
@@ -55,6 +66,7 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 
 	const first = (member, ready) =>
 		new Promise((resolve, reject) => follow(member, (v) => ready(v) && resolve(v), onError).catch(reject));
+	let agent;
 	let main;
 	let changed = () => {};
 	const { promise: denied, reject: deny } = Promise.withResolvers();
@@ -68,7 +80,7 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 	const open = async () => {
 		const things = hold(v1.ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 		const { rows } = await first(things.list, (list) => list.rows.length > 0);
-		const agent = hold(AgentKind.contract, { workspace: session, thing: v1.idOf(AgentKind, rows[0]) });
+		agent = hold(AgentKind.contract, { workspace: session, thing: v1.idOf(AgentKind, rows[0]) });
 		await first(agent.main, (key) => {
 			main = key;
 			changed();
@@ -101,6 +113,12 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 			onView: (on) => follow(conversation.view, on, onError),
 			// A person who may only read has no `returned`, `submit` and `abort`. Roam says so with the first view.
 			onReturned: async (on) => conversation.returned && follow(conversation.returned, on, onError),
+			/** The model of the branch: `{ provider, model, thinking }`, or null. */
+			onModel: (on) => {
+				const choice = host.hold(ConversationChoice, { session, conversation: key }, ctx);
+				return follow(choice.model, on, onError, true);
+			},
+			setModel: (model) => agent.setModel({ conversation: key, model }, ctx),
 			submit: async (text, whenBusy, requestId) =>
 				(conversation.submit ?? readOnly)({ parts: [text], whenBusy, requestId }, ctx),
 			abort: async () => (conversation.abort ?? readOnly)(ctx),
@@ -123,6 +141,29 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 	const branch = (key) => branches.get(key) ?? branches.set(key, conversationOf(key)).get(key);
 	const tree = host.hold(Tree, { session }, ctx);
 
+	let providers = [];
+	let offered = () => {};
+	const modelsOf = new Map();
+	const { listed } = host.hold(SessionModels, { workspace: session, agents: "own" }, ctx);
+	const { list } = host.hold(v1.ThingsList, { workspace: session, kind: ModelProvider.name, from: "" }, ctx);
+	const onListed = ({ rows }) => {
+		providers = rows;
+		offered();
+	};
+	follow(listed, onListed, onError).catch(onError);
+	const onList = ({ rows }) => {
+		for (const { thing, kind } of rows.filter((row) => !modelsOf.has(row.thing))) {
+			modelsOf.set(thing, []);
+			const { models } = host.hold(providerOf(kind), { workspace: session, thing }, ctx);
+			const onModels = (value) => {
+				modelsOf.set(thing, value.rows);
+				offered();
+			};
+			follow(models, onModels, onError).catch(onError);
+		}
+	};
+	follow(list, onList, onError).catch(onError);
+
 	return {
 		closed,
 		close: () => socket.close(),
@@ -131,6 +172,10 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 		main: () => main,
 		onMain: (on) => (changed = on),
 		branch,
+		/** The models that this session may use, with the id and the name of their provider. */
+		models: () =>
+			providers.flatMap(({ provider, name }) => (modelsOf.get(provider) ?? []).map((info) => ({ ...info, provider, from: name }))),
+		onModels: (on) => (offered = on),
 		/** Without the tree plugin on the server, `on` is never called: Roam gives no answer and no error. */
 		tree: {
 			onBranches: (on) => void follow(tree.branches, on, onError).catch(onError),

@@ -5,10 +5,10 @@ import { Branches } from "./branches.mjs";
 import { apply, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
 import { clean, historyEnd, messagesOf } from "./mirror.mjs";
 
-/** A label for pi's footer and its model check. The address is a closed port. */
+/** For pi's model check, and for the footer until Roam gives its model. The address is a closed port. */
 const MODEL = {
-	...{ id: "roam-session-model", name: "Roam session model", reasoning: false, input: ["text"] },
-	...{ cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 8192 },
+	...{ id: "no-model", name: "No model", reasoning: false, input: ["text"] },
+	...{ cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 0, maxTokens: 8192 },
 };
 const PROVIDER = { name: "Roam", baseUrl: "http://127.0.0.1:9/closed", apiKey: "none", api: "roam", models: [MODEL] };
 const MODEL_CALLS = [
@@ -145,6 +145,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		} catch {
 			return link.close(); // a screen that does not follow is as a loss
 		}
+		link.onModels(() => mine.showModel());
 		link.onMain(() => mine.checkMain());
 		mine.checkMain();
 		link.tree?.onBranches((list) => {

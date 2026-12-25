@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openTerminal } from "./terminal.mjs";
+import { BARE, openTerminal } from "./terminal.mjs";
 
 const KEY = "sk-ant-false-key-for-the-leak-test";
 const model = {
@@ -12,6 +12,7 @@ const model = {
 const entry = { id: 1, kind: "pi.user", model: [{ role: "user", content: "SECRET WORDS", timestamp: 1 }] };
 /** A Roam link with 1 old message, without a server: this test is about this machine only. */
 const link = {
+	...BARE,
 	...{ main: () => "1", onMain() {}, branch: () => link },
 	closed: new Promise(() => {}),
 	...{ newest: async () => 1, submit: async () => {}, abort: async () => {}, isOpen: () => true },

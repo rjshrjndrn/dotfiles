@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { apply, NO_LINK, SESSION } from "./deny.mjs";
-import { messagesOf } from "./mirror.mjs";
+import { clean, messagesOf } from "./mirror.mjs";
 import { Pump } from "./pump.mjs";
 
 export const noModel = () => {
@@ -40,6 +40,10 @@ export class RoamAgent {
 	/** The newest state of each branch. */
 	#views = new Map();
 	#returned = new Map();
+	/** The model of each branch, as Roam has it. */
+	#models = new Map();
+	/** pi's model of the registry. It gives the members that Roam does not have. */
+	#model;
 	/** The last notice of withdrawn texts, by branch. A new screen has none, so this is not in `known`. */
 	#told = new Map();
 	#known;
@@ -62,6 +66,7 @@ export class RoamAgent {
 		this.#unanswered = unanswered;
 		this.#giveBack = giveBack;
 		this.#key = key;
+		this.#model = model;
 		this.#branches = branches;
 		this.#pump = new Pump(branches.ids());
 		this.#idle.resolve();
@@ -133,6 +138,28 @@ export class RoamAgent {
 			this.#returned.set(key, items);
 			this.#show(() => this.#tellReturned(key));
 		});
+		await branch.onModel((choice) => {
+			this.#models.set(key, choice);
+			this.showModel();
+		});
+	}
+	/** Puts the model of the branch in pi's footer. */
+	showModel() {
+		this.#show(() => {
+			const choice = this.#models.get(this.#key);
+			if (choice === undefined) return [];
+			this.state.model = choice ? this.#shown(choice) : this.#model;
+			this.state.thinkingLevel = choice?.thinking ?? "off";
+			return [{ type: "thinking_level_changed", level: this.state.thinkingLevel }]; // pi draws the footer again
+		});
+	}
+	/** Roam's model for pi. One that Roam does not list has no context window here. */
+	#shown({ provider, model }) {
+		const listed = this.#link.models().find((info) => info.provider === provider && info.model === model);
+		const { name = model, reasoning = true, contextWindow = 0 } = listed ?? {};
+		// pi hides these 2 levels without a map. Roam offers all levels for each model that thinks.
+		const thinkingLevelMap = { xhigh: "xhigh", max: "max" };
+		return { ...this.#model, id: clean(model), name: clean(name), reasoning, contextWindow, thinkingLevelMap };
 	}
 	/** Takes a view of a branch from Roam. */
 	see(key, view) {
@@ -249,6 +276,7 @@ export class RoamAgent {
 		this.#pump = new Pump(this.#branches.ids());
 		this.follow(key, target.at).catch((error) => this.#notice(`Roam does not send the branch: ${error.message}`));
 		this.#look(key);
+		this.showModel();
 		return result;
 	}
 

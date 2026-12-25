@@ -1,7 +1,7 @@
 // What the screen reads from Roam at an attach, and what it keeps from before a loss. The link is a stand-in.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openTerminal, said, until } from "./terminal.mjs";
+import { BARE, openTerminal, said, until } from "./terminal.mjs";
 
 const user = (id, content = `u${id}`) => ({ id, kind: "pi.user", model: [{ role: "user", content, timestamp: id }] });
 const queued = (text) => ({
@@ -17,6 +17,7 @@ const shown = (terminal) => said(terminal.runtime.session.messages);
 function fakeLink({ main = "1", views, list = [], returned = {}, ...members }) {
 	const closed = Promise.withResolvers();
 	const link = {
+		...BARE,
 		...{ open: true, sent: [], see: {}, reads: [], isOpen: () => link.open, closed: closed.promise },
 		...{ main: () => main, onMain: (on) => (link.changed = on) },
 		setMain(key) {
@@ -29,6 +30,7 @@ function fakeLink({ main = "1", views, list = [], returned = {}, ...members }) {
 			closed.resolve();
 		},
 		branch: (key) => ({
+			...BARE,
 			onView: async (on) => {
 				link.see[key] = on;
 				on(views[key]);

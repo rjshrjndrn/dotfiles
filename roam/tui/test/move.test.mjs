@@ -1,7 +1,7 @@
 // A move when Roam answers late, not at all, or in another order. The link is a stand-in.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openTerminal, select, until } from "./terminal.mjs";
+import { BARE, openTerminal, select, until } from "./terminal.mjs";
 
 const user = (id) => ({ id, kind: "pi.user", model: [{ role: "user", content: `u${id}`, timestamp: id }] });
 const view = (entries, live = {}) => ({ entries, docs: { "pi.live": live } });
@@ -16,6 +16,7 @@ async function open(move) {
 	let onMain;
 	let onBranches;
 	const branch = (key) => ({
+		...BARE,
 		history: async () => (key === "1" ? old : old.slice(0, 1)),
 		newest: async () => 0,
 		submit: async (text) => void sent.push([key, text]),
@@ -29,6 +30,7 @@ async function open(move) {
 		},
 	});
 	const link = {
+		...BARE,
 		...{ isOpen: () => true, closed: new Promise(() => {}), main: () => main, branch },
 		onMain: async (on) => (onMain = on),
 		tree: { onBranches: async (on) => (onBranches = on), mayMove: () => true, move: () => move(roam) },

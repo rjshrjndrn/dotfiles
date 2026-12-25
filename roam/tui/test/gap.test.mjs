@@ -1,7 +1,7 @@
 // Roam's view is only the newest 50 to 100 entries. After a pause (Ctrl+Z), the entries before it are read apart.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openTerminal, said, until } from "./terminal.mjs";
+import { BARE, openTerminal, said, until } from "./terminal.mjs";
 
 const user = (id) => ({ id, kind: "pi.user", model: [{ role: "user", content: `p${id}`, timestamp: id }] });
 const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -16,6 +16,7 @@ async function open(read) {
 	const reads = [];
 	let see;
 	const link = {
+		...BARE,
 		...{ isOpen: () => true, main: () => "1", onMain: async () => {}, branch: () => link },
 		newest: async () => 0,
 		submit: async () => {},
