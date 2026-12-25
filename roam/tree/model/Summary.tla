@@ -13,6 +13,10 @@
    - A compaction by hand is no run. It adds 1 entry, as a send does. Its cut is
      before the leaf, so it does not take away a summary: `Other` covers it.
    - A copy to another session only reads: no action here.
+   - Roam runs 1 commit of a session at a time (`Free`). The store and the
+     moves of this plugin change only in a commit. But `main` is a row of the
+     server: another client can change it without a commit here, and the worker
+     has a copy (`seen`) that comes later.
    - A lost connection loses an answer. The request can still wait in the server.
    - A worker stop clears the memory: the ids and the calls. Entries stay.
 
@@ -23,6 +27,7 @@
    - NotInRun: no summary is added in a run (the model has not seen it, and a
      tool call and its result must stay together).
    - Newest: no summary is added after a newer move.
+   - Seen: no summary is added when the worker knows of another main.
    - OneEnd: a notice and a summary never come together; "ok" has a summary.
    True in the end:
    - Ends: each "Yes" gets a summary or a notice, also after a worker stop.
@@ -30,6 +35,8 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANTS MaxMove, MaxSend, MaxLoss, MaxStop, MaxLen,
+          MaxDirect,  \* changes of `main` by a client without the plugin
+          Block,      \* TRUE: check and append have no wait between them
           Target,     \* "move": append to the branch of the move. "main": to main
           CheckLeaf,  \* TRUE: the append commit compares the leaf
           CheckRun,   \* TRUE: the append commit refuses in a run
@@ -50,15 +57,23 @@ variables
   term = [q \in Q |-> "none"],   \* none, asks, waits, lost, ok, notice
   want = [q \in Q |-> FALSE],    \* the request is on its way to the worker
   job = [q \in Q |-> "none"],    \* memory of the worker: call, hung, has, done, failed
-  sends = 0, losses = 0, stops = 0, inRun = FALSE, late = FALSE;
+  sends = 0, losses = 0, stops = 0, inRun = FALSE, late = FALSE,
+  seen = 1, directs = 0, blind = FALSE;
 define {
   On(q, b) == {i \in 1..Len(log[b]) : log[b][i] = q}
   Has(q) == \E b \in Branch : On(q, b) # {}
+  Free == \A q \in Q : job[q] # "checked"
+}
+macro Append1(q, b) {
+  inRun := inRun \/ run[b]; late := late \/ moves # q; blind := blind \/ seen # to[q];
+  log[b] := Append(log[b], q); job[q] := "done";
 }
 fair process (Person = 0) {
   P: while (moves < MaxMove) {
        with (b \in Branch \ {main}) {
-         main := b; moves := moves + 1; to[moves] := b; at[moves] := Len(log[b]);
+         await Free; main := b; moves := moves + 1;
+         if (MaxDirect = 0) seen := b;   \* no delay: less to check
+         to[moves] := b; at[moves] := Len(log[b]);
          either term[moves] := "asks" or skip }}}   \* "Yes" or "No"
 
 fair process (Term \in Q) {
@@ -83,24 +98,31 @@ fair process (Work \in {q + 10 : q \in Q}) {
             with (r \in {"has", "failed"} \cup (IF Hang THEN {"hung"} ELSE {})) job[q] := r }
        or { await job[q] = "has";   \* 1 commit
             with (b = IF Target = "main" THEN main ELSE to[q]) {
-              if ((CheckLeaf => Len(log[b]) = at[q]) /\ (CheckRun => ~run[b]) /\ (CheckMove => moves = q)) {
-                inRun := inRun \/ run[b]; late := late \/ moves # q;
-                log[b] := Append(log[b], q); job[q] := "done" }
-              else job[q] := "failed" }}}}
+              if ((CheckLeaf => Len(log[b]) = at[q]) /\ (CheckRun => ~run[b]) /\ (CheckMove => moves = q /\ seen = to[q])) {
+                if (Block) { Append1(q, b) } else job[q] := "checked" }
+              else job[q] := "failed" }}
+       or { await job[q] = "checked"; with (b = to[q]) { Append1(q, b) }}}}
 
 fair process (Other = 30) {
   O: while (sends < MaxSend) {
        with (b \in Branch) {
-         sends := sends + 1;
+         await Free; sends := sends + 1;
          if (run[b]) queue[b] := queue[b] + 1
          else { log[b] := Append(log[b], MSG); either run[b] := TRUE or skip }}}}
 
 fair process (Run \in {b + 20 : b \in Branch}) {
   R: while (TRUE) with (b = self - 20) {
-       await run[b];
+       await run[b] /\ Free;
        log[b] := Append(log[b], MSG);
        if (queue[b] > 0) queue[b] := queue[b] - 1
        else either { await Len(log[b]) < MaxLen } or run[b] := FALSE }}
+
+process (Direct = 32) {
+  D: while (directs < MaxDirect)
+       with (b \in Branch \ {main}) { directs := directs + 1; main := b }}
+
+fair process (Copy = 33) {
+  C: while (TRUE) { await seen # main; seen := main }}
 
 process (Stop = 31) {
   S: while (stops < MaxStop) {
@@ -108,17 +130,18 @@ process (Stop = 31) {
 } *)
 \* BEGIN TRANSLATION
 VARIABLES pc, main, log, run, queue, moves, to, at, term, want, job, sends, 
-          losses, stops, inRun, late
+          losses, stops, inRun, late, seen, directs, blind
 
 (* define statement *)
 On(q, b) == {i \in 1..Len(log[b]) : log[b][i] = q}
 Has(q) == \E b \in Branch : On(q, b) # {}
+Free == \A q \in Q : job[q] # "checked"
 
 
 vars == << pc, main, log, run, queue, moves, to, at, term, want, job, sends, 
-           losses, stops, inRun, late >>
+           losses, stops, inRun, late, seen, directs, blind >>
 
-ProcSet == {0} \cup (Q) \cup ({q + 10 : q \in Q}) \cup {30} \cup ({b + 20 : b \in Branch}) \cup {31}
+ProcSet == {0} \cup (Q) \cup ({q + 10 : q \in Q}) \cup {30} \cup ({b + 20 : b \in Branch}) \cup {32} \cup {33} \cup {31}
 
 Init == (* Global variables *)
         /\ main = 1
@@ -136,18 +159,28 @@ Init == (* Global variables *)
         /\ stops = 0
         /\ inRun = FALSE
         /\ late = FALSE
+        /\ seen = 1
+        /\ directs = 0
+        /\ blind = FALSE
         /\ pc = [self \in ProcSet |-> CASE self = 0 -> "P"
                                         [] self \in Q -> "T"
                                         [] self \in {q + 10 : q \in Q} -> "W"
                                         [] self = 30 -> "O"
                                         [] self \in {b + 20 : b \in Branch} -> "R"
+                                        [] self = 32 -> "D"
+                                        [] self = 33 -> "C"
                                         [] self = 31 -> "S"]
 
 P == /\ pc[0] = "P"
      /\ IF moves < MaxMove
            THEN /\ \E b \in Branch \ {main}:
+                     /\ Free
                      /\ main' = b
                      /\ moves' = moves + 1
+                     /\ IF MaxDirect = 0
+                           THEN /\ seen' = b
+                           ELSE /\ TRUE
+                                /\ seen' = seen
                      /\ to' = [to EXCEPT ![moves'] = b]
                      /\ at' = [at EXCEPT ![moves'] = Len(log[b])]
                      /\ \/ /\ term' = [term EXCEPT ![moves'] = "asks"]
@@ -155,9 +188,9 @@ P == /\ pc[0] = "P"
                            /\ term' = term
                 /\ pc' = [pc EXCEPT ![0] = "P"]
            ELSE /\ pc' = [pc EXCEPT ![0] = "Done"]
-                /\ UNCHANGED << main, moves, to, at, term >>
+                /\ UNCHANGED << main, moves, to, at, term, seen >>
      /\ UNCHANGED << log, run, queue, want, job, sends, losses, stops, inRun, 
-                     late >>
+                     late, directs, blind >>
 
 Person == P
 
@@ -188,7 +221,7 @@ T(self) == /\ pc[self] = "T"
                  /\ UNCHANGED <<want, losses>>
            /\ pc' = [pc EXCEPT ![self] = "T"]
            /\ UNCHANGED << main, log, run, queue, moves, to, at, sends, stops, 
-                           inRun, late >>
+                           inRun, late, seen, directs, blind >>
 
 Term(self) == T(self)
 
@@ -200,30 +233,44 @@ W(self) == /\ pc[self] = "W"
                          THEN /\ job' = [job EXCEPT ![q] = "call"]
                          ELSE /\ TRUE
                               /\ job' = job
-                   /\ UNCHANGED <<log, inRun, late>>
+                   /\ UNCHANGED <<log, inRun, late, blind>>
                 \/ /\ job[q] = "call"
                    /\ \E r \in {"has", "failed"} \cup (IF Hang THEN {"hung"} ELSE {}):
                         job' = [job EXCEPT ![q] = r]
-                   /\ UNCHANGED <<log, want, inRun, late>>
+                   /\ UNCHANGED <<log, want, inRun, late, blind>>
                 \/ /\ job[q] = "has"
                    /\ LET b == IF Target = "main" THEN main ELSE to[q] IN
-                        IF (CheckLeaf => Len(log[b]) = at[q]) /\ (CheckRun => ~run[b]) /\ (CheckMove => moves = q)
-                           THEN /\ inRun' = (inRun \/ run[b])
-                                /\ late' = (late \/ moves # q)
-                                /\ log' = [log EXCEPT ![b] = Append(log[b], q)]
-                                /\ job' = [job EXCEPT ![q] = "done"]
+                        IF (CheckLeaf => Len(log[b]) = at[q]) /\ (CheckRun => ~run[b]) /\ (CheckMove => moves = q /\ seen = to[q])
+                           THEN /\ IF Block
+                                      THEN /\ inRun' = (inRun \/ run[b])
+                                           /\ late' = (late \/ moves # q)
+                                           /\ blind' = (blind \/ seen # to[q])
+                                           /\ log' = [log EXCEPT ![b] = Append(log[b], q)]
+                                           /\ job' = [job EXCEPT ![q] = "done"]
+                                      ELSE /\ job' = [job EXCEPT ![q] = "checked"]
+                                           /\ UNCHANGED << log, inRun, late, 
+                                                           blind >>
                            ELSE /\ job' = [job EXCEPT ![q] = "failed"]
-                                /\ UNCHANGED << log, inRun, late >>
+                                /\ UNCHANGED << log, inRun, late, blind >>
+                   /\ want' = want
+                \/ /\ job[q] = "checked"
+                   /\ LET b == to[q] IN
+                        /\ inRun' = (inRun \/ run[b])
+                        /\ late' = (late \/ moves # q)
+                        /\ blind' = (blind \/ seen # to[q])
+                        /\ log' = [log EXCEPT ![b] = Append(log[b], q)]
+                        /\ job' = [job EXCEPT ![q] = "done"]
                    /\ want' = want
            /\ pc' = [pc EXCEPT ![self] = "W"]
            /\ UNCHANGED << main, run, queue, moves, to, at, term, sends, 
-                           losses, stops >>
+                           losses, stops, seen, directs >>
 
 Work(self) == W(self)
 
 O == /\ pc[30] = "O"
      /\ IF sends < MaxSend
            THEN /\ \E b \in Branch:
+                     /\ Free
                      /\ sends' = sends + 1
                      /\ IF run[b]
                            THEN /\ queue' = [queue EXCEPT ![b] = queue[b] + 1]
@@ -237,13 +284,13 @@ O == /\ pc[30] = "O"
            ELSE /\ pc' = [pc EXCEPT ![30] = "Done"]
                 /\ UNCHANGED << log, run, queue, sends >>
      /\ UNCHANGED << main, moves, to, at, term, want, job, losses, stops, 
-                     inRun, late >>
+                     inRun, late, seen, directs, blind >>
 
 Other == O
 
 R(self) == /\ pc[self] = "R"
            /\ LET b == self - 20 IN
-                /\ run[b]
+                /\ run[b] /\ Free
                 /\ log' = [log EXCEPT ![b] = Append(log[b], MSG)]
                 /\ IF queue[b] > 0
                       THEN /\ queue' = [queue EXCEPT ![b] = queue[b] - 1]
@@ -254,9 +301,31 @@ R(self) == /\ pc[self] = "R"
                            /\ queue' = queue
            /\ pc' = [pc EXCEPT ![self] = "R"]
            /\ UNCHANGED << main, moves, to, at, term, want, job, sends, losses, 
-                           stops, inRun, late >>
+                           stops, inRun, late, seen, directs, blind >>
 
 Run(self) == R(self)
+
+D == /\ pc[32] = "D"
+     /\ IF directs < MaxDirect
+           THEN /\ \E b \in Branch \ {main}:
+                     /\ directs' = directs + 1
+                     /\ main' = b
+                /\ pc' = [pc EXCEPT ![32] = "D"]
+           ELSE /\ pc' = [pc EXCEPT ![32] = "Done"]
+                /\ UNCHANGED << main, directs >>
+     /\ UNCHANGED << log, run, queue, moves, to, at, term, want, job, sends, 
+                     losses, stops, inRun, late, seen, blind >>
+
+Direct == D
+
+C == /\ pc[33] = "C"
+     /\ seen # main
+     /\ seen' = main
+     /\ pc' = [pc EXCEPT ![33] = "C"]
+     /\ UNCHANGED << main, log, run, queue, moves, to, at, term, want, job, 
+                     sends, losses, stops, inRun, late, directs, blind >>
+
+Copy == C
 
 S == /\ pc[31] = "S"
      /\ IF stops < MaxStop
@@ -267,11 +336,11 @@ S == /\ pc[31] = "S"
            ELSE /\ pc' = [pc EXCEPT ![31] = "Done"]
                 /\ UNCHANGED << want, job, stops >>
      /\ UNCHANGED << main, log, run, queue, moves, to, at, term, sends, losses, 
-                     inRun, late >>
+                     inRun, late, seen, directs, blind >>
 
 Stop == S
 
-Next == Person \/ Other \/ Stop
+Next == Person \/ Other \/ Direct \/ Copy \/ Stop
            \/ (\E self \in Q: Term(self))
            \/ (\E self \in {q + 10 : q \in Q}: Work(self))
            \/ (\E self \in {b + 20 : b \in Branch}: Run(self))
@@ -282,17 +351,19 @@ Spec == /\ Init /\ [][Next]_vars
         /\ \A self \in {q + 10 : q \in Q} : WF_vars(Work(self))
         /\ WF_vars(Other)
         /\ \A self \in {b + 20 : b \in Branch} : WF_vars(Run(self))
+        /\ WF_vars(Copy)
 
 \* END TRANSLATION
 
 TypeOK == /\ main \in Branch /\ moves \in 0..MaxMove
           /\ \A q \in Q : /\ term[q] \in {"none", "asks", "waits", "lost", "ok", "notice"}
-                          /\ job[q] \in {"none", "call", "hung", "has", "done", "failed"}
+                          /\ job[q] \in {"none", "call", "hung", "has", "checked", "done", "failed"}
 Home     == \A q \in Q, b \in Branch : On(q, b) # {} => b = to[q]
 Once     == \A q \in Q : Cardinality(UNION {{<<b, i>> : i \in On(q, b)} : b \in Branch}) <= 1
 AtLeaf   == \A q \in Q : \A i \in On(q, to[q]) : i = at[q] + 1
 NotInRun == ~inRun
 Newest   == ~late
+Seen     == ~blind
 OneEnd   == \A q \in Q : (term[q] = "ok" => Has(q)) /\ (term[q] = "notice" => ~Has(q))
 
 Ends  == \A q \in Q : term[q] = "asks" ~> term[q] \in {"ok", "notice"}
