@@ -28,9 +28,37 @@ pi-roam plugin remove <path>/roam/tla-gate
 not install from a git worktree that you will remove.
 
 **This link has a risk.** If the plugin cannot load (you moved the folder, or its code has a fault), Roam starts the
-next worker without it. Then guarded code is free, and the session does not tell you. After each move, update or change
-of this repo, run `pi-roam apply`, then `pi-roam plugin list`. Its line `roamtui.tla-gate` must be there and end with the
-version. No line, or a word after the version ("failed", "needs install"), means no gate for new workers.
+next worker without it, and guarded code is free. Do these 2 things:
+
+1. Add this line to the `AGENTS.md` of each guarded repo. Roam sends it to the agent also when the gate is absent:
+
+```
+This repo has a TLA gate. Without the tool `tlc_check`, change no code: tell the person that the gate is absent.
+```
+
+2. After each move or change of this repo, run `pi-roam apply`, then `pi-roam plugin list`. The line `roamtui.tla-gate`
+   must end with the version. No line, or a word after the version ("failed", "needs install"), means no gate.
+
+### Second way: Roam does not work without the gate
+
+With the device policy, a worker without the gate does not start. Roam accepts only a folder of root there, so this is a
+copy. **Do all steps again after each change of the plugin:** an old copy is an old gate. The policy is for each Pi Roam
+of this machine.
+
+```sh
+pi-roam plugin remove <path>/roam/tla-gate   # with the link too, Roam does not start
+sudo rm -rf /opt/pi-roam-gate
+sudo mkdir -p /etc/pi /opt/pi-roam-gate/roam /opt/pi-roam-gate/pi/.pi/agent
+sudo cp -r --no-preserve=ownership <path>/roam/tla-gate /opt/pi-roam-gate/roam/
+sudo cp -r --no-preserve=ownership <path>/pi/.pi/agent/tla-gate-lib /opt/pi-roam-gate/pi/.pi/agent/
+sudo chmod -R go-w,a+rX /opt/pi-roam-gate
+echo '{"plugins":{"sources":["/opt/pi-roam-gate/roam/tla-gate"]}}' | sudo tee /etc/pi/pi.json
+pi-roam restart
+pi-roam plugin list | grep tla-gate          # must say "required"
+```
+
+If this gate breaks, each session says `worker exited`. To work without it: `sudo rm /etc/pi/pi.json`, then
+`pi-roam restart`.
 
 ## Names that start with a dot
 
@@ -43,7 +71,7 @@ A glob skips them: `src/**` does not guard `src/.b.ts` or `src/.x/a.ts`. Write t
 - a person: an upload on the web page, a terminal pane, a move of the session to another folder during an edit
 - another session, a pi or an editor on the same folder
 - a spec file that is a link, a hard link to guarded code, and a folder link to outside of the repo
-- a new git repo in a guarded folder: the search for the config stops at its root
+- a new git repo, or a valid `.git` file, in a guarded folder: the search for the config stops there
 
 After a `kill -9` of a worker, its model check can stay. `pkill everystate` ends all checks of the machine.
 

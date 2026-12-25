@@ -70,16 +70,16 @@ export function copy(t: TestContext, { checker = true } = {}) {
 }
 
 // biome-ignore-start lint/suspicious/noExplicitAny: values of Roam as plain data
-/** A session of Roam that works in `folder`. */
-export async function start(t: TestContext, folder: string, { roam = copy(t) } = {}) {
-	const own = ["a", "tla-gate", "z"].map((name) => join(roam, name));
+/** A session of Roam that works in `folder`. `prompt`: Roam sends the AGENTS.md files too. */
+export async function start(t: TestContext, folder: string, { roam = copy(t), gate = true, prompt = false } = {}) {
+	const own = ["a", ...(gate ? ["tla-gate"] : []), "z"].map((name) => join(roam, name));
 	const server = await testServer({ plugins: [...own, TEST_MODEL_PROVIDER] }, context);
 	const machine = (await server.host.root(async (ctx) => {
 		const one = await ctx.get(OneThing, { kind: ThisDevice.name });
 		return until(one.thing, (thing) => thing !== "", ctx);
 	}, context)) as MachineId;
 	const location = { machine, folder: ids.folder(folder) };
-	const plugins = [...own, ...["environments", "tools"].map(builtInPlugin)];
+	const plugins = [...own, ...["environments", "tools", ...(prompt ? ["prompt"] : [])].map(builtInPlugin)];
 	const harness = await testHarness(server, { plugins, location }, context);
 	t.after(async () => {
 		(globalThis as any).onGate = undefined;
@@ -89,8 +89,10 @@ export async function start(t: TestContext, folder: string, { roam = copy(t) } =
 	// A prompt is the number of its script. The model answers with the next message of that script, then with "done".
 	const scripts: (readonly Call[])[][] = [];
 	const seen: any[][] = [];
+	const requests: any[] = [];
 	const textOf = ({ content }: any) => (typeof content === "string" ? content : content.map((c: any) => c.text ?? "").join(""));
-	const answer = ({ messages }: any) => {
+	const answer = (request: any) => {
+		const { messages } = requests[requests.push(request) - 1];
 		const from = messages.findLastIndex((m: any) => m.role === "user" && /prompt-\d+/.test(textOf(m)));
 		const n = Number(/prompt-(\d+)/.exec(textOf(messages[from]))![1]);
 		const after = messages.slice(from + 1);
@@ -116,7 +118,7 @@ export async function start(t: TestContext, folder: string, { roam = copy(t) } =
 		return { results };
 	};
 	const say = async (...messages: (readonly Call[])[]) => (await begin(undefined, ...messages)).results;
-	return { harness, server, begin, say, second, durable };
+	return { harness, server, requests, begin, say, second, durable };
 }
 /** Holds the calls of `paths` before (`a`) or after (`z`) our gate until `free`. `here` comes when each path is held. */
 export function hold(side: "a" | "z", paths: string[]) {

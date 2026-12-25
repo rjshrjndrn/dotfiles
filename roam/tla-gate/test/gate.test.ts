@@ -1,6 +1,6 @@
 // The gate in a worker of Roam: when is an edit let through? The 2 conversations are the main one and a subagent's.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
@@ -354,6 +354,19 @@ test("without the checker, tlc_check tells how to install it and guarded code st
 	for (const { text } of results.slice(0, 2)) assert.match(text, /tla-gate has no checker\. Run: npm ci --prefix .*\/tla-gate-lib/);
 	assert.deepEqual([read("src/a.ts"), read("free.ts")], ["old", "new"]);
 });
+
+for (const gate of [true, false])
+	test(`the line of the README for AGENTS.md: the model gets it ${gate ? "with" : "without"} the gate, and tlc_check is the sign`, async (t) => {
+		const line = /^This repo has a TLA gate\..*$/m.exec(readFileSync(new URL("../README.md", import.meta.url), "utf8"));
+		assert.ok(line, "the README has the line");
+		const { root, put } = repo(t);
+		put("AGENTS.md", `${line[0]}\n`);
+		const { say, requests } = await start(t, root, { gate, prompt: true });
+		await say([edit("free.ts")]);
+		const request = JSON.stringify(requests[0]);
+		assert.ok(request.includes(JSON.stringify(line[0]).slice(1, -1)));
+		assert.equal(request.includes('"name":"tlc_check"'), gate);
+	});
 
 test("a library that does not load blocks each edit", async (t) => {
 	const { root, read } = repo(t);
