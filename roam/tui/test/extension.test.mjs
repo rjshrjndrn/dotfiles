@@ -255,6 +255,20 @@ test("a text of an extension without an answer does not hold /new", async (t) =>
 	await s.enter("/new");
 	assert.notEqual(s.at(), s.roam.session);
 });
+test("the same reason 2 times, with a good text of the extension between: 2 notices", async (t) => {
+	let api;
+	const s = await open(t, ["ONE"], { factories: [(own) => void (api = own)] });
+	const inChange = async () => {
+		const done = s.enter("/resume");
+		for (let n = 0; n < 2; n++) api.sendUserMessage("lost");
+		await done; // there is no other session
+	};
+	await inChange();
+	api.sendUserMessage("goes");
+	await until("the text", async () => (await s.onRoam()).join() === "goes");
+	await inChange();
+	assert.equal(s.count(`${DROPPED}The session changes now.`), 2);
+});
 test("a text of an extension that waits in pi while the change starts: dropped too", async (t) => {
 	let api;
 	const wait = Promise.withResolvers();
