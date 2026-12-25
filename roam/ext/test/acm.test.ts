@@ -260,4 +260,10 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 	await ask(messages, { ...agent("acm_read"), entries });
 	assert.equal(reads, 2, "an id is read 1 time");
 	assert.equal(await ask([messages[0]], {}), undefined);
+
+	// A provider can use the id of a call again, so the time of the result is a part of its key.
+	const again = { ...messages[1], timestamp: 2 };
+	const both = { ...agent("acm_read"), entries: async () => ({ items: [{ id: 12, model: [again] }, { id: 7, model: [messages[1]] }] }) };
+	const texts = (await ask([messages[1], again], both))?.map((message) => textOf(message));
+	assert.deepEqual(texts?.map((text) => text.match(/"id":(\d+)/)?.[1]), ["7", "12"]);
 });

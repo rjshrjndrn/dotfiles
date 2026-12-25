@@ -51,7 +51,6 @@ export function skillFilter(name: string): Extension {
 			"Search the skills that are hidden in this project by plain words about the task. " +
 			"Returns the best matches with name, score, SKILL.md path and description. Read the SKILL.md to use a skill.",
 		direct: true,
-		replay: "safe",
 		parameters: {
 			type: "object",
 			properties: {

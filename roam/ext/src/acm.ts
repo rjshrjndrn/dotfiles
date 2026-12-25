@@ -17,6 +17,7 @@ function onlyText({ content }: Result) {
 	const alone = !second || (!third && second.type === "text" && second.text.startsWith("<harness>\n"));
 	return first?.type === "text" && alone ? first.text : undefined;
 }
+/** The key of a result. A provider can use the id of a call again. */
 const callOf = ({ toolCallId, timestamp }: Result) => `${toolCallId} ${timestamp}`;
 
 /** The places of `pattern`, each with the text around it on its line. */
@@ -75,7 +76,6 @@ export function acm(name: string, limits?: Limits): Extension {
 			"Read an old tool result of this conversation that you see only the start of, by the id in its last line. " +
 			"Give `pattern` (plain text) for the places that have it, or `offset` and `limit` (characters).",
 		direct: true,
-		replay: "safe",
 		parameters: {
 			type: "object",
 			properties: {
