@@ -46,6 +46,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const notice = (text) => void ui?.notify(clean(text), "warning");
 	const unanswered = new Map();
 	const back = [];
+	/** Notices of commands that a loss cut off. A new attach clears the screen, so they come after it. */
+	const late = [];
 	/** The unconfirmed texts in the editor. An Enter that the user typed for a menu or a draft must not send them. */
 	const held = {
 		...{ count: 0, armed: false },
@@ -119,7 +121,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		const told = { notice, unanswered, giveBack, known, moved: move };
 		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...told });
 		agent.streamFunction = blocked;
-		does = actions({ link, agent, notice, ui: () => ui });
+		does = actions({ link, agent, notice, ui: () => ui, later: (text) => late.push(text) });
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
@@ -184,6 +186,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			held.set(held.count + lost.length);
 			await newSession();
 			notice("Connected again.");
+			for (const text of late.splice(0)) notice(text);
 			const look = "They can still come. Look in the session before you send them again.";
 			if (held.count > 0) notice(`Roam did not confirm ${held.count} messages. ${look}`);
 			void start();

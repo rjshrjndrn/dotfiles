@@ -75,7 +75,7 @@ export class RoamAgent {
 		this.#idle.resolve();
 		this.sessionId = sessionManager.getSessionId();
 		this.state = {
-			...{ systemPrompt: "", model, thinkingLevel: "off", tools: [], isStreaming: false },
+			...{ systemPrompt: "", model: { ...model, id: "…" }, thinkingLevel: "off", tools: [], isStreaming: false },
 			...{ messages: sessionManager.buildSessionContext().messages, streamingMessage: undefined },
 			...{ pendingToolCalls: new Set(), errorMessage: undefined },
 		};
@@ -103,6 +103,8 @@ export class RoamAgent {
 	}
 	/** The result of `work`; undefined when this agent ends first. A call to Roam can wait 60 s after a loss. */
 	orOver = (work) => Promise.race([work, this.#gone.promise]);
+	/** The same for a command: it fails when this agent ends first. */
+	orFail = (work) => Promise.race([work, this.#gone.promise.then(() => Promise.reject(new Error(NO_LINK)))]);
 	end() {
 		// pi takes "Working" from the screen only at this event, and the new session does not send it.
 		if (this.state.isStreaming && !this.over)
@@ -156,12 +158,19 @@ export class RoamAgent {
 			return [{ type: "thinking_level_changed", level: this.state.thinkingLevel }]; // pi draws the footer again
 		});
 	}
+	/** Waits until the model of the active branch is here and on the screen: after a move, it comes later than the branch. */
+	async modelKnown() {
+		for (let n = 0; n < 250 && !this.over && !this.#models.has(this.#key); n++) await sleep(20);
+		if (!this.#models.has(this.#key)) throw new Error("it did not tell the model of this branch");
+		await this.#queue;
+	}
 	/**
 	 * Sets what `next` makes of the model of now. Each one waits for the value of the one before: 2 fast presses of
 	 * Shift+Tab go 2 levels.
 	 */
 	setModel(next) {
 		const work = this.#setting.then(async () => {
+			await this.modelKnown();
 			const key = this.#key;
 			const wanted = next(this.#models.get(key) ?? { thinking: "medium" }); // as Roam, for a session without a model
 			await this.#link.branch(key).setModel(wanted);
@@ -169,14 +178,14 @@ export class RoamAgent {
 			for (let n = 0; n < 50 && !isDeepStrictEqual(this.#models.get(key), wanted); n++) await sleep(20);
 		});
 		this.#setting = work.catch(() => {});
-		return this.orOver(work);
+		return this.orFail(work);
 	}
 	/** Tells pi that the name of the session is new; it reads the name from `sessionManager`. */
 	showName() {
 		this.#show(() => [{ type: "session_info_changed" }]);
 	}
 	/** Ends when Roam compacted the active branch. The notices come from its view (pump.mjs). */
-	compact = (instructions) => this.orOver(this.#link.branch(this.#key).compact(instructions));
+	compact = (instructions) => this.orFail(this.#link.branch(this.#key).compact(instructions));
 	/** Roam's model for pi. One that Roam does not list has no context window here. */
 	#shown({ provider, model }) {
 		const listed = this.#link.models().find((info) => info.provider === provider && info.model === model);

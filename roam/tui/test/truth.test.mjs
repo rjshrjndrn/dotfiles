@@ -90,7 +90,7 @@ test("footer: a model that Roam does not list, and no model", async () => {
 		await until(id, () => state.model.id === id);
 		return [state.model.contextWindow, state.thinkingLevel];
 	};
-	assert.deepEqual(await shown("no-model"), [0, "off"]);
+	assert.deepEqual(await shown("…"), [0, "off"]); // no value yet
 	tell(model("gone\x1b[2J", "max"));
 	assert.deepEqual(await shown("gone"), [0, "max"]);
 	tell(null);
@@ -125,9 +125,9 @@ const command = (text, who = terminal) => {
 	return who.editor.onSubmit(text);
 };
 /** Shift+Tab, Ctrl+L: pi's own handler must not run. */
-const press = (key) => {
-	terminal.editor.onAction(key, () => assert.fail(`pi got ${key}`));
-	terminal.editor.actionHandlers.get(key)();
+const press = (key, who = terminal) => {
+	who.editor.onAction(key, () => assert.fail(`pi got ${key}`));
+	return who.editor.actionHandlers.get(key)();
 };
 /** The model of the active branch on Roam, read again by the second client: "model level". */
 const onRoam = () => {
@@ -223,25 +223,76 @@ test("without a connection, a command says so", async () => {
 	await other.close();
 	mine();
 });
-test("a command during a move goes to the new branch", async () => {
-	await session.prompt("before the move");
+/** Starts a move to the first entry, and types the command before the move is done. `onModel`: how the model of a branch comes. */
+async function inMove(text, onModel) {
+	const sent = [];
+	const branch = (key) => {
+		const real = link.branch(key);
+		const setModel = (model) => sent.push(key) && real.setModel(model);
+		return { ...real, setModel, onModel: (on) => onModel(key, real, on) };
+	};
 	const old = link.main();
-	const to = [];
-	const branch = (key) => ({ ...link.branch(key), setModel: async () => void to.push(key) });
 	const other = await openTerminal({ ...link, branch });
 	await until("the start", () => other.agent.hasTree && other.agent.state.model.id === "faux-1");
 	const moved = other.session.navigateTree(other.sessionManager.getEntries()[0].id, {});
-	await command("/model thinking", other);
+	const done = command(text, other);
 	assert.equal((await moved).cancelled, false);
 	assert.notEqual(link.main(), old);
-	assert.deepEqual(to, [link.main()]);
+	return { other, old, sent, done };
+}
+/** The model of a branch that another move made comes 300 ms late. */
+const late = (first) => async (key, real, on) => {
+	if (key !== first) await new Promise((resolve) => setTimeout(resolve, 300));
+	return real.onModel(on);
+};
+test("a command during a move: it goes to the new branch, with the level of that branch", async () => {
+	await session.prompt("before the move");
+	for (const [text, want] of [["/model thinking", "faux-thinking high"], ["/thinking low", "faux-thinking low"]]) {
+		await peer.branch(link.main()).setModel(model("faux-1", "high"));
+		await got("faux-1 high");
+		const { other, sent, done } = await inMove(text, late(link.main()));
+		await done;
+		if (text.startsWith("/model")) assert.equal(await onRoam(), want);
+		else assert.deepEqual([other.notices, sent], [["This model has no thinking levels."], []]);
+		await other.session.prompt("after the move"); // or the next move makes no new branch
+		await other.close();
+	}
+});
+test("a command during a move, and the model of the branch does not come: a notice, and Roam is unchanged", async () => {
+	const first = link.main();
+	const never = async (key, real, on) => (key === first ? real.onModel(on) : undefined);
+	const { other, sent, done } = await inMove("/model thinking", never);
+	const before = await onRoam();
+	await done;
+	assert.deepEqual(other.notices, ["Roam did not change the model: it did not tell the model of this branch"]);
+	assert.deepEqual([sent, await onRoam()], [[], before]);
+	await other.session.prompt("after the 3rd move");
+	await other.close();
+});
+test("a command, and the connection ends before the answer: after the new attach, a notice says so", async () => {
+	const branch = (key) => ({ ...link.branch(key), setModel: () => new Promise(() => {}) });
+	const other = await openTerminal({ ...link, branch });
+	await until("the model", () => other.agent.state.model.id === "faux-1");
+	const done = command("/model thinking", other);
+	await new Promise(setImmediate);
+	other.lose();
+	await done;
+	await other.show(await other.read(link));
+	assert.equal(other.notices.at(-1), "The connection ended before Roam answered. Look if it did change the model.");
 	await other.close();
 	link.close();
 	await link.closed;
-	await terminal.close();
+	await terminal.close(); // it did not follow the moves
 	await attached();
 });
 
+test("a branch without a model: /model takes the level medium", async () => {
+	await peer.branch(link.main()).setModel(null);
+	await sees("no-model");
+	await command("/model thinking");
+	assert.equal(await onRoam(), "faux-thinking medium");
+	await sees("faux-thinking • medium");
+});
 test("/name: the footer shows Roam's name, live; /name alone tells it", async () => {
 	await sees("• Demo");
 	await command("/name  My\n new\x1b[2J name ");

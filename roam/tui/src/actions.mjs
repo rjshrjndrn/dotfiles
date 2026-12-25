@@ -23,8 +23,8 @@ export function find(rows, words) {
 	return rows.filter(([label]) => text.split(/\s+/).every((word) => label.toLowerCase().includes(word)));
 }
 
-/** The rows of deny.mjs with "roam", by command or key. Each gets the words after the command. `ui()`: pi's dialogs. */
-export function actions({ link, agent, notice, ui }) {
+/** The rows of deny.mjs with "roam", by command or key. Each gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. */
+export function actions({ link, agent, notice, ui, later }) {
 	const configure = (what, does, may = () => link.mayConfigure()) => async (words = "") => {
 		await agent.moving; // a command typed during a move is for the new branch
 		if (!agent.connected) return notice(NO_LINK);
@@ -32,7 +32,8 @@ export function actions({ link, agent, notice, ui }) {
 		try {
 			await does(words);
 		} catch (error) {
-			if (!agent.over) notice(`Roam did not ${what}: ${error.message}`);
+			if (agent.connected) notice(`Roam did not ${what}: ${error.message}`);
+			else later(`The connection ended before Roam answered. Look if it did ${what}.`);
 		}
 	};
 	/** The value of the row that the user means; undefined after Esc or a notice. */
@@ -45,6 +46,7 @@ export function actions({ link, agent, notice, ui }) {
 	};
 	const changeLevel = (does) =>
 		configure("change the thinking level", async (words) => {
+			await agent.modelKnown();
 			if (agent.state.model.reasoning) await does(words);
 			else notice("This model has no thinking levels.");
 		});
@@ -64,7 +66,7 @@ export function actions({ link, agent, notice, ui }) {
 		await agent.setModel((now) => ({ ...now, thinking: after(now.thinking) }));
 	});
 	const compact = configure("compact the conversation", (words) => agent.compact(words || undefined));
-	const rename = configure("rename this session", (words) => agent.orOver(link.rename(line(words))), () => link.mayRename());
+	const rename = configure("rename this session", (words) => agent.orFail(link.rename(line(words))), () => link.mayRename());
 	return {
 		...{ "/compact": compact, "/name": (words) => (words ? rename(words) : notice(`Session name: ${link.name()}`)) },
 		...{ "/model": selectModel, "app.model.select": () => selectModel() },
