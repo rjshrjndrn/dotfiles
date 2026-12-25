@@ -11,6 +11,8 @@ export async function startProxy(url) {
 		refuse: false,
 		/** The token of a new connection is wrong. */
 		expired: false,
+		/** A login page before Roam answers each PUT and GET. */
+		login: false,
 		/** The number of connections that got through to the server. */
 		opened: 0,
 		cut() {
@@ -28,12 +30,18 @@ export async function startProxy(url) {
 		proxy.opened++;
 		const roam = net.connect(port, hostname);
 		for (const end of [client, roam]) pairs.add(end.on("error", () => {}));
-		client.once("data", (first) => {
-			// Roam accepts only its own address as the host.
-			let head = first.toString("latin1").replace(/^Host: .*$/im, `Host: ${hostname}:${port}`);
+		client.on("data", (bytes) => {
+			if (!proxy.up) return;
+			// Each request of a connection: Roam accepts only its own address as the host.
+			let head = bytes.toString("latin1");
+			if (!/^(GET|PUT) \S+ HTTP/.test(head)) return proxy.login || roam.write(bytes);
+			if (proxy.login) {
+				const answer = head.startsWith("PUT") ? "303 See Other\r\nLocation: /login" : "200 OK";
+				return client.end(`HTTP/1.1 ${answer}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+			}
+			head = head.replace(/^Host: .*$/im, `Host: ${hostname}:${port}`);
 			if (proxy.expired) head = head.replace(/Bearer \S+/, "Bearer expired");
 			roam.write(Buffer.from(head, "latin1"));
-			client.on("data", (bytes) => proxy.up && roam.write(bytes));
 		});
 		roam.on("data", (bytes) => proxy.down && client.write(bytes));
 		client.on("close", () => proxy.up && roam.destroy());

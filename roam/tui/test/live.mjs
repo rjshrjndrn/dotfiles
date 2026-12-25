@@ -17,9 +17,9 @@ export const UNCONFIRMED =
 /**
  * A server, another client on it, and a terminal behind the proxy. `role`: the terminal belongs to a person with this
  * role in the place with all sessions. `opened(link)`: after each attach, before the first read. `factories`, `extensions`: see openTerminal. `limit`: see attach.
- * `files`: path -> text; the session works in a folder with them.
+ * `files`: path -> text; the session works in a folder with them. `signedIn`: the token is of a sign-in, as that of a user.
  */
-export async function open(t, script, { role, opened = () => {}, factories, extensions, limit, files, ...options } = {}) {
+export async function open(t, script, { role, opened = () => {}, factories, extensions, limit, files, signedIn, ...options } = {}) {
 	const roam = await startRoam(script, options);
 	if (files) {
 		const folder = join(roam.dataDir, "work");
@@ -33,7 +33,7 @@ export async function open(t, script, { role, opened = () => {}, factories, exte
 		const input = { model: roam.model, location: { kind: "folder", location: { machine, folder } } };
 		Object.assign(roam, { session: await roam.make("In a folder", { input }), folder, machine });
 	}
-	const token = role ? await roam.tokenOf(role, roam.pi) : roam.token;
+	const token = role ? await roam.tokenOf(role, roam.pi) : signedIn ? (await roam.page()).token : roam.token;
 	const proxy = await startProxy(roam.url);
 	const peer = await attach(roam);
 	let view;

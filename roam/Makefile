@@ -23,5 +23,5 @@ demo: ## Run the terminal in a private tmux and check the screen
 page: ## Check that Roam's web page follows a move (needs Firefox)
 	@$(CLEAN) $(TEST) tui/test/page.mjs
 
-model: ## Check the 5 models (model/check.sh all: also the large ones)
+model: ## Check the models (model/check.sh all: also the large ones)
 	@tla-gate/model/check.sh && ext/model/check.sh && model/check.sh

@@ -5,6 +5,7 @@ import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
 import { inTime } from "./connection.mjs";
 import { apply, CHANGES, EXTENSION, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
+import { Images } from "./images.mjs";
 import { Labels, roamNames } from "./mentions.mjs";
 import { clean, historyEnd, line, messagesOf } from "./mirror.mjs";
 import { queued } from "./pump.mjs";
@@ -89,6 +90,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		if (mayBeSent) held.set(held.count + 1);
 		notice(why);
 	};
+	const tell = (text) => (agent.connected ? notice : later)(text);
 	/** The first Enter only gives the text back; the next one sends it. */
 	const holdsBack = (text, mentions) => {
 		if (!held.armed) {
@@ -130,11 +132,21 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		labels.add(mention);
 		return true;
 	};
+	const images = new Images({
+		...{ labels, notice, tell, shut: () => agent.shut },
+		async send(name, bytes, label, signal) {
+			const asked = agent;
+			const file = await asked.inTime(now.link.newFile(name));
+			await asked.inTime(file.put(bytes, signal));
+			return file.mention(label);
+		},
+	});
+	const paste = (path, draft) => images.paste(path, draft);
 	let editor;
 	const onStart = ({ reason }, ctx) => {
 		ui.addAutocompleteProvider((own) => roamNames(own, { ask, take }));
 		ui.setEditorComponent((tui, theme, keybindings) => {
-			editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does });
+			editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does, paste });
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())
@@ -211,7 +223,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
 		});
-		joinRoam({ session, agent, link, notice, once, holdsBack, enterOf: enterFor(link.session), giveBack: user.giveBack });
+		joinRoam({ session, agent, link, notice, once, holdsBack, images, enterOf: enterFor(link.session), giveBack: user.giveBack });
 		keepEditor(session);
 		return { session, services, extensionsResult: resourceLoader.getExtensions(), diagnostics: services.diagnostics };
 	};
@@ -269,6 +281,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			known = nothing(); // each session counts its entries from the start
 			const names = labels.of([...back, ui.getEditorText()].join("\n")).length;
 			labels.clear();
+			images.drop();
 			await newSession();
 			if (names > 0) notice("The names after @ in the editor are plain words now: they are of the other session.");
 			late.length = 0; // a call to the old session goes on there

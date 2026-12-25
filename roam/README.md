@@ -30,16 +30,16 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
   pi-roam keeps its own editor, so `footer.ts` can miss the folder, branch, session name, tok/s and `@` search. tmux gets "running" and "done" for the runs of all people, and keeps its last state in a lost connection and after `kill -9`. pi's `tla-gate.ts` blocks nothing here: the tools run on Roam.
   A text that an extension sends goes to Roam as your prompt, but not while the session changes or without a connection. Its own messages, entries and pictures do not go.
 - `/` lists the commands. `@` lists the files and skills of the agent, never files of this machine: the model gets the text of a name that you select. A name that you type or change is plain words. `/skill:name` sends a skill. Other actions show "Not in pi-roam yet", or the right that you do not have. Send chat messages on the web page.
+- Ctrl+V pastes an image (max 20 MB, 4 in a message). It goes to Roam at once, and the text gets `@image 1`. Enter before Roam has it: a notice; the next Enter sends the text without it. The clipboard is of the machine that runs this program, so over ssh it is not yours.
 
 ## Good to know
 
 - **Another client moves the session:** the program ends. In a lost connection it stays, and shows the new branch.
 - **Esc with queued messages:** Roam keeps them; take them back on the web page. A Stop during an attach can hide some.
-- **Lost connection:** found in 45 s. The program attaches again, and ends only if Roam refuses you. Menus close; the editor text stays.
+- **Lost connection:** found in 45 s. The program attaches again, and ends only if Roam refuses you. Menus close; the editor text stays. After a command without an answer, a notice tells you to look if Roam did it.
 - **Messages that Roam did not confirm** come back before your draft. They can still come late: look first. The first Enter shows a notice; the next Enter sends them. Before that, you cannot change the session.
 - **Compaction:** the screen keeps all messages; the model gets a summary. Without a run, Esc cancels it for all, also one of another person. The percent in the footer is old until the next answer.
 - **While the session changes,** no text goes to Roam. It waits in the editor, and you send it with Enter. Esc still stops the run of the old session.
   Each call that Roam does not answer ends after 45 s, and a change is some calls, one after the other: the sum can be longer. Then you stay here, and `/resume` shows a session that came late. A command that you type after such a text is a part of it, so it goes to the model.
-- **A command in a lost connection:** a notice after the new attach tells you to look if Roam did it.
 
 Tests: `make test`, `make demo` (private tmux) and `make page` (Firefox). After an update of pi, `make test` names each new action without a rule in `tui/src/deny.mjs`.

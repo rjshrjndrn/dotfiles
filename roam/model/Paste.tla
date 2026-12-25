@@ -68,15 +68,15 @@ P: while (TRUE) {
         else {
           sends := sends + 1;
           sent := sent \cup {[n |-> sends, in |-> session, text |-> text, has |-> IF CheckOwn THEN ready \cap text ELSE ready, told |-> told]};
-          text := {}; ready := {};
+          text := {}; ready := {}; told := {};
           \* Also an upload whose label is not in the text any more.
           up := IF CheckOwn THEN Drop(Image) ELSE up;
         }
       }
-    } or { \* another session. The text stays, its names are plain words, and a notice tells it.
+    } or { \* another session. The text stays; the next Enter tells of each image in it.
       await session < MaxSession;
       session := session + 1;
-      told := told \cup text; ready := {};
+      told := {}; ready := {};
       up := IF CheckOwn THEN Drop(Image) ELSE up;
     } or { \* Roam gives a queued text back. The labels without an image went out of it at the Enter.
       with (m \in sent) {
@@ -103,7 +103,7 @@ U: while (TRUE) {
       await self \in late;
       late := late \ {self};
       if (up[self] = "put" \/ ~CheckOwn) {
-        up[self] := "ready"; ready := ready \cup {self};
+        up[self] := "ready"; ready := ready \cup {self}; told := told \ {self};
       };
     } or { \* an error, a loss of the connection
       await Goes(self);
@@ -165,12 +165,12 @@ Person == /\ \/ /\ \E i \in {x \in Image : up[x] = "no" /\ \A y \in 1..(x-1) : u
                              /\ sent' = (sent \cup {[n |-> sends', in |-> session, text |-> text, has |-> IF CheckOwn THEN ready \cap text ELSE ready, told |-> told]})
                              /\ text' = {}
                              /\ ready' = {}
+                             /\ told' = {}
                              /\ up' = IF CheckOwn THEN Drop(Image) ELSE up
-                             /\ told' = told
                 /\ UNCHANGED <<session, backs, home>>
              \/ /\ session < MaxSession
                 /\ session' = session + 1
-                /\ told' = (told \cup text)
+                /\ told' = {}
                 /\ ready' = {}
                 /\ up' = IF CheckOwn THEN Drop(Image) ELSE up
                 /\ UNCHANGED <<sends, backs, text, home, sent>>
@@ -189,23 +189,24 @@ Upload(self) == /\ \/ /\ up[self] = "attach"
                             THEN /\ ready' = (ready \cup {self})
                             ELSE /\ TRUE
                                  /\ ready' = ready
-                      /\ UNCHANGED <<onRoam, late>>
+                      /\ UNCHANGED <<told, onRoam, late>>
                    \/ /\ up[self] = "put" /\ self \notin onRoam
                       /\ onRoam' = (onRoam \cup {self})
                       /\ late' = (late \cup {self})
-                      /\ UNCHANGED <<ready, up>>
+                      /\ UNCHANGED <<ready, told, up>>
                    \/ /\ self \in late
                       /\ late' = late \ {self}
                       /\ IF up[self] = "put" \/ ~CheckOwn
                             THEN /\ up' = [up EXCEPT ![self] = "ready"]
                                  /\ ready' = (ready \cup {self})
+                                 /\ told' = told \ {self}
                             ELSE /\ TRUE
-                                 /\ UNCHANGED << ready, up >>
+                                 /\ UNCHANGED << ready, told, up >>
                       /\ UNCHANGED onRoam
                    \/ /\ Goes(self)
                       /\ up' = [up EXCEPT ![self] = "failed"]
-                      /\ UNCHANGED <<ready, onRoam, late>>
-                /\ UNCHANGED << session, sends, backs, text, told, home, sent >>
+                      /\ UNCHANGED <<ready, told, onRoam, late>>
+                /\ UNCHANGED << session, sends, backs, text, home, sent >>
 
 Clock == /\ \E i \in {x \in Image : Goes(x)}:
               /\ Limit

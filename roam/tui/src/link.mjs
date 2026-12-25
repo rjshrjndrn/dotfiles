@@ -276,6 +276,20 @@ export async function attach({ session, limit, ...server }) {
 			const named = (skills() || []).map((skill) => ({ ...skill, score: rankLabel(query, skill.label) }));
 			return [...paths, ...named.filter(({ score }) => score > 0)].sort((a, b) => b.score - a.score);
 		},
+		/** A place on Roam for 1 file of a message. Only the end of `put` is a proof that Roam has the file. */
+		async newFile(name) {
+			if (!place) throw new Error("the session has no folder");
+			const { machine } = place.location;
+			const file = await place.files.attach({ name }, ctx);
+			return {
+				async put(body, signal) {
+					const address = new URL(file.url, server.url.replace(/^ws/, "http"));
+					const { ok, status } = await fetch(address, { method: "PUT", body, signal, redirect: "error" });
+					if (!ok) throw new Error(`its answer was ${status}`);
+				},
+				mention: (label) => mentionPart(NAMES.FileMention, { machine, path: file.path }, label),
+			};
+		},
 		/** The id of the session. */
 		session,
 		sessions: () => sessionsOf(host),

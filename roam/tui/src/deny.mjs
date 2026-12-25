@@ -108,8 +108,11 @@ export function refusedInput(text) {
 export class RoamEditor extends CustomEditor {
 	#back;
 	#held;
-	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does }) {
+	#paste;
+	/** `paste(path, draft)`: see images.mjs. */
+	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does, paste }) {
 		super(tui, theme, keybindings);
+		this.#paste = paste;
 		this.#back = back;
 		this.#held = held;
 		let submit;
@@ -139,7 +142,6 @@ export class RoamEditor extends CustomEditor {
 			escape();
 		};
 		Object.defineProperty(this, "onEscape", { get: () => escape && onEscape, set: (handler) => (escape = handler) });
-		this.onPasteImage = () => notice(refuse("image paste").text);
 		const set = this.actionHandlers.set.bind(this.actionHandlers);
 		this.actionHandlers.set = (key, handler) => {
 			const refusal = () => notice((KEYS[key] ?? refuse(key)).text);
@@ -162,6 +164,13 @@ export class RoamEditor extends CustomEditor {
 	/** pi closes the list when it gets a source. */
 	closeList() {
 		if (this.isShowingAutocomplete()) super.setAutocompleteProvider(this.#names);
+	}
+	/** pi's Ctrl+V gives a text, or the path of the file that it made for an image. */
+	insertTextAtCursor(text) {
+		const label = this.#paste(text, this.getExpandedText());
+		const { line, col } = this.getCursor();
+		const space = /\S$/.test(this.getLines()[line].slice(0, col)) ? " " : "";
+		super.insertTextAtCursor(label ? `${space}@${label} ` : (label ?? text));
 	}
 	/** Not sooner: at the end of an external editor, pi sets its text in place of all that is here. */
 	render(width) {

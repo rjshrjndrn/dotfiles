@@ -472,7 +472,7 @@ export class RoamAgent {
 }
 
 /** Joins a real AgentSession to its RoamAgent: the "roam" members of deny.mjs, and the refusals. */
-export function joinRoam({ session, agent, link, notice, once, holdsBack, enterOf, giveBack }) {
+export function joinRoam({ session, agent, link, notice, once, holdsBack, images, enterOf, giveBack }) {
 	const own = {
 		prompt: session.prompt.bind(session),
 		waitForIdle: session.waitForIdle.bind(session),
@@ -512,7 +512,10 @@ export function joinRoam({ session, agent, link, notice, once, holdsBack, enterO
 			return origin.run({ extension: true }, () => send(text, options));
 		}
 		const { meant, mentions } = enterOf(text);
-		if (meant && !agent.shut && holdsBack(text, mentions)) return;
+		if (meant && !agent.shut) {
+			text = images.enter(text, mentions, (why) => void giveBack(text, { why, mentions }));
+			if (text === undefined || holdsBack(text, mentions)) return;
+		}
 		let own = { text, mentions };
 		if (meant && (before || text.startsWith("/skill:"))) {
 			const turn = Promise.resolve(before).then(() => named(text, mentions));

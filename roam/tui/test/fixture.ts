@@ -90,10 +90,11 @@ if (import.meta.main) {
 		...["FIVE: an answer after the stop.", slowTool, "SEVEN: the last answer."],
 	];
 	const roam = await startRoam(script, { plugins, compactMs: Number(process.env.COMPACT_MS ?? 0) });
-	const { url, token, session } = roam;
+	const { url, session, dataDir } = roam;
+	const { token } = await roam.page(); // a sign-in, as a user has: an upload needs one
 	const reader = await roam.tokenOf("viewer");
 	const proxy = await startProxy(url);
-	writeFileSync(process.env.CONN!, `URL=${proxy.url}\nROAM_URL=${url}\nSESSION=${session}\nPI_ROAM_TOKEN=${token}\nREADER_TOKEN=${reader}\n`, { mode: 0o600 });
+	writeFileSync(process.env.CONN!, `URL=${proxy.url}\nROAM_URL=${url}\nSESSION=${session}\nPI_ROAM_TOKEN=${token}\nREADER_TOKEN=${reader}\nDATA_DIR=${dataDir}\n`, { mode: 0o600 });
 	process.on("SIGUSR2", () => (proxy.refuse = !proxy.refuse) && proxy.cut());
 	process.on("SIGALRM", () => (proxy.down = false));
 	process.on("SIGHUP", () => {

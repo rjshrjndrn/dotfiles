@@ -4,12 +4,23 @@
 cd "$(dirname "$0")" || exit 1
 work=$(mktemp -d)
 export CONN="$work/conn" TERM=xterm-256color
-unset ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY TMUX
+unset ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY TMUX WAYLAND_DISPLAY
 node=(node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register)
 fail=0 server= ext=
 PRINT="This text was in the editor:"
 # Not a mise shim: with this empty home, each call of a shim takes much time.
 tmux=$(type -ap tmux | grep -v /mise/shims/ | head -1)
+# A clipboard with an image, for pi's Ctrl+V. pi writes the image to a file in TMPDIR.
+mkdir "$work/bin" "$work/tmp"
+cat > "$work/bin/xclip" <<'CLIP'
+#!/bin/sh
+case "$*" in
+*TARGETS*) echo image/png ;;
+*image/png*) echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII= | base64 -d ;;
+*) exit 1 ;;
+esac
+CLIP
+chmod +x "$work/bin/xclip"
 tm() { "$tmux" -S "$work/tmux" -f /dev/null "$@"; }
 # The next start needs the end of the old server.
 tm_end() { local pid; pid=$(tm display -p '#{pid}'); tm kill-server; while kill -0 "$pid" 2>/dev/null; do sleep 0.05; done; }
@@ -32,7 +43,7 @@ refusals() { [ "$(tm capture-pane -p -S - -t demo | grep -cF "This Roam server h
 # start [reader|list]: the program, as the owner or as a person who may only read. list: without a session id. $ext: more options
 start() {
 	id='--session "$SESSION"'; [ "$1" = list ] && id=
-	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; $([ "$1" = reader ] && echo 'PI_ROAM_TOKEN=$READER_TOKEN;') exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" $id $ext'; echo EXIT \$?; exec cat"
+	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; $([ "$1" = reader ] && echo 'PI_ROAM_TOKEN=$READER_TOKEN;') DISPLAY=:0 PATH=\"$work/bin:\$PATH\" TMPDIR=\"$work/tmp\" exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" $id $ext'; echo EXIT \$?; exec cat"
 	tm set -g escape-time 0
 }
 stop() { tm kill-server 2>/dev/null; [ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; }; rm -rf "$work"; }
@@ -99,7 +110,6 @@ key '/settings' Enter; refused /settings "Not in pi-roam yet: /settings"
 key '/clone' Enter; refused /clone "This server has no fork."
 key '/skill:nope' Enter; refused "/skill: with an unknown name" 'Roam has no skill "nope".'; key C-u
 key '!ls /' Enter; refused '!command' "Not in pi-roam yet: !command"
-key C-v; refused "image paste" "Not in pi-roam yet: image paste"
 has "Session name set"; [ $? = 1 ]; result $? "no false success line"
 key '/tree' Enter; see "tree drawn" "Session Tree"
 key Up Up Enter; refused "tree select without the plugin" "This Roam server has no tree plugin."
@@ -124,9 +134,13 @@ gone "Esc: idle" "Working"
 gone "Esc: no queued text on the screen, so not in the editor" "STEER TEXT"
 hasnt "QUEUED TEXT"; result $? "Esc: the 2nd text is not there too"
 peer returned 2; result $? "Esc: another client reads 2 withdrawn messages"
-key 'after the stop' Enter; see "the next prompt works" "FIVE: an answer after the stop."
+key 'after the stop' C-v; until_ok typed 'after the stop @image 1'; result $? "Ctrl+V: the image has a name in the text" 20
+until_ok eval '(. "$CONN"; ls "$DATA_DIR"/../home/.local/share/pi/uploads/*/*-image.png) >/dev/null 2>&1'; result $? "Ctrl+V: Roam has the file"
+[ -z "$(find "$work/tmp" -name "pi-clipboard-*")" ]; result $? "Ctrl+V: no file of the image stays on this machine"
+sleep 0.5 # the answer to the upload
+key Enter; see "the next prompt works" "FIVE: an answer after the stop."
 hasnt "Working" || gone "idle again" "Working"
-[ "$(peer users)" = "zero, sent before the terminal|first, typed here|third, from another client|run the slow tool|after the stop" ]
+[ "$(peer users)" = "zero, sent before the terminal|first, typed here|third, from another client|run the slow tool|after the stop @image 1" ]
 result $? "Roam has the prompts, without the 2 withdrawn texts"
 key '/quit' Enter; see "quit" "EXIT 0"
 calls=$(screen | grep -o 'local model calls = [0-9]*')
@@ -234,7 +248,7 @@ peer compact & compact=$!
 see "a compaction of another client" "Roam compacts the conversation."; key Escape; see "Esc cancels it" "A compaction on Roam ended without a summary."
 wait "$compact"; result $? "the other client gets its answer"
 hasnt "Session Tree"; result $? "that Esc does not count for the tree" 20
-agent=$(ls -d "${TMPDIR:-/tmp}/$(screen | grep -o 'pi-roam-tui-[A-Za-z0-9]*' | tail -1)/agent")
+agent=$(ls -d "$work/tmp/$(screen | grep -o 'pi-roam-tui-[A-Za-z0-9]*' | tail -1)/agent")
 [ -s "$agent/keybindings.json" ] && ! grep -rqs -e sk-false-key -e his "$agent" && [ ! -e "$work/ran" ]; result $? "nothing else of his folder is here"
 key '/quit' Enter; see "quit" "EXIT 0"; tm_end
 # With his keys, no key shows the thinking. This key tells the state at the start.
@@ -309,7 +323,7 @@ for name in footer tmux-attention; do ext="$ext --extension ../../../pi/.pi/agen
 # states <words>: what tmux-attention.ts told tmux since the last call; its exact order
 states() { until_ok eval '[ "$(tr "\n" " " <"$work/states")" = "'"$1"' " ]'; result $? "$2: tmux gets '$1'"; : >"$work/states"; }
 serve
-start; see "footer.ts: Roam's model" "faux-1"; see "the notice" "pi-roam keeps its editor. footer.ts shows less."
+start; see "footer.ts: Roam's model" "faux-1"; see "the notice" "pi-roam keeps its editor. An extension shows less."
 key 'mine' Enter; see "an own run" "ONE: the first answer."; states "start running done" "an own run"
 peer send "of another client"; see "a run of another client" "TWO: the second answer."; states "running done" "a run of another client"
 key '/quit' Enter; see "quit" "EXIT 0"; states "exit" "quit"

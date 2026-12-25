@@ -27,6 +27,7 @@ export class Labels {
 		this.clear();
 		return mentions;
 	}
+	has = (label) => this.#mentions.has(label);
 	clear() {
 		this.#mentions.clear();
 	}
