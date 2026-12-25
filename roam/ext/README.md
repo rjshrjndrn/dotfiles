@@ -51,7 +51,7 @@ Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
 
 - `/cc NAME` asks for the value, `/cc -d NAME` removes it, `/cc` shows the names. You need the right of an editor.
 - **Never write a value after the name,** and never type `/cc` on the web page or in a terminal without this extension.
-  There it is a message to the model.
+  There it is a message to the model, and Roam lets no plugin refuse it. If you did it, make a new secret at its source.
 - The value is only in the memory of the worker. Roam stops an idle worker after 5 minutes. Then a command with the name
   is blocked: "secret NAME lost: /cc NAME". Give the value again.
 - After `/cc -d NAME`, and in a copy of the session, such a command is blocked too.
