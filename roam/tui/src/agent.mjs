@@ -42,6 +42,8 @@ export class RoamAgent {
 	/** The newest state of each branch. */
 	#views = new Map();
 	#returned = new Map();
+	/** The last notice of withdrawn texts, by branch. A new screen has none, so this is not in `known`. */
+	#told = new Map();
 	#known;
 	/** Stops and moves of this terminal that go on. */
 	#open = 0;
@@ -51,7 +53,7 @@ export class RoamAgent {
 
 	/**
 	 * `unanswered`: texts without an answer from Roam, by request id. `giveBack(text, why, mayBeSent)`: to the editor. `known`: what
-	 * the user knows of the branches, also from before a loss: the last notice, the last run, the entries. `moved()`:
+	 * the user knows of the branches, also from before a loss: the last run, the entries. `moved()`:
 	 * another client moved the session to another branch.
 	 */
 	constructor({ link, key, branches, model, sessionManager, notice, unanswered, giveBack, known, moved }) {
@@ -185,8 +187,8 @@ export class RoamAgent {
 		const here = `${count}. Take them back on the web page.`;
 		const there = `${count} of another branch: ${said}. Go to it with /tree, and take them back on the web page.`;
 		const text = items.length === 0 ? "" : key === this.#key ? here : there;
-		if (text && text !== this.#known.told.get(key)) this.#notice(text);
-		this.#known.told.set(key, text);
+		if (text && text !== this.#told.get(key)) this.#notice(text);
+		this.#told.set(key, text);
 		return [];
 	}
 

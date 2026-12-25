@@ -74,7 +74,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	};
 
 	let now = await read(link);
-	const known = { told: new Map(), runs: new Map(), entries: new Set(), tree: false };
+	const known = { runs: new Map(), entries: new Set(), tree: false };
 	const { promise: moved, resolve: move } = Promise.withResolvers();
 	let agent;
 	let calls = 0;
@@ -168,7 +168,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			await newSession();
 			notice("Connected again.");
 			const look = "They can still come. Look in the session before you send them again.";
-			if (lost.length > 0) notice(`Roam did not confirm ${lost.length} messages. ${look}`);
+			if (held.count > 0) notice(`Roam did not confirm ${held.count} messages. ${look}`);
 			void start();
 		},
 	};

@@ -117,6 +117,7 @@ peer stop; until_ok peer idle; result $? "a run that ends in the cut: Roam is id
 network; gone "a run that ends in the cut: the new attach" "Trying again."
 see "a run that ends in the cut: the notice" "Connected again."
 gone "a run that ends in the cut: the screen is idle" "Working"
+see "withdrawn messages: each new attach tells them" "Roam holds 2 withdrawn messages."
 
 key 'my draft'; until_ok typed 'my draft'
 network; see "a cut: the notice" "The connection to Roam is lost. Trying again."
@@ -148,6 +149,8 @@ see "a lost answer: the notice" "Roam did not confirm 1 messages."
 key Enter; see "Enter for the tree: it sends nothing" "Not sent:"
 until_ok typed 'sent one time'; result $? "Enter for the tree: the text is in the editor" 20
 until_ok peer idle; times 1; result $? "Enter for the tree: Roam has the text 1 time"
+again "a text that is not sent yet"; see "a text that is not sent yet: the notice again" "Roam did not confirm 1 messages."
+key Enter; see "the first Enter sends nothing" "Not sent:"
 key Enter; until_ok times 2; result $? "the next Enter sends"
 until_ok peer idle; gone "idle after the send" "Working"
 

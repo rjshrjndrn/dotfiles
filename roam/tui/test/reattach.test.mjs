@@ -174,6 +174,34 @@ test("an unconfirmed text: the first Alt+Enter in a run sends nothing", async ()
 	assert.deepEqual(next.sent, ["one"]);
 	await t.close();
 });
+test("an unconfirmed text that is still in the editor: a 2nd loss shows its notice again. After the send, not", async () => {
+	const { t, next } = await unconfirmedText();
+	t.typed();
+	await enter(t);
+	t.typed();
+	const third = fakeLink({ views: { 1: view([user(1)]) } });
+	await reattach(t, next, third);
+	assert.deepEqual(t.notices.slice(-3), [LOST, AGAIN, unconfirmed(1)]);
+	await enter(t);
+	assert.deepEqual([third.sent, t.typed(), t.notices.at(-1)], [[], "one", notSent(1)]);
+	void enter(t);
+	await until("the send", () => third.sent.length > 0);
+	await pause();
+	await reattach(t, third, fakeLink({ views: { 1: view([user(1)]) } }));
+	assert.deepEqual(t.notices.slice(-2), [LOST, AGAIN]);
+	await t.close();
+});
+test("withdrawn texts that Roam holds: each new screen shows the notice", async () => {
+	const screen = { views: { 1: view([user(1)]) }, returned: { 1: [{ said: "mine" }] } };
+	const link = fakeLink(screen);
+	const t = await openTerminal(link);
+	await pause();
+	const holds = "Roam holds 1 withdrawn messages. Take them back on the web page.";
+	assert.deepEqual(t.notices, [holds]);
+	await reattach(t, link, fakeLink(screen));
+	assert.deepEqual(t.notices.slice(1), [LOST, AGAIN, holds]);
+	await t.close();
+});
 test("an unconfirmed text that the user deletes: the next text goes at the first Enter", async () => {
 	const { t, next } = await unconfirmedText();
 	assert.equal(t.typed(), "one");
@@ -252,7 +280,7 @@ test("a move in the cut: the new main shows. A move after it ends the program", 
 	assert.equal(moved, true);
 	await t.close();
 });
-test("other branches: a notice from before the loss does not come again, but news of the cut does", async () => {
+test("other branches: an old run gives no notice again, but news of the cut and withdrawn texts do", async () => {
 	const list = [{ conversation: "1" }, { conversation: "2", parent: { conversation: "1", at: 1 } }];
 	const held = { 2: [{ said: "withdrawn" }] };
 	const link = fakeLink({ list, returned: held, views: { 1: view([user(1)]), 2: view([user(1), user(2)]) } });
@@ -264,11 +292,12 @@ test("other branches: a notice from before the loss does not come again, but new
 	const views = { 1: view([user(1)]), 2: view([user(1), user(2), user(3)], { live: { run: { taskId: 5 } } }) };
 	const next = fakeLink({ list, returned: held, views });
 	await reattach(t, link, next);
-	assert.deepEqual(t.notices.slice(2), [LOST, AGAIN]);
+	const [withdrawn] = t.notices.filter((text) => /withdrawn/.test(text));
+	assert.deepEqual(t.notices.slice(2), [LOST, AGAIN, withdrawn]); // Roam still holds it
 	const news = { list: [...list, { conversation: "4", parent: { conversation: "1", at: 1 } }], returned: held };
 	const later = { 1: view([user(1)]), 2: view([user(1), user(2), user(3), user(5)]), 4: view([user(1), user(6)]) };
 	await reattach(t, next, fakeLink({ ...news, views: later }));
-	const [, , , , , , ...rest] = t.notices;
+	const rest = t.notices.slice(7).filter((text) => text !== withdrawn);
 	assert.equal(rest.length, 2);
 	assert.match(rest.join(), /: "u5".*: "u6"/);
 	await t.close();
