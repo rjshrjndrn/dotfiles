@@ -189,7 +189,8 @@ settings of a session.
 ```
 
 **4. exa and tinyfish:** add each one in Roam's settings with its address only, then **Sign in**. Roam keeps the key; no
-agent sees it.
+agent sees it. Your tinyfish entry in pi also has the header `X-TinyFish-Access-Mode`. That is a mode, not a key. Roam
+refuses `headers`, so tinyfish works without it here.
 
 **In steps 5 and 6, the agent can read the key. Thus each member who can write to it can get the key.** Do them only where
 you are the only one who writes, with a key that can do as little as possible.
