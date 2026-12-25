@@ -76,7 +76,10 @@ export function findConfigDir(file: string, dirName: string, known?: (dir: strin
  */
 export class ConfigCache {
 	private byDir = new Map<string, Lookup>();
-	constructor(private dirName: string) {}
+	private dirName: string;
+	constructor(dirName: string) {
+		this.dirName = dirName;
+	}
 
 	lookup(file: string): Lookup | null {
 		const dir = findConfigDir(file, this.dirName, (d) => this.byDir.has(d));
