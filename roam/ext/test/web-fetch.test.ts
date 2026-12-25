@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { codeToHtml } from "shiki"; // Roam brings it
 import { webFetch } from "../src/web-fetch.ts";
 import { open, textOf, until } from "./open.ts";
 
@@ -30,11 +31,13 @@ const PAGES: Record<string, Page> = {
 	"/html": html(PAGE),
 	"/open-script": html("<p>A</p><script>var secret"),
 	"/open-comment": html("<p>A</p><!-- b > c"),
-	"/charset-text": ["text/html", "<p>charset=iso-8859-1 é</p>"],
 	"/open-tag": html('<p>A</p><a href="secret'),
+	"/charset-text": ["text/html", "<p>charset=iso-8859-1 é</p>"],
 	"/attribute": html('<p>A</p><a title="<script>">B</a><input value=\'<style> <!--\'><p>C</p><i data-x = "a > b">D</i><p title=it\'s>E</p>'),
 	"/custom": html("<p>A</p><script-loader src=a>B</script-loader><style-guide>C</style-guide>"),
-	"/neighbours": html('<nav><a href="/">Home</a><a href="/a"><b>About</b></a><a>Blog</a></nav><i>H</i><sub>2</sub>O, <b>bo</b>ld <span>def</span> <span>f</span><span>(</span><span>x</span>)'),
+	"/links": html('<nav><a href="/">Home</a><a href="/a"><b>About</b></a><A>Blog</A></nav><abbr>x</abbr><abbr>y</abbr>'),
+	"/words": html("H<sub>2</sub>O <i>H</i><sub>2</sub>O <b>un</b><i>believable</i> <span>10</span><span>px</span> <span>日本</span><span>語</span> <ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby> <dfn>a</dfn><samp>b</samp>"),
+	"/pre": html('<pre class="a"><a href="#1">10</a><a href="#2">px</a>\n<a>x</a><a>y</a></pre><a>B</a><a>C</a>'),
 	"/entities": html("don&#8217;t &#x2014; &#X41; &#0; &#x110000; &#99999999999; &#60;b&#62; &#65"),
 	"/latin": ["text/html; charset=ISO-8859-1", Buffer.from("<p>caf\xe9</p>", "latin1")],
 	"/latin-meta": ["text/html", Buffer.from('<meta charset="windows-1252"><p>caf\xe9 \x80</p>', "latin1")],
@@ -60,7 +63,6 @@ const PAGES: Record<string, Page> = {
 	"/broken": ["text/plain", "START", 200, { "content-length": "1000" }],
 	"/xhtml": ["application/xhtml+xml", "<p>A</p>"],
 	"/yaml": ["application/x-yaml", "a: <b>"],
-	"/power": html("x<sup>2</sup> y"),
 	"/ten-mb": html("<p>A</p>".padEnd(10 * KB * KB)),
 	"/ten-mb-and-1": html("<p>A</p>".padEnd(10 * KB * KB + 1)),
 	"/image": ["image/png", "BODY"],
@@ -128,11 +130,10 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 		["/html", PAGE_TEXT],
 		["/open-script", `A\n${OPEN}`],
 		["/open-comment", `A\n${OPEN}`],
-		["/charset-text", "charset=iso-8859-1 é"],
 		["/open-tag", `A\n${OPEN}`],
+		["/charset-text", "charset=iso-8859-1 é"],
 		["/attribute", "A\nB\nC\nD\nE"],
 		["/custom", "A\nB\nC"],
-		["/neighbours", "Home About Blog\nH 2O, bold def f(x)"],
 		["/entities", "don’t — A &#0; &#x110000; &#99999999999; <b> &#65"],
 		["/latin", "café"],
 		["/latin-meta", "café €"],
@@ -146,10 +147,25 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 		["/octet", TEXT],
 		["/xhtml", "A"],
 		["/yaml", "a: <b>"],
-		["/power", "x2 y"],
 		["/to-text", TEXT],
 	]) assert.equal(await get(path), text, path);
 	assert.match(at("/html")?.headers.accept ?? "", /^text\/markdown, \*\/\*/);
+});
+
+const CODE = {
+	css: "p { margin: 10px 2em; width: 50%; }\n.a { top: 1rem; color: #fff }",
+	python: 'print("Hello\\nWorld\\tend")\nif x:\n    x = 0x1F + 10j',
+	typescript: "const a: Array<string> = [];\nconst u = `${a}px`;\nlet n = 10n;",
+	html: '<a href="x">link</a><b>bold</b>',
+};
+test("web_fetch: no character inside a word or in code", async () => {
+	assert.equal(await get("/words"), "H2O H2O unbelievable 10px 日本語 漢(kan) ab");
+	assert.equal(await get("/pre"), "10px\nxy\nB C");
+	assert.equal(await get("/links"), "Home About Blog\nxy");
+	for (const [lang, code] of Object.entries(CODE)) {
+		PAGES["/code"] = html(await codeToHtml(code, { lang, theme: "github-dark" }));
+		assert.equal(await get("/code"), code, lang);
+	}
 });
 
 test("web_fetch: at most 50 KB of text, and it says so", async () => {

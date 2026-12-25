@@ -10,23 +10,26 @@ const CUT = "\n[web_fetch: cut. You get the first 50 KB of the text, from the fi
 const TEXT_TYPE = /^$|^text\/|[/+](x-)?(octet-stream|json|ndjson|xml|javascript|yaml|toml|sh)\b/i;
 const META_CHARSET = /<meta\b[^>]*charset=["']?(?!utf-16)([\w-]+)/i; // as a browser: a page that names UTF-16 in its own letters is not UTF-16, and an unknown name is UTF-8
 const ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", nbsp: " " };
-const INLINE = /^(a|abbr|b|cite|code|del|em|font|i|ins|kbd|mark|q|s|small|span|strong|sub|sup|time|u|var|wbr)$/i;
+const INLINE = /^(a|abbr|b|bd[io]|big|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|q|r[bpt]|ruby|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)$/i;
 // No part can fail (`$`, `{0,1000}` and then all up to `>`): linear time and a small stack, also for a hostile page.
 const ATTRIBUTES = `(?:=\\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>=]+|=){0,1000}[^>]*`;
-const TOKEN = new RegExp(`<!--[^]*?(?:-->|$)|<(script|style)(?=[\\s/>])${ATTRIBUTES}(?:>[^]*?(?=</\\1|$)|$)|<(?=[a-z/!?])/?([a-z][^\\s/>]*)?${ATTRIBUTES}(?:>|$)`, "gi");
+const TOKEN = new RegExp(`<!--[^]*?(?:-->|$)|<(script|style)(?=[\\s/>])${ATTRIBUTES}(?:>[^]*?(?=</\\1|$)|$)|<(?=[a-z/!?])/?(?<name>[a-z][^\\s/>]*)?${ATTRIBUTES}(?:(?<link>(?<=</a)>(?=<a[\\s>]))|>|$)`, "gi");
 
-// shortcut: tag strip, no Markdown; upgrade if pages read badly. \ufdd0 and \ufdd1: the end and the start of an inline element.
-const plain = (html: string) =>
-	html
-		.replace(TOKEN, (token, _script, name, at) => {
-			if (at + token.length === html.length && !token.endsWith(">")) return OPEN;
-			return !name ? "" : !INLINE.test(name) ? "\n" : token[1] === "/" ? "\ufdd0" : "\ufdd1";
+// shortcut: tag strip, no Markdown; upgrade if pages read badly.
+function plain(html: string) {
+	let pre = false;
+	return html
+		.replace(TOKEN, (token, ...found) => {
+			const { name, link } = found.at(-1);
+			if (found.at(-3) + token.length === html.length && !token.endsWith(">")) return OPEN;
+			if (/^pre$/i.test(name)) pre = token[1] !== "/";
+			if (link && !pre) return " "; // the links of a menu
+			return !name || INLINE.test(name) ? "" : "\n";
 		})
 		.replace(/&(?:#([xX]?[\da-fA-F]+)|(lt|gt|amp|quot|apos|nbsp));/g, (entity, number, name) =>
 			name ? ENTITIES[name] : Number(`0${number}`) > 0 && Number(`0${number}`) < 0x110000 ? String.fromCodePoint(Number(`0${number}`)) : entity)
-		.replace(/(?<=[\p{L}\p{N}])\ufdd0+\ufdd1+(?=[\p{L}\p{N}])/gu, " ")
-		.replace(/[\ufdd0\ufdd1]/g, "")
 		.split("\n").map((line) => line.trimEnd()).filter(Boolean).join("\n");
+}
 
 async function read(answer: Response) {
 	const type = answer.headers.get("content-type") ?? "";
