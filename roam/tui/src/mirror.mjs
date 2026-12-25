@@ -3,9 +3,10 @@ import { inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
 
 // Text of a session comes from other people and agents. pi's components send control sequences on to the terminal,
 // so they go here: whole strings (OSC, DCS, APC, PM, SOS), then CSI, then each control left. Newline and tab stay.
+// U+202A to U+202E and U+2066 to U+2069 change the order of the letters on the screen; U+2028 and U+2029 break a line.
 const STRINGS = /(?:\x1b[\]P_^X]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x80-\x9f]*(?:\x07|\x1b\\|\x9c)/g;
 const CSI = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g;
-const CONTROLS = /[\0-\x08\x0b-\x1f\x7f-\x9f]/g;
+const CONTROLS = /[\0-\x08\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g;
 export const clean = (text) => text.replace(STRINGS, "").replace(CSI, "").replace(CONTROLS, "");
 
 /** A copy of a JSON value with each string and key clean. */

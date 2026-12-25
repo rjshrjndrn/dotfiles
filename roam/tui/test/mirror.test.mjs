@@ -63,6 +63,7 @@ const CLEAN = [
 	["string without an end", "a\x1b]52;c;x", "a]52;c;x"],
 	["sequence made by the removal", "a\x1b\x1b[2J[2Jb", "a[2Jb"],
 	["other C0", "a\0\x07\x08\r\x0bb", "ab"],
+	["bidi controls and line separators", "a\u202a\u202b\u202c\u202d\u202eb\u2066\u2067\u2068\u2069c\u2028\u2029d", "abcd"],
 	["newline and tab stay", "a\n\tb", "a\n\tb"],
 	["Unicode stays", "é 日本 🙂", "é 日本 🙂"],
 ];
