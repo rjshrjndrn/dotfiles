@@ -711,30 +711,38 @@ alias lcsh='limactl shell'
 ###############################################################################
 
 # Secrets for some tools: they are in gopass (files/shell.sh), not in the shell.
-# Each tool gets only the variables that match its pattern.
+# To give a tool its secrets, add a line: <tool> '[<only for these subcommands>: ]<variables>'
+typeset -gA tool_secrets=(
+  pi        'EXA_API_KEY APCA_API_KEY_ID APCA_API_SECRET_KEY'
+  opencode  'EXA_API_KEY CONTEXT7_API_KEY OPENCODE_API_KEY'
+  claude    'EXA_API_KEY CONTEXT7_API_KEY'
+  mise      'install i upgrade up use u: MISE_GITHUB_TOKEN'
+)
 function _with_secrets() {
-  local names=$1 s
+  local tool=$1 names=$tool_secrets[$1] only s
   shift
+  if [[ $names == *:* ]]; then
+    only=${names%%:*} names=${names#*: }
+    if [[ " $only " != *" $1 "* ]]; then
+      if (( $+functions[_plain_$tool] )); then _plain_$tool "$@"; else command $tool "$@"; fi
+      return
+    fi
+  fi
   # /dev/tty: gopass asks for the PIN there, and piped input would overwrite the entry
   s=$(gopass cat files/shell.sh </dev/tty) || return 1
   (
-    eval "$(print -r -- $s | grep -E "^export ($names)=")"
-    command "$@"
+    eval "$(print -r -- $s | grep -E "^export (${names// /|})=")"
+    command $tool "$@"
   )
 }
-function pi() { _with_secrets 'EXA_API_KEY|APCA_[A-Z_]+' pi "$@" }
-function opencode() { _with_secrets 'EXA_API_KEY|CONTEXT7_API_KEY|OPENCODE_API_KEY' opencode "$@" }
-function claude() { _with_secrets 'EXA_API_KEY|CONTEXT7_API_KEY' claude "$@" }
-# keep the function that `mise activate` made; the check makes a second load safe
-if (( $+functions[mise] && ! $+functions[_mise_activate] )); then
-  functions -c mise _mise_activate
-  function mise() {
-    case $1 in
-      install|i|upgrade|up|use|u) _with_secrets MISE_GITHUB_TOKEN mise "$@" ;;
-      *) _mise_activate "$@" ;;
-    esac
-  }
-fi
+for _tool in ${(k)tool_secrets}; do
+  # keep a function that the tool already has, such as the one from `mise activate`
+  if (( $+functions[$_tool] )) && [[ $functions[$_tool] != *_with_secrets* ]]; then
+    functions -c $_tool _plain_$_tool
+  fi
+  functions[$_tool]="_with_secrets $_tool \"\$@\""
+done
+unset _tool
 # End of secrets
 
 alias mc='vim ~/.config/mise/config.toml'

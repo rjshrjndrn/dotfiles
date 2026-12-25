@@ -65,6 +65,12 @@ check "other mise commands get no secret" "mise ls" "$(out)"
 run "source $T/secrets.zsh; mise ls"
 check "it is safe to load ~/.aliases again" "mise ls" "$(out)"
 
+# one new line in the table is enough for a new tool
+sed 's/^typeset -gA tool_secrets=($/&\n  newtool "CONTEXT7_API_KEY"/' "$T/secrets.zsh" >"$T/more.zsh"
+sed 's/^{ echo "pi /{ echo "newtool /' "$T/bin/pi" >"$T/bin/newtool" && chmod +x "$T/bin/newtool"
+run "source $T/more.zsh; newtool a"
+check "a tool added to the table gets its secret" "newtool a CONTEXT7_API_KEY=c7" "$(out)"
+
 run "GOPASS_AGE_PASSWORD=9999 pi; echo \$? > $T/rc"
 check "wrong PIN: the tool does not start" "" "$(out)"
 check "wrong PIN: fails" 1 "$(cat "$T/rc")"
