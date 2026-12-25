@@ -16,7 +16,7 @@ const TAIL = " (view of other files can be old; the project's check decides)";
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 // biome-ignore-start lint/suspicious/noExplicitAny: the parts of Roam that the port uses, as plain data
-function bench(t: TestContext, { mode = "ok", more = {}, program = process.execPath } = {}) {
+function bench(t: TestContext, { mode = "ok", more = {}, program = process.execPath, clean = (text: string) => text } = {}) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "roam-lsp-")));
 	const put = (path: string, text: string) => {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -54,7 +54,7 @@ function bench(t: TestContext, { mode = "ok", more = {}, program = process.execP
 		registry: (which: unknown) => ({ value: which === SessionHarness ? { location: async () => ({}), env: async () => env } : { start } }),
 		onLive: (routine: any) => void routine({ abortSignal: live.signal }),
 	};
-	const { hooks } = lsp("lsp", self as any, { typescript, ...more } as any) as any;
+	const { hooks } = lsp("lsp", self as any, clean, { typescript, ...more } as any) as any;
 	t.after(() => {
 		for (const child of children) child.kill("SIGKILL");
 		rmSync(root, { recursive: true });
@@ -127,6 +127,24 @@ test("lsp: each field from outside is 1 short line, so it cannot make a claim of
 	const reason = (await x.edit("a.ts", "")).text as string;
 	assert.match(reason, /^\[lsp\] typescript: not checked \(r \[lsp\] typescript: a\.ts: no finding r+\)$/);
 	assert.ok(reason.length < 340);
+});
+
+test("lsp: a secret value is cleaned before each cut, also one with white space", async (t) => {
+	const value = "S3cret-0123456789\n abcdefghij";
+	const x = bench(t, { clean: (text) => text.replaceAll(value, "***") });
+	const raw = (item: object) => `say: raw ${Buffer.from(JSON.stringify({ message: "m", ...item })).toString("hex")}`;
+	const parts = Array.from({ length: value.length - 3 }, (_, at) => value.slice(at, at + 4).replace(/\s+/g, " "));
+	const noPart = (text = "") => assert.ok(text.includes("***") && !parts.some((part) => text.includes(part)), text);
+	await x.write("a.ts", "");
+	for (let before = 300 - value.length; before < 298; before++) {
+		const long = `${"p".repeat(before)}${value}`;
+		noPart((await x.edit("a.ts", raw({ message: long }))).text);
+		noPart((await x.edit("a.ts", raw({ code: long }))).text);
+		x.setEnv({ readTextFile: async () => ({ ok: false, error: new Error(long) }) });
+		noPart((await x.edit("a.ts", "")).text);
+		x.setEnv({});
+	}
+	noPart((await x.write(`${value}.ts`, "")).text);
 });
 
 test("lsp: the server gets a notice, the text, 1 question and the close", async (t) => {

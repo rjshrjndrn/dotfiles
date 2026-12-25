@@ -40,7 +40,7 @@ function userServers() {
 }
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** Each text from outside goes through this. With a new line in it, a file name could make a claim of its own. */
-const line = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").slice(0, CHARS).toWellFormed();
+const lineOf = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").slice(0, CHARS).toWellFormed();
 
 /** The time of 1 edit. Each wait of the port is `within` it. */
 function limit(signal?: AbortSignal) {
@@ -160,7 +160,7 @@ async function rootOf(path: string, markers: string[], env: ExecutionEnv, contex
 const languageOf = ({ languages }: Config, file: string) =>
 	CODE.test(file) ? languages.find(({ extensions }) => extensions.some((end) => file.endsWith(end)))?.languageId : undefined;
 
-function textOf(server: string, file: string, { result }: Answer) {
+function textOf(server: string, file: string, { result }: Answer, line: (text: string) => string) {
 	if (result?.kind !== "full" || !Array.isArray(result.items)) throw new Error("invalid answer");
 	const [errors, warnings] = [1, 2].map((wanted) => (result.items as Finding[]).filter(({ severity = 1 }) => severity === wanted));
 	const lines = [...errors, ...warnings].map(({ range: { start }, severity = 1, message, code }) => {
@@ -172,10 +172,12 @@ function textOf(server: string, file: string, { result }: Answer) {
 	return [`[lsp] ${server}: ${line(file)}: ${count}${TAIL}`, ...lines.slice(0, LINES), ...more].join("\n");
 }
 
-export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, configs: Record<string, Config> = userServers()): Extension {
+export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, clean = (text: string) => text, configs: Record<string, Config> = userServers()): Extension {
 	const harness = self.registry(SessionHarness);
 	const processes = self.registry(MachineProcesses);
 	const servers = pool();
+	// `clean` takes the secrets out. After a cut, it would not know the rest of one.
+	const line = (text: string) => lineOf(clean(text));
 	// A worker that ends takes its servers with it. A reload of the plugin does not.
 	self.onLive((ctx) => untilAborted(ctx).finally(servers.close));
 
@@ -217,7 +219,7 @@ export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, 
 				}
 			});
 			live.turn = work.catch(() => {});
-			return textOf(server, file, await within(work));
+			return textOf(server, file, await within(work), line);
 		}
 		const checks = Object.entries(configs).flatMap((entry) => {
 			const language = languageOf(entry[1], file);
