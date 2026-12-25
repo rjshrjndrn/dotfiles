@@ -105,6 +105,21 @@ test("the cleaner: values in values, encodings, spaces at the ends, and no wait 
 	assert.deepEqual(through(["a\x1b[1mb", "c"], []), ["ab", "c", ""]);
 });
 
+test("1 matcher for each set of values: it is slow to make", () => {
+	let count = 0;
+	const counted = { ...lib, matcher: (entries: redact.Entry[]) => (count++, redact.matcher(entries)) };
+	const entries = [{ name: "K", value: V }];
+	const result = { output: [{ type: "text", text: V }, { type: "text", text: "x" }] } as never;
+	const cleaners = [cleaner(counted, () => entries), cleaner(counted, () => entries)];
+	for (let n = 0; n < 3; n++) for (const clean of cleaners) clean.push(V);
+	for (let n = 0; n < 3; n++) cleanOf(counted, result, entries);
+	assert.equal(count, 1);
+	entries.push({ name: "L", value: "second-FAKE-value-77" });
+	assert.equal(cleaners[0].push("second-FAKE-value-77"), "[sec:L]");
+	assert.deepEqual(cleanOf(counted, result, entries)?.output[0], { type: "text", text: "[sec:K]" });
+	assert.equal(count, 2);
+});
+
 test("a result: each text and each key is clean, and a result that cannot be cleaned is not shown", () => {
 	const K = [{ name: "K", value: V }];
 	const result = { isError: true, output: [{ type: "text", text: `x${V}` }], details: { [V]: [V, 1, null] }, diagnostics: [{ message: V }] };

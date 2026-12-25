@@ -175,7 +175,7 @@ export function cleaner(lib: Lib, entries: () => readonly Redact.Entry[]) {
 export function cleanResult(lib: Lib, result: ToolExecutionResult, entries: readonly Redact.Entry[]): ToolExecutionResult | undefined {
 	if (entries.length === 0) return undefined;
 	try {
-		const { redact } = makeHider(lib, entries);
+		const { redact } = hiderOf(lib, entries);
 		const clean = (part: unknown): unknown => {
 			if (typeof part === "string") return redact(part);
 			if (Array.isArray(part)) return part.map(clean);
