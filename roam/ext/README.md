@@ -67,7 +67,8 @@ Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
   in URL form, 1 or 2 times (`%2F`, `%2f`, `%252F`). A value with only these characters is 1 such part.
 
 Such a part is hidden everywhere. Thus, while a PEM key is a secret, `-----BEGIN`, `-----END` and `KEY-----` of other PEM
-text show as `[sec:NAME]` too. If a secret has the word `password`, this word is hidden.
+text show as `[sec:NAME]` too. If a secret is a JSON key or a URL, its ordinary words of 8 or more characters are hidden
+too, such as `project_id` and the name of the host.
 
 **What it does not hide:**
 
