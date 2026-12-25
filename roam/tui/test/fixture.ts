@@ -56,7 +56,7 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 		return { origin: `http://127.0.0.1:${server.port}`, path, token: issued.token };
 	};
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, token: server.token(owner), tokenOf, guest, page, session, requests, close };
+	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, guest, page, session, requests, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */
