@@ -300,7 +300,7 @@ export class RoamAgent {
 		if (this.#copies.size === 0) return;
 		const person = await this.#person().catch(() => {});
 		const [view, returned] = [this.#views.get(key), this.#returned.get(key)];
-		if (this.connected && person && view && returned) this.#copies.look(key, { view, returned }, person);
+		if (person && view && returned) this.#copies.look(key, { view, returned }, person);
 	}
 	#look(key) {
 		let view;

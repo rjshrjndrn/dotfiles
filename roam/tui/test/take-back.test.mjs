@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { attach } from "../src/link.mjs";
 import { slowTool } from "./fixture.ts";
+import { TakeBack } from "../src/take-back.mjs";
 import { AGAIN, open as openLive } from "./live.mjs";
 import { until } from "./terminal.mjs";
 
@@ -19,13 +20,15 @@ async function open(t, texts = [], { script = [slowTool, "TWO", "THREE"], ...opt
 	const s = await openLive(t, script, options);
 	void s.session.prompt("slow");
 	await until("the run", () => s.running() && s.session.isStreaming && s.unsent().length === 0);
+	await until("the person", () => s.live.link.person()); // Roam tells it after the attach
 	const main = () => s.live.link.branch(s.live.link.main());
 	/** Texts of this person from another client: this terminal has no record of them. */
 	const add = async (more) => {
 		const n = s.inbox();
 		for (const [text, whenBusy = "followUp"] of more) await s.peer.submit(text, whenBusy, randomUUID());
-		await until("the queue", () => s.inbox() === n + more.length);
-		await new Promise((r) => setTimeout(r, 100)); // the terminal has the view too
+		let here;
+		await main().onView((view) => (here = view.docs["pi.inbox"]?.items?.length ?? 0));
+		await until("the queue, also on the link of the terminal", () => s.inbox() === n + more.length && here === s.inbox());
 	};
 	await add(texts);
 	s.type("draft");
@@ -59,6 +62,7 @@ test("the text of another person stays in the queue", async (t) => {
 	const other = await attach({ ...s.roam, token: await s.roam.tokenOf("participant") });
 	await other.submit("of another", "followUp", randomUUID());
 	await until("the queue", () => s.inbox() === 2);
+	await s.add([]);
 	await s.up();
 	await until("the queue", () => s.inbox() === 1);
 	assert.deepEqual([s.typed(), s.inQueue(), s.notices], ["mine\n\ndraft", ["of another"], [BACK(1)]]);
@@ -222,6 +226,78 @@ test('the second Alt+Up after a call without an answer: "gone" is no proof that 
 	assert.deepEqual([s.typed(), s.unsent()], ["one\n\ndraft", []]);
 });
 
+/** 1 text "one" with the id 5 on the branch "1", after an Alt+Up where `branch` did not answer. `older`: the entries at the last attach. */
+async function inDoubt(older, branch = { withdraw: () => new Promise(() => {}) }) {
+	const content = ['<sender kind="person" person="p" name="P"/>', "one"].map((text) => ({ type: "text", text }));
+	const data = (person) => ({ author: { kind: "person", person, name: "P" } });
+	const entry = (id, person = "p") => ({ id, kind: "pi.harness.input", data: data(person), model: [{ role: "user", content }] });
+	const waiting = { id: 5, mode: "followUp", content, entry: { kind: "pi.harness.input", data: data("p") } };
+	const [backs, tells] = [[], []];
+	const giveBack = (list) => backs.push(...list.map(({ text }) => text));
+	const copies = new TakeBack({ giveBack, tell: (text) => tells.push(text), history: () => older(entry) });
+	const inTime = (work) => Promise.race([work, new Promise((_, reject) => setTimeout(reject, 50, new Error("no answer")))]);
+	const view = { entries: [], docs: { "pi.inbox": { items: [waiting] } } };
+	await copies.press({ person: "p", key: "1", branch, inTime, view, returned: [] });
+	assert.deepEqual([backs, tells, copies.texts()], [[], [UNKNOWN(1)], ["one"]]);
+	const look = (key, ids = []) => copies.look(key, { view: { entries: ids.map((id) => entry(id)), docs: {} }, returned: [] }, "p");
+	return { backs, tells: () => tells.slice(1), copies, look };
+}
+test("a copy in doubt: a view of another branch tells nothing of it", async () => {
+	const { backs, copies, look } = await inDoubt(() => []);
+	look("2");
+	assert.deepEqual([backs, copies.size], [[], 1]);
+	look("1");
+	assert.deepEqual([backs, copies.size], [["one"], 0]);
+});
+test("a copy in doubt: an older entry with the same text, or one of another person, is not the text", async () => {
+	const { backs, tells, look } = await inDoubt((entry) => [entry(3), entry(7, "another")]);
+	look("1", [4]);
+	assert.deepEqual([backs, tells()], [["one"], []]);
+});
+test("a copy in doubt: the agent took the text before the last attach", async () => {
+	const { backs, tells, look } = await inDoubt((entry) => [entry(7)]);
+	look("1");
+	assert.deepEqual([backs, tells()], [[], ['Alt+Up came too late: the agent has "one".']]);
+});
+test("the second call for a text has a limit too", async () => {
+	const { copies } = await inDoubt(() => [], { withdraw: async () => "gone", take: () => new Promise(() => {}) });
+	assert.equal(copies.size, 1);
+});
+
+test("1 answer comes and 1 is lost with the connection: the new screen tells both", async (t) => {
+	const s = await open(t, [["one"], ["two"]]);
+	const { withdraw } = s.main();
+	const [first] = s.queue();
+	s.main().withdraw = (item) => (item === first.id ? withdraw(item) : new Promise(() => {}));
+	const taking = s.up();
+	await until("the first", () => s.inbox() === 1);
+	s.proxy.cut();
+	await taking;
+	await s.again();
+	await until("the notices", () => s.count(BACK(1)) === 1 && s.count(UNKNOWN(1)) === 1);
+	assert.ok(s.notices.indexOf(BACK(1)) > s.notices.indexOf(AGAIN));
+	assert.equal(s.typed(), "one\n\ndraft");
+});
+
+test("Alt+Up just after the attach, then /new: no text comes in the change", async (t) => {
+	const s = await open(t, [["one"]]);
+	const { link } = s.live;
+	const { person, makeSession } = link;
+	let calls = 0;
+	let isKnown = false;
+	s.main().withdraw = async () => (calls++, "gone");
+	link.person = () => (isKnown ? person() : undefined);
+	const { promise, resolve: free } = Promise.withResolvers();
+	link.makeSession = async (...input) => (await promise, makeSession(...input));
+	const taking = s.up();
+	const change = s.enter("/new");
+	isKnown = true;
+	await taking;
+	assert.deepEqual([calls, s.typed()], [0, "draft"]);
+	free();
+	await change;
+});
+
 test("a refusal of Roam is an answer: the text stays there, and no copy stays here", async (t) => {
 	const s = await open(t, [["one"]]);
 	s.main().withdraw = () => Promise.reject(Object.assign(new Error("this session's work ended"), { code: "forbidden" }));
@@ -277,10 +353,10 @@ test("a text comes back with its image and its file; the same label of another i
 	await image.put(Buffer.from("no image"));
 	const other = await s.live.link.newFile("image.png");
 	await other.put(Buffer.from("another one"));
-	await s.add([[["see ", file, " and ", image.mention("image 1")]], [["so ", other.mention("image 1")]]]);
+	await s.add([[["see ", file, " and ", image.mention("image 1")]], [["so ", other.mention("image 1"), " and ", file]]]);
 	const subjects = s.queue().map(({ entry }) => entry.data.mentions.map(({ subject }) => subject));
 	await s.up();
-	assert.equal(s.typed(), "see @a.md and @image 1\n\nso @image 1 (2)\n\ndraft");
+	assert.equal(s.typed(), "see @a.md and @image 1\n\nso @image 1 (2) and @a.md\n\ndraft");
 	const text = s.typed();
 	s.type("");
 	await s.enter(text);
