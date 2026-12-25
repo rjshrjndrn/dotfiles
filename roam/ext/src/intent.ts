@@ -4,6 +4,8 @@ import { safe } from "./user.ts";
 
 type Tool = NonNullable<Extension["tools"]>[number];
 type Schema = { readonly properties?: Record<string, unknown> };
+/** Roam's own tools for the model, which are in no registry of the plugins. */
+const ROAMS = ["read", "write", "edit", "bash", "codemode", "handoff", "reply"];
 
 /** The arguments as the tool declares them. */
 function without(args: unknown) {
@@ -31,7 +33,7 @@ export function intent(name: string, named: () => Iterable<{ readonly value: Ext
 	return {
 		name,
 		get wraps() {
-			const names = new Set(["read", "write", "edit", "bash", "codemode", ...safe("intent", direct, []).map((tool) => tool.name)]);
+			const names = new Set([...ROAMS, ...safe("intent", direct, []).map((tool) => tool.name)]);
 			return [...names].map((tool) => wrapTool({ name: tool } as Tool, (base) => safe("intent", () => withIntent(base), base)));
 		},
 	};

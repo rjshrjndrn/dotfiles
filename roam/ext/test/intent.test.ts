@@ -6,6 +6,7 @@ import { intent } from "../src/intent.ts";
 import { open, SPAWN, textOf } from "./open.ts";
 
 const i = "Look at the word";
+const ROAMS = ["read", "write", "edit", "bash", "codemode", "handoff", "reply"];
 
 test("intent: the model may write `i`, and no tool gets it", async () => {
 	const x = await open([
@@ -25,7 +26,7 @@ test("intent: the model may write `i`, and no tool gets it", async () => {
 		await x.say("start");
 		const { tools } = x.requests()[0];
 		const schema = (name: string) => tools.find((tool) => tool.name === name)?.parameters;
-		for (const name of ["read", "write", "edit", "bash", "codemode", "spy_strict", "spy_repair"]) {
+		for (const name of ["read", "write", "edit", "bash", "codemode", "handoff", "spy_strict", "spy_repair"]) {
 			assert.equal(Object.keys(schema(name).properties)[0], "i", name);
 			assert.ok(!schema(name).required?.includes("i"), name);
 		}
@@ -79,7 +80,7 @@ test("intent: a tool or a registry with an unknown form stays as it is, with 1 l
 	};
 	const { wraps = [] } = intent("test", broken);
 	const names = wraps.map((wrap) => wrap.kind === "tool" && wrap.tool);
-	assert.deepEqual(names, ["read", "write", "edit", "bash", "codemode"]);
+	assert.deepEqual(names, ROAMS);
 	const odd = { name: "read", get parameters() { return broken(); } } as never;
 	for (const wrap of [wraps[0], wraps[0]]) assert.equal(wrap.kind === "tool" && wrap.wrap(odd), odd);
 	assert.equal(log.mock.callCount(), 1);
@@ -90,7 +91,7 @@ test("intent: which tools get the field, and arguments that are no object", (t) 
 	const tool = (name: string, more: object) => ({ name, parameters: { type: "object", properties: {} }, ...more }) as never;
 	const list = [tool("offered", { direct: true }), tool("only_scripts", {}), tool("bash", { direct: true })];
 	const { wraps = [] } = intent("test", () => [{ value: { name: "other", tools: list } }, { value: { name: "empty" } }]);
-	assert.deepEqual(wraps.map((wrap) => wrap.kind === "tool" && wrap.tool).slice(4), ["codemode", "offered"]);
+	assert.deepEqual(wraps.map((wrap) => wrap.kind === "tool" && wrap.tool), [...ROAMS, "offered"]);
 	const made = (base: never) => (wraps[0].kind === "tool" ? wraps[0].wrap(base) : base);
 	for (const args of ["text", null, undefined, ["i"]]) assert.deepEqual(made(list[0]).prepareArguments?.(args), args);
 	const union = tool("union", { parameters: { anyOf: [] } });
