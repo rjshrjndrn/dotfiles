@@ -236,7 +236,10 @@ export class RoamAgent {
 			if (pump.quiet !== "next") this.#notice(COMPACTS);
 			pump.quiet = undefined;
 		}, 500);
-		await this.orFail(this.#link.branch(this.#key).compact(instructions)).finally(() => clearTimeout(starts));
+		await this.orFail(this.#link.branch(this.#key).compact(instructions)).finally(() => {
+			clearTimeout(starts);
+			if (pump.quiet === "next") pump.quiet = undefined;
+		});
 	}
 	/** Roam's model for pi. One that Roam does not list has no context window here. */
 	#shown({ provider, model }) {

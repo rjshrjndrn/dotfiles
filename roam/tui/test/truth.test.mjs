@@ -356,6 +356,24 @@ test("/compact with nothing to cut: the refusal of Roam", async () => {
 	assert.deepEqual(terminal.notices, ["Roam did not compact the conversation: sessions: nothing to compact yet"]);
 	assert.equal(await compactions(), 0);
 });
+test("/compact refused at once, without a view of it: the next compaction of another person has its notice", async () => {
+	terminal.notices.length = 0;
+	const branch = link.branch(link.main());
+	const { compact } = branch;
+	branch.compact = async () => {
+		throw new Error("no");
+	};
+	await command("/compact");
+	branch.compact = compact;
+	let view;
+	await branch.onView((v) => (view = v));
+	const see = (compactions) => terminal.agent.see(link.main(), { ...view, docs: { ...view.docs, "pi.live": { compactions } } });
+	see([{ taskId: 98, trigger: "manual" }]);
+	await until("the notice", () => terminal.notices.length === 2);
+	assert.deepEqual(terminal.notices, ["Roam did not compact the conversation: no", START]);
+	see([]);
+	await until("the end", () => terminal.notices.length === 3);
+});
 test("/compact that takes time: a notice of its start, and of its end after a Stop", async () => {
 	terminal.notices.length = 0;
 	const { promise, resolve } = Promise.withResolvers();
