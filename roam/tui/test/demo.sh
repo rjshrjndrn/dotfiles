@@ -24,8 +24,9 @@ peer() { "${node[@]}" peer.mjs "$@"; }
 refused() { see "$1: refused" "$2"; [ "$(peer state)" = "$state" ]; result $? "$1: Roam unchanged"; }
 # refusals <n>: the screen and what scrolled away have n refused branch moves
 refusals() { [ "$(tm capture-pane -p -S - -t demo | grep -cF "This Roam server has no tree plugin.")" = "$1" ]; }
+# start [reader]: the program, as the owner or as a person who may only read
 start() {
-	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" --session \"\$SESSION\"'; echo EXIT \$?; exec cat"
+	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; ${1:+PI_ROAM_TOKEN=\$READER_TOKEN;} exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" --session \"\$SESSION\"'; echo EXIT \$?; exec cat"
 	tm set -g escape-time 0
 }
 stop() { tm kill-server 2>/dev/null; [ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; }; rm -rf "$work"; }
@@ -136,6 +137,10 @@ see "select in a run: the notice" '1 withdrawn messages of another branch: "QUEU
 peer stray "a stray text"; see "text for another branch: the notice" 'another branch of this session: "a stray text"'
 key '/quit' Enter; see "quit" "EXIT 0"
 see "no model call" "local model calls = 0"
+tm kill-server
+
+start reader; see "a reader: the history is drawn" "TWO: the second answer."
+state=$(peer state); key 'not allowed' Enter; refused "a reader sends" "you may only read this session"
 tm kill-server
 
 start; see "attach again: the active branch" "TWO: the second answer."

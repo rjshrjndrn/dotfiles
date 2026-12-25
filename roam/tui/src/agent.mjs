@@ -107,11 +107,11 @@ export class RoamAgent {
 		if (this.hasTree) this.#runs.set(key, undefined); // a branch made after the first list: all in it is new
 		this.#branches.start(key, start);
 		const branch = this.#link.branch(key);
+		await branch.onView((view) => this.see(key, view));
 		await branch.onReturned((items) => {
 			this.#returned.set(key, items);
 			this.#show(() => this.#tellReturned(key));
 		});
-		await branch.onView((view) => this.see(key, view));
 	}
 	/** Takes a view of a branch from Roam. */
 	see(key, view) {

@@ -21,6 +21,10 @@ async function follow(member, on, onError) {
 	read();
 }
 
+const readOnly = () => {
+	throw new Error("you may only read this session");
+};
+
 /** Before a connection opens: without TLS, the token must not leave this machine. */
 function checkAddress(url) {
 	const { protocol, hostname } = URL.parse(url) ?? {};
@@ -79,9 +83,11 @@ export async function attach({ url, token, session, timeout = 15_000 }) {
 		const conversation = host.hold(AgentConversation, { session, conversation: key }, ctx);
 		return {
 			onView: (on) => follow(conversation.view, on, onError),
-			onReturned: (on) => follow(conversation.returned, on, onError),
-			submit: (text, whenBusy, requestId) => conversation.submit({ parts: [text], whenBusy, requestId }, ctx),
-			abort: () => conversation.abort(ctx),
+			// A person who may only read has no `returned`, `submit` and `abort`. Roam says so with the first view.
+			onReturned: async (on) => conversation.returned && follow(conversation.returned, on, onError),
+			submit: async (text, whenBusy, requestId) =>
+				(conversation.submit ?? readOnly)({ parts: [text], whenBusy, requestId }, ctx),
+			abort: async () => (conversation.abort ?? readOnly)(ctx),
 			/** The id of the newest entry; 0 for an empty conversation. */
 			newest: async () => (await conversation.entries({ order: "descending", limit: 1 }, ctx)).items[0]?.id ?? 0,
 			/** The entries with the ids `minEntry` to `maxEntry`, the oldest first; all entries without them. */

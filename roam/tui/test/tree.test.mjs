@@ -19,7 +19,7 @@ const running = (key) => views.get(key)?.docs["pi.live"]?.run !== undefined;
 const starts = () => terminal.events.filter((e) => e.type === "agent_start").length;
 
 before(async () => {
-	roam = await startRoam(["ONE", "TWO", "THREE", slowTool, "FIVE", "SIX"], { plugins: [TREE] });
+	roam = await startRoam(["ONE", "TWO", "THREE", slowTool, slowTool], { plugins: [TREE] });
 	peer = await attach(roam);
 	await peer.tree.onBranches((list) => {
 		for (const { conversation: key } of list.slice(branches.length)) void peer.branch(key).onView((v) => views.set(key, v));
@@ -113,6 +113,34 @@ test("a person who may write but not configure: a select in a run does not stop 
 	await guest.close();
 	other.close();
 	await session.abort();
+});
+test("a person who may only read: the program starts, and a send, a Stop and a move are refused", async () => {
+	const other = await attach({ ...roam, token: await roam.tokenOf("viewer") });
+	const guest = await openTerminal(other);
+	await until("the tree", () => guest.agent.hasTree);
+	const main = link.main();
+	assert.deepEqual(guest.sessionManager.buildSessionContext().messages.map(text), screen());
+	const said = () => roamSaid(main);
+	const before = await said();
+	await assert.rejects(guest.session.prompt("not allowed"), /Roam did not take the message "not allowed": you may only read this session/);
+	assert.deepEqual([guest.session.isStreaming, await said()], [false, before]);
+
+	void session.prompt("slow for the reader");
+	await until("the slow tool", () => views.get(main).docs["pi.live"]?.tools?.length && guest.session.isStreaming);
+	guest.notices.length = 0;
+	await guest.session.prompt("not allowed too");
+	await guest.session.abort();
+	assert.deepEqual(await select(guest.session, guest.sessionManager.getEntries()[1].id), { cancelled: true });
+	assert.deepEqual(guest.notices, [
+		'Roam did not take the message "not allowed too": you may only read this session',
+		"Roam did not stop the run: you may only read this session",
+		"You cannot move this session: you have no right to configure it.",
+	]);
+	assert.deepEqual([running(main), link.main(), views.get(main).docs["pi.inbox"]?.items ?? []], [true, main, []]);
+	await session.abort();
+	await until("the end of the run", () => !guest.session.isStreaming);
+	await guest.close();
+	other.close();
 });
 test("a move by another client ends this terminal", async () => {
 	let ended = false;
