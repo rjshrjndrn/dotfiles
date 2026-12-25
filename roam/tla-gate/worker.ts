@@ -45,6 +45,8 @@ export default defineFacet((host) => {
 		const messages = new Map<string, Gate.MessageGate>();
 		/** The lock: the calls between their gate and their end, by task. The end can come 2 times, or not at all. */
 		const open = new Map<string, { conversation: string; calls: Gate.Call[] }>();
+		// A second net, and no test needs it: in each run, `afterTool` came. A lost one would lock the guard until the worker
+		// ends (model/RoamGate-bugLeak.cfg).
 		const endMessage = (conversation: string) => {
 			for (const [task, call] of open) if (call.conversation === conversation) open.delete(task);
 		};
