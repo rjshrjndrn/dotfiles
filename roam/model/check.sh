@@ -3,7 +3,7 @@
 # <Module>-<name>.cfg belongs to <Module>.tla; a name without "-" belongs to TreeMove.tla.
 # "check.sh all" also checks the *Big.cfg: the same rules at larger limits. Do that after a change of a .tla.
 cd "$(dirname "$0")" || exit 1
-EV=${EVERYSTATE:-$HOME/dotfiles/pi/.pi/agent/tla-gate-lib/node_modules/everystate/native/linux-x64/everystate}
+EV=${EVERYSTATE:-$(git rev-parse --show-toplevel)/pi/.pi/agent/tla-gate-lib/node_modules/everystate/native/linux-x64/everystate}
 for spec in *.tla; do "$EV" pcal --check "$spec" || exit 1; done
 bad=0
 for cfg in *.cfg; do
