@@ -121,4 +121,14 @@ test("an open page follows the terminal's move, with no reload, and it continues
 	const request = await until("the request", () => requestsOf(roam).find((text) => text.includes("words in the copy")));
 	const roles = JSON.parse(request).map(({ role }) => role);
 	assert.deepEqual(roles.filter((role) => role !== "system"), ["user", "assistant", "user", "assistant", "user"]);
+
+	await firefox.open(`${origin}${path}`);
+	await until("the session again", () => shows("second words", "third words"), 90_000);
+	roam.summary({ text: "words of the summary" });
+	terminal.user.choose = () => "Summarize";
+	await select(session, answer.id);
+	await until("the summary on the page", () => shows("words of the summary", "second words"));
+	// The page has no own look for the entry: it shows what the model gets.
+	const page = await firefox.run(`document.querySelector("[data-transcript]").innerText`);
+	assert.match(page, /ONE\s+\d\d:\d\d\s+Someone\s+The following is a summary of a branch .*words of the summary/s);
 });

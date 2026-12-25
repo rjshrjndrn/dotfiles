@@ -271,8 +271,10 @@ users() { [ "$(peer users)" = "$1" ]; }
 serve tree
 for text in "zero:ONE:" "first:TWO:" "second:THREE:"; do peer send "${text%%:*}"; peer wait "${text#*:}"; done
 start; see "history drawn" "THREE: the third answer."
+# no: the answer to pi's question after a select
+no() { until_ok has "Summarize branch?"; key Enter; gone "'No summary' closes the question" "Summarize branch?"; }
 key '/tree' Enter; see "tree drawn" "Session Tree"
-key Up Enter; gone "select of an old prompt: the text after it is gone" "THREE:"
+key Up Enter; see "pi's question after a select" "Summarize with custom prompt"; no; gone "select of an old prompt: the text after it is gone" "THREE:"
 until_ok typed second; result $? "select of an old prompt: it is in the editor" 20
 users "zero|first"; result $? "select of an old prompt: the session moved"
 key ' again' Enter; see "the answer on the new branch" "THREE: the third answer."
@@ -280,13 +282,21 @@ gone "the new branch is idle" "Working"
 users "zero|first|second again"; result $? "the new branch has the new prompt"
 key Up; until_ok typed 'second again'; result $? "Up shows the prompt of this branch" 20
 key C-c
-# go <text>: /tree, a search for the text, and a select of its last row. Capitals are commands of the tree.
-go() { key '/tree' Enter; until_ok has "Session Tree"; key "$1"; until_ok has "search: $1"; key Enter; gone "/tree, select '$1'" "Session Tree"; }
+# pick <text>: /tree, a search for the text, and a select of its last row. Capitals are commands of the tree. go: without a summary
+go() { pick "$1"; no; }
+pick() { key '/tree' Enter; until_ok has "Session Tree"; key "$1"; until_ok has "search: $1"; key Enter; gone "/tree, select '$1'" "Session Tree"; }
 go two; gone "select of an old answer: the text after it is gone" "THREE:"
 users "zero|first"; result $? "select of an old answer: the session moved"
 typed second; [ $? = 1 ]; result $? "select of an old answer: the editor is empty" 20
 go three; see "way back: the branch left is drawn" "THREE: the third answer."
 users "zero|first|second again"; result $? "way back: the session moved"
+
+pick two; until_ok has "Summarize branch?"; key Down Enter; see "a summary: Roam makes it" "Roam summarizes the branch that you left."
+see "a summary: pi's own row" "Branch summary"; users "zero|first"; result $? "a summary: it is no prompt"
+key C-o; see "a summary: its text" "SUMMARY"; key C-o
+key 'after it' Enter; see "a summary: the next answer" "THREE: the third answer."; gone "a summary: idle" "Working"
+go again; users "zero|first"; result $? "a summary: the branch left is still there"; key C-c
+go three; users "zero|first|after it"; result $? "a summary: the way back to it"; see "a summary: it is drawn from the history" "Branch summary"
 
 key 'run the slow tool' Enter; until_ok peer busy; result $? "the slow tool runs"
 key 'QUEUED TEXT' Enter; see "text queued" "Steering: QUEUED TEXT"
@@ -297,7 +307,7 @@ see "select in a run: the notice" '1 withdrawn messages of another branch: "QUEU
 
 peer stray "a stray text"; see "text for another branch: the notice" 'another branch of this session: "a stray text"'
 key '/fork' Enter; see "/fork: the list of prompts" "Fork from Message"
-old=$(peer users); key Up; key Up; key Enter
+old=$(peer users); key Up; key Up; key Up; key Enter
 see "/fork: pi tells it" "Forked to new session"; see "/fork: the name of the copy" "• Demo (fork)"
 until_ok typed 'second again'; result $? "/fork: the prompt is in the editor" 20
 hasnt "THREE:"; result $? "/fork: the copy ends before the prompt" 20
