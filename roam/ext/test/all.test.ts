@@ -6,9 +6,11 @@ import { type TestContext, test } from "node:test";
 import { callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { TREE } from "../../tui/test/fixture.ts";
 import { copyOfExt, open, textOf, until } from "./open.ts";
+import { PROVE, secretsOf, sha } from "./secrets.ts";
 
-const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read" };
+const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read", sec: undefined };
 type Port = keyof typeof PORTS;
+const VALUE = "hunter2-FAKE-9f8e7d6c5b4a";
 
 /** Runs 1 round with a call for each port. `off`: the ports whose line is deleted in worker.ts. */
 async function works(t: TestContext, more: string[], off: Port[] = []) {
@@ -19,7 +21,7 @@ async function works(t: TestContext, more: string[], off: Port[] = []) {
 	writeFileSync(join(plugin, "worker.ts"), kept.join("\n"));
 	const i = "See the numbers";
 	const calls = [
-		{ tool: "bash", args: { i, command: "printf '0123456789%.0s' $(seq 2000)" } },
+		{ tool: "bash", args: { i, command: `echo "$SEC_K"; ${PROVE}; printf '0123456789%.0s' $(seq 2000)` } },
 		{ tool: "spy_strict", args: { i, word: "a" } },
 		...(off.includes("skill-filter") ? [] : [{ tool: "skill_search", args: { i, query: "notes" } }]),
 	];
@@ -27,7 +29,10 @@ async function works(t: TestContext, more: string[], off: Port[] = []) {
 		mkdirSync(join(home, ".agents/skills/memory"), { recursive: true });
 		writeFileSync(join(home, ".agents/skills/memory/SKILL.md"), "---\nname: memory\ndescription: Old notes\n---\nBODY\n");
 	});
+	const secrets = await secretsOf(x.roam);
 	try {
+		if (off.includes("sec")) await assert.rejects(secrets.put("K", VALUE), /do not work here/);
+		else await secrets.put("K", VALUE);
 		await x.say("start");
 		const worker = x.worker();
 		process.kill(worker);
@@ -45,10 +50,12 @@ async function works(t: TestContext, more: string[], off: Port[] = []) {
 		const results = requests.at(-1)?.messages.filter(({ role }) => role === "toolResult") ?? [];
 		const text = (name: string) => textOf(results.find(({ toolName }) => toolName === name));
 		assert.equal(text("bash").length < 2000, has("acm"));
+		assert.ok(text("bash").startsWith(has("sec") ? `[sec:K]\n${sha(VALUE)}` : `\n${sha("")}`));
 		assert.equal(text("spy_strict"), has("intent") ? 'GOT {"word":"a"}' : text("spy_strict"));
 		if (has("skill-filter")) assert.match(text("skill_search"), /^memory \(score/);
 		assert.equal(x.log(), "");
 	} finally {
+		secrets.close();
 		await x.close();
 	}
 }

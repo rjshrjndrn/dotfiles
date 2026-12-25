@@ -1,0 +1,249 @@
+// sec: a secret goes only into the environment of `bash`. ../model/Sec.tla has the rules; sec-scan.test.ts looks for leaks.
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type TestContext, test } from "node:test";
+import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { sanitizeOutput } from "@earendil-works/chord/output";
+import * as names from "../../../pi/.pi/agent/sec-lib/names.ts";
+import * as redact from "../../../pi/.pi/agent/sec-lib/redact.ts";
+import * as spawn from "../../../pi/.pi/agent/sec-lib/spawn.ts";
+import { cleaner, cleanResult as cleanOf, type Lib, memory, plain } from "../src/sec.ts";
+import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
+import { PROVE, secretsOf, sha } from "./secrets.ts";
+
+const V = "hunter2-FAKE-9f8e7d6c5b4a";
+const INNER = "FAKE-9f8e7d6c";
+const ODD = `one-FAKE "q'u$o\`te\\ .*+?^\${}()|[]\r\nsecond line\t#end`;
+const bash = (command: string, more = {}) => callAnswer("bash", { command, ...more });
+
+const lib = { ...names, ...redact, ...spawn } as unknown as Lib;
+const cleanResult = (result: unknown, entries: redact.Entry[]) => cleanOf(lib, result as never, entries);
+
+/** What comes out for these chunks. */
+function through(chunks: string[], entries: { name: string; value: string }[]) {
+	const clean = cleaner(lib, () => entries);
+	return [...chunks.map(clean.push), clean.end()];
+}
+
+test("the cleaner: a value cut at each place over 3 chunks", () => {
+	for (const value of [V, ODD]) {
+		const text = `a ${value} b`;
+		for (let i = 0; i <= text.length; i++)
+			for (let j = i; j <= text.length; j += 3) {
+				const out = through([text.slice(0, i), text.slice(i, j), text.slice(j)], [{ name: "K", value }]).join("");
+				assert.equal(out, "a [sec:K] b", `cut at ${i} and ${j}`);
+			}
+	}
+});
+
+test("the cleaner: what Roam removes from the output later does not join a value again", () => {
+	const K = [{ name: "K", value: V }];
+	const [a, b] = [V.slice(0, 9), V.slice(9)];
+	for (const between of ["\x1b[01;31m\x1b[K", "\x1b]0;title\x07", "\x1b(B", "\x00", "\r", "\ufff9"]) {
+		const text = `${a}${between}${b}.`;
+		for (let i = 0; i <= text.length; i++) assert.equal(through([text.slice(0, i), text.slice(i)], K).join(""), "[sec:K].", JSON.stringify([between, i]));
+	}
+});
+
+test("the copy of Roam's `sanitizeOutput` does the same", () => {
+	const parts = ["\x1b", "[", "]", "0;", "m", "(", "B", "\x07", "\\", "P", "a", "\r", "\n", "\t", "\0", "\x7f", "\ufffa", "é"];
+	for (const a of parts) for (const b of parts) for (const c of parts) for (const d of parts) assert.equal(plain(`x\x1b${a}${b}${c}${d}y`), sanitizeOutput(`x\x1b${a}${b}${c}${d}y`));
+});
+
+test("the cleaner: values in values, encodings, spaces at the ends, and no wait at the end", () => {
+	const both = [{ name: "IN", value: INNER }, { name: "K", value: V }];
+	assert.equal(through([`${V} ${INNER}`], both).join(""), "[sec:K] [sec:IN]");
+	const forms = [JSON.stringify(ODD).slice(1, -1), Buffer.from(ODD).toString("base64"), Buffer.from(ODD).toString("hex"), encodeURIComponent(ODD)];
+	for (const form of forms) assert.match(through([form], [{ name: "K", value: ODD }]).join(""), /^\[sec:K\].{0,4}$/, form);
+	assert.equal(through([`<${V}>`], [{ name: "K", value: `  ${V}\n` }]).join(""), "<[sec:K]>");
+	assert.deepEqual(through([V.slice(0, 5)], [{ name: "K", value: V }]), ["", V.slice(0, 5)]);
+	assert.deepEqual(through(["a\x1b[1mb", "c"], []), ["ab", "c", ""]);
+});
+
+test("a result: each text and each key is clean, and a result that cannot be cleaned is not shown", () => {
+	const K = [{ name: "K", value: V }];
+	const result = { isError: true, output: [{ type: "text", text: `x${V}` }], details: { [V]: [V, 1, null] }, diagnostics: [{ message: V }] };
+	assert.deepEqual(cleanResult(result, K), {
+		isError: true,
+		output: [{ type: "text", text: "x[sec:K]" }],
+		details: { "[sec:K]": ["[sec:K]", 1, null] },
+		diagnostics: [{ message: "[sec:K]" }],
+	});
+	assert.equal(cleanResult({ output: [{ type: "text", text: "plain" }] }, K), undefined, "no change: Roam keeps its own");
+	assert.equal(cleanResult(result, []), undefined);
+	const bad = Object.defineProperty({ output: [] }, "details", { enumerable: true, get: () => { throw new Error(V); } });
+	const shown = cleanResult(bad, K);
+	assert.equal(shown?.isError, true);
+	assert.match(JSON.stringify(shown), /cannot be cleaned/);
+	assert.ok(!JSON.stringify(shown).includes(V));
+});
+
+test("the values stay when Roam loads the plugin again in the same worker", async () => {
+	const again = (await import(`${"../src/sec.ts"}?again`)) as { memory: typeof memory };
+	assert.equal(again.memory(), memory());
+});
+
+async function withSecret(t: TestContext, script: string[], plugins?: string[]) {
+	const x = await open(script, plugins);
+	const secrets = await secretsOf(x.roam);
+	t.after(async () => {
+		secrets.close();
+		await x.close();
+	});
+	return { ...x, secrets };
+}
+const last = async (x: { results: () => Promise<unknown[]> }) => textOf((await x.results()).at(-1));
+
+test("a command gets the value that it names; its children and other commands do not", async (t) => {
+	const inner = `echo "\${SEC_K:-none}" $(env | grep -c SEC_)`;
+	const x = await withSecret(t, [bash(PROVE), "1", bash(`: $SEC_K; sh -c 'echo "\${SEC_K:-none}"'`), "2", bash(inner.replaceAll("SEC_K", "SEC_KX")), "3", callAnswer("codemode", { code: `return await tools.bash({command: ${JSON.stringify(PROVE)}})` }), "4"]);
+	await x.secrets.put("K", V);
+	await x.say("one");
+	assert.match(await last(x), new RegExp(sha(V)));
+	await x.say("two");
+	assert.match(await last(x), /^none/);
+	await x.say("three");
+	assert.match(await last(x), /^none 0/);
+	await x.say("four");
+	assert.match(await last(x), new RegExp(sha(V)));
+});
+
+test("the model gets a note with the name, and nobody gets the value", async (t) => {
+	const x = await withSecret(t, ["one"]);
+	await x.secrets.put("K", V);
+	assert.deepEqual(await x.secrets.names(), [{ name: "K", lost: false }]);
+	await x.say("hello");
+	const request = JSON.stringify(x.requests().at(-1)?.messages);
+	assert.match(request, /\$SEC_K/);
+	assert.ok(!request.includes(V));
+});
+
+test("a value that is replaced or removed during a slow print stays hidden", async (t) => {
+	const W = "second-FAKE-value-77";
+	const slow = `echo "$SEC_K"; echo go > ready; until [ -e next ]; do sleep 0.05; done; echo "$SEC_K"`;
+	const where = bash("pwd");
+	const x = await withSecret(t, [where, "0", bash(slow), "1", bash(`rm next ready; ${PROVE}`), "2", bash(slow), "3"]);
+	await x.say("where");
+	const folder = (await last(x)).trim();
+	const during = async (text: string, act: () => Promise<unknown>) => {
+		const run = x.say(text);
+		await until("the first print", () => existsSync(join(folder, "ready")));
+		await act();
+		writeFileSync(join(folder, "next"), "");
+		await run;
+	};
+	await x.secrets.put("K", V);
+	await during("replace", () => x.secrets.put("K", W));
+	assert.equal((await last(x)).trim(), "[sec:K]\n[sec:K]");
+	await x.say("new value");
+	assert.match(await last(x), new RegExp(sha(W)));
+	await during("remove", () => x.secrets.remove("K"));
+	assert.equal((await last(x)).trim(), "[sec:K]\n[sec:K]");
+	assert.deepEqual(await x.secrets.names(), []);
+});
+
+test("after a stop of the worker, a command with a lost name does not start", async (t) => {
+	const x = await withSecret(t, [bash("echo ${#SEC_K}; pwd"), "1", bash("touch started; echo $SEC_K"), "2", bash("ls started; echo plain"), "3", bash(PROVE), "4"]);
+	await x.secrets.put("K", V);
+	await x.say("one");
+	const worker = x.worker();
+	process.kill(worker);
+	await until("the end of the worker", () => !x.alive(worker));
+	await x.say("two");
+	assert.match(await last(x), /secret K lost: \/cc K/);
+	await x.say("three");
+	assert.match(await last(x), /cannot access[^]*plain/);
+	const again = await secretsOf(x.roam);
+	t.after(again.close);
+	assert.deepEqual(await again.names(), [{ name: "K", lost: true }]);
+	await again.put("K", V);
+	await x.say("four");
+	assert.match(await last(x), new RegExp(sha(V)));
+});
+
+test("a subagent gets the value, and its output is clean", async (t) => {
+	const spawn = callAnswer("codemode", { code: `try { ${SPAWN} } catch { return "a subagent starts no other one" }` });
+	const x = await withSecret(t, [bash(`${PROVE}; echo "$SEC_K"`), spawn, "end"]);
+	await x.secrets.put("K", V);
+	await x.say("start");
+	const child = x.requests().find(({ conversation }) => conversation !== x.link.main())?.conversation;
+	assert.equal(textOf((await x.results(child))[0]).trim(), `${sha(V)}\n[sec:K]`);
+});
+
+test("a viewer and a participant cannot give, remove or list", async (t) => {
+	const x = await withSecret(t, ["one"]);
+	await x.secrets.put("K", V);
+	for (const role of ["viewer", "participant"] as const) {
+		const other = await secretsOf(x.roam, await x.roam.tokenOf(role));
+		t.after(other.close);
+		for (const act of [() => other.put("K", "other-value"), () => other.remove("K"), () => other.names()]) await assert.rejects(async () => act(), role);
+	}
+	assert.deepEqual(await x.secrets.names(), [{ name: "K", lost: false }]);
+});
+
+test("a value or a name that cannot be kept safe is refused, and the error does not have it", async (t) => {
+	const x = await withSecret(t, ["one"]);
+	const cases: [string, string, RegExp][] = [
+		["K", "ab1$", /6 characters/],
+		["K", " ab1$ \n\n", /6 characters/],
+		["K", "\x1b[31mab1$\x1b[0m", /6 characters/],
+		["K", `${V}\0x`, /NUL/],
+		["k-1", V, /name/],
+	];
+	for (const [name, value, why] of cases)
+		await assert.rejects(x.secrets.put(name, value), (error: Error) => why.test(error.message) && !error.message.includes(value.trim()));
+	assert.deepEqual(await x.secrets.names(), []);
+});
+
+test("no first value while a command runs without the cleaner", async (t) => {
+	const x = await withSecret(t, [bash("pwd"), "0", bash("touch ready; until [ -e next ]; do sleep 0.05; done"), "1"]);
+	await x.say("where");
+	const folder = (await last(x)).trim();
+	const run = x.say("slow");
+	await until("the command", () => existsSync(join(folder, "ready")));
+	await assert.rejects(x.secrets.put("K", V), /A command runs/);
+	writeFileSync(join(folder, "next"), "");
+	await run;
+	await x.secrets.put("K", V);
+});
+
+test("a session without a secret gets the result of Roam itself", async (t) => {
+	const script = [bash("printf '\\033[1mbold\\033[0m\\n'; seq 1 3000; echo $SEC_NONE; exit 3"), "1"];
+	const without = mkdtempSync(join(tmpdir(), "sec-none-"));
+	t.after(() => rmSync(without, { recursive: true }));
+	const shown = async (plugins: string[]) => {
+		const x = await open(script, plugins);
+		await x.say("go");
+		const result = await last(x);
+		await x.close();
+		const path = /Full output: (\S+)/.exec(result)?.[1] ?? "";
+		return { text: result.replace(path, "PATH"), file: readFileSync(path, "utf8") };
+	};
+	assert.deepEqual(await shown([EXT]), await shown([]));
+});
+
+test("if the port fails at its start, a command with $SEC_ is blocked and others run", async (t) => {
+	const { plugin, agent } = copyOfExt(t);
+	rmSync(join(agent, "sec-lib"), { recursive: true });
+	const x = await open([bash("touch started; echo ${SEC_K}"), "1", bash("ls started; echo plain"), "2"], [plugin]);
+	t.after(x.close);
+	await x.say("one");
+	assert.match(await last(x), /secrets do not work here/);
+	await x.say("two");
+	assert.match(await last(x), /cannot access[^]*plain/);
+	assert.match(x.log(), /roam\/ext sec: /);
+	const secrets = await secretsOf(x.roam);
+	t.after(secrets.close);
+	await assert.rejects(secrets.put("K", V), (error: Error) => !error.message.includes(V));
+});
+
+test("a stopped and a late command end clean", async (t) => {
+	const x = await withSecret(t, [bash(`echo "$SEC_K"; printf %s "\${SEC_K:0:9}"; sleep 30`, { timeout: 1 }), "1", bash(`(sleep 1; echo "$SEC_K") & echo first`), "2"]);
+	await x.secrets.put("K", V);
+	await x.say("one");
+	assert.match(await last(x), /^\[sec:K\]\nhunter2-F[^]*timed out after 1 seconds/);
+	await x.say("two");
+	assert.match(await last(x), /^first/);
+});

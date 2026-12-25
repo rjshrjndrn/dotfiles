@@ -1,10 +1,12 @@
 // The ports, in a fixed order: a later one wraps an earlier one. Delete a line to turn a port off.
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
-import type { Extension } from "@earendil-works/pi-roam/v1/worker";
-import { HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
+import { admitBySessionAccess, type Extension } from "@earendil-works/pi-roam/v1/worker";
+import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { Secrets } from "./contract.ts";
 import { extPlugin } from "./plugin.ts";
 import { acm } from "./src/acm.ts";
 import { intent } from "./src/intent.ts";
+import { sec, secIsOff, secrets } from "./src/sec.ts";
 import { skillFilter } from "./src/skill-filter.ts";
 import { todo } from "./src/todo.ts";
 import { safe } from "./src/user.ts";
@@ -17,8 +19,10 @@ export default defineFacet((host) => {
 			todo,
 			"skill-filter": skillFilter,
 			acm: (name) => acm(name),
+			sec,
 		};
-		const made = Object.entries(ports).flatMap(([port, make]) => safe(port, () => [make(extPlugin.id(port))], []));
+		const made = Object.entries(ports).flatMap(([port, make]) => safe(port, () => [make(extPlugin.id(port))], port === "sec" ? [secIsOff(extPlugin.id(port))] : []));
 		self.contribute(HarnessPlugins, made);
 	});
+	host.serve(Secrets, (_params, _principal, _admitted, self) => secrets(self.registry(SessionHarness), self.registry(SessionSettings)), { admit: admitBySessionAccess(Secrets) });
 });
