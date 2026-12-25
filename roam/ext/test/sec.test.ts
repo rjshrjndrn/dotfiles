@@ -10,7 +10,8 @@ import { sanitizeOutput } from "@earendil-works/chord/output";
 import * as names from "../../../pi/.pi/agent/sec-lib/names.ts";
 import * as redact from "../../../pi/.pi/agent/sec-lib/redact.ts";
 import * as spawn from "../../../pi/.pi/agent/sec-lib/spawn.ts";
-import { cleaner, cleanResult as cleanOf, type Lib, memory, plain, sec } from "../src/sec.ts";
+import { Secrets } from "../contract.ts";
+import { cleaner, cleanResult as cleanOf, type Lib, memory, plain, sec, secrets as serve } from "../src/sec.ts";
 import { Fill, Fork } from "../../tree/contract.ts";
 import { TREE } from "../../tui/test/fixture.ts";
 import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
@@ -287,6 +288,40 @@ test("a viewer and a participant cannot give, remove or list", async (t) => {
 	assert.deepEqual(await x.secrets.names(), [{ name: "K", lost: false }]);
 });
 
+test("the worker itself refuses the call of a viewer: the bytes of an editor's call, on the link of another person", async (t) => {
+	const x = await withSecret(t, [1, 2, 3, 4].flatMap((n) => [bash(PROVE), String(n)]));
+	/** A link with the secrets on it, as each terminal has it: thus the numbers in its frames are the same. */
+	const linkOf = async (token: string) => {
+		const { host, socket } = await hostOf(x.roam, token);
+		t.after(() => socket.close());
+		// biome-ignore lint/suspicious/noExplicitAny: the types of a held remote are in no public name
+		const held: any = host.hold(Secrets, { session: x.roam.session } as never, context);
+		await until("the secrets", () => held.state.value.kind === "live");
+		return { held, socket };
+	};
+	const editor = await linkOf(x.roam.token);
+	const frames: Buffer[] = [];
+	const send = editor.socket.send.bind(editor.socket) as (...args: unknown[]) => void;
+	editor.socket.send = (data: never, ...rest: never[]) => void (frames.push(Buffer.from(data)), send(data, ...rest));
+	await editor.held.put({ name: "K", value: "other-value" }, context);
+	const call = frames.find((frame) => frame.includes("other-value"));
+	assert.ok(call);
+	await x.secrets.put("K", V);
+	assert.deepEqual([...call.subarray(0, 4)], [3, 0, 0, 1], "a call, the hold, the call's number, the method's number in the calls that this person has");
+	/** What a command has as K after these bytes on the link of `token`. */
+	const after = async (token: string, method: number) => {
+		const { socket } = await linkOf(token);
+		socket.send(call.with(3, method));
+		await new Promise((done) => setTimeout(done, 1000));
+		const again = await x.on(x.roam.session); // Roam can end the worker at such a frame
+		await again.say("go");
+		return last(again);
+	};
+	const viewer = await x.roam.tokenOf("viewer");
+	for (const method of [0, 1, 2]) assert.match(await after(viewer, method), new RegExp(`^${sha(V)}|secret K lost`), `method ${method}`);
+	assert.match(await after(x.roam.token, 1), new RegExp(sha("other-value")), "control: on the link of an editor, the same bytes work");
+});
+
 test("a value or a name that cannot be kept safe is refused, and the error does not have it", async (t) => {
 	const x = await withSecret(t, ["one"]);
 	const cases: [string, string, RegExp][] = [
@@ -354,4 +389,20 @@ test("a stopped and a late command end clean", async (t) => {
 	assert.match(await last(x), /^\[sec:K\]\nhunter2-F[^]*timed out after 1 seconds/);
 	await x.say("two");
 	assert.match(await last(x), /^first/);
+});
+
+// The last test here: the limit stays for this process and for each server that it starts.
+test("a crash can write no memory to the disk, from before the first value", async (t) => {
+	const { every } = memory();
+	const limit = () => /core file size +(\S+ +\S+)/.exec(readFileSync("/proc/self/limits", "utf8"))?.[1].split(/ +/).join(" ");
+	const seen: unknown[] = [];
+	every.push = (...entries) => Array.prototype.push.apply(every, (seen.push(limit()), entries));
+	t.after(() => {
+		every.splice(0);
+		Reflect.deleteProperty(every, "push");
+	});
+	sec("test", lib);
+	const stopped = { ...context, signal: AbortSignal.abort() };
+	await assert.rejects(serve({} as never, {} as never).put({ name: "K", value: V }, stopped as never));
+	assert.deepEqual(seen, ["0 0"]);
 });

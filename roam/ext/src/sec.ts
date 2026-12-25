@@ -1,5 +1,5 @@
 // sec: a secret of the person goes only into the environment of a `bash` command that names it. ../model/Sec.tla has the rules.
-import { execFile } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { type Context, invalid, PluginError, until } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { defineDoc, type Extension, hook, type ToolExecutionApi, type ToolExecutionResult, ToolTask, wrapTool } from "@earendil-works/pi-roam/v1/worker";
@@ -193,6 +193,15 @@ const note = (name: string) =>
 	`Secret ${name} is in memory. In bash, use \`"$SEC_${name}"\`. It exists only in a command that names it. ` +
 	`As a file: \`<(printf %s "$SEC_${name}")\`. Output shows it as \`[sec:${name}]\`. Do not print it or write it to files.`;
 
+/** A crash dump has the memory of the process. The limit stays, thus 1 time is sufficient. */
+function noCrashDump() {
+	try {
+		execFileSync("prlimit", ["--pid", String(process.pid), "--core=0:0"], { stdio: "ignore" });
+	} catch {
+		tell("sec", "no prlimit: a crash dump can have the secrets");
+	}
+}
+
 /** What `/cc` calls. No error here has the value. */
 export function secrets(harness: Registry<OpenHarness | undefined>, settings: Registry<SessionSettings | null | undefined>) {
 	const open = async (context: Context) => {
@@ -215,9 +224,8 @@ export function secrets(harness: Registry<OpenHarness | undefined>, settings: Re
 			const safe = /^\{"output":\[\{"type":"text","text":"\[sec:\w+\]"\}\]\}$/.test(JSON.stringify(test ?? ""));
 			if (!safe) throw invalid("args", "This value cannot be hidden: it has characters that are not text.");
 			if (raw > 0) throw new PluginError(extPlugin.id("busy"), "A command runs. Give the secret when it ends.");
+			if (every.length === 0) noCrashDump();
 			every.push({ name, value });
-			// A crash dump holds the memory of the process.
-			execFile("prlimit", ["--pid", String(process.pid), "--core=0:0"], (error) => error && tell("sec", "no prlimit: a crash dump can have the secrets"));
 			const { durable, main } = await open(context);
 			await durable.commit(async (tx) => {
 				const doc = await tx.doc(Stored);
