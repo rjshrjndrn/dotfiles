@@ -54,9 +54,9 @@ export const SESSION_MANAGER = {
 };
 export const COMMANDS = {
 	...rules("read", ["/arminsayshi", "/changelog", "/copy", "/debug", "/dementedelves", "/hotkeys", "/quit", "/radius"]),
-	...rules("read", ["/session", "/settings", "/tree"]),
+	...rules("read", ["/session", "/tree"]),
 	...refused(["/bug", "/clone", "/compact", "/export", "/fork", "/import", "/login", "/logout", "/model", "/name", "/new"]),
-	...refused(["/reload", "/resume", "/scoped-models", "/share", "/thinking", "/trust"]),
+	...refused(["/reload", "/resume", "/scoped-models", "/settings", "/share", "/thinking", "/trust"]),
 };
 export const KEYS = {
 	...rules("read", ["app.clear", "app.editor.external", "app.message.copy", "app.message.followUp", "app.session.tree"]),

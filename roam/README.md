@@ -35,6 +35,6 @@ mise x node@26 -- node tui/bin/pi-roam-tui.mjs --url wss://<server>/chord --sess
 - **Messages that Roam did not confirm:** they come back as 1 text, before your draft. The first Enter sends nothing and
   shows a notice; the next Enter sends all of it. They can still come late: look first, or Roam can have them 2 times.
 - **Queue notice:** at an attach, it shows the messages that wait on Roam. Do not send them again.
-- **Not real:** the model and cost in the footer, and a new value of a refused setting. Your own pi's files are not used.
+- **Not real:** the model and cost in the footer. Your own pi's files are not used.
 
 Tests: `make test`, `make demo` (private tmux) and `make page` (Firefox). After an update of pi, `make test` names each new action without a rule in `tui/src/deny.mjs`.
