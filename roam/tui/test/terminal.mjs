@@ -17,7 +17,7 @@ export async function until(what, check, ms = 15_000) {
 }
 
 /** For the stand-in of a link or a branch: no models and no name. */
-export const BARE = { models: () => [], onModels() {}, onModel: async () => {} };
+export const BARE = { models: () => [], onModels() {}, onModel: async () => {}, name: () => "", onName() {} };
 
 /** What an editor of pi needs of its screen. */
 const SCREEN = [

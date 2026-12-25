@@ -100,6 +100,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		branches.add(key, entries.slice(0, historyEnd(entries)));
 		branches.show(key);
 		apply(sessionManager, SESSION_MANAGER, notice);
+		sessionManager.getSessionName = () => link.name() || undefined;
 		const settingsManager = pi.SettingsManager.inMemory({
 			...{ compaction: { enabled: false }, retry: { enabled: false } },
 			...{ branchSummary: { skipPrompt: true }, quietStartup: true },
@@ -150,6 +151,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			return link.close(); // a screen that does not follow is as a loss
 		}
 		link.onModels(() => mine.showModel());
+		link.onName(() => mine.showName());
+		mine.showName();
 		link.onMain(() => mine.checkMain());
 		mine.checkMain();
 		link.tree?.onBranches((list) => {

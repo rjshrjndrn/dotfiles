@@ -4,6 +4,7 @@ import { builtInKindOf, CompatibleKind, ModelProvider, SessionModels } from "@ea
 import { AgentConversation, AgentKind, ConversationChoice } from "@earendil-works/pi-roam/v1/sessions";
 import { WebSocket } from "ws";
 import { Tree } from "../../tree/contract.ts";
+import { line } from "./mirror.mjs";
 
 const ctx = v1.BACKGROUND_CONTEXT;
 
@@ -141,6 +142,15 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 	const branch = (key) => branches.get(key) ?? branches.set(key, conversationOf(key)).get(key);
 	const tree = host.hold(Tree, { session }, ctx);
 
+	const workspace = host.hold(v1.Workspace, { workspace: session }, ctx);
+	let name = "";
+	let named = () => {};
+	const onInfo = (info) => {
+		name = line(info.name);
+		named();
+	};
+	follow(workspace.info, onInfo, onError).catch(onError);
+
 	let providers = [];
 	let offered = () => {};
 	const modelsOf = new Map();
@@ -172,6 +182,11 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 		main: () => main,
 		onMain: (on) => (changed = on),
 		branch,
+		/** The name of the session, clean, on 1 line. */
+		name: () => name,
+		onName: (on) => (named = on),
+		mayRename: () => v1.withTicks(workspace, "rename") !== undefined,
+		rename: (name) => workspace.setName({ name }, ctx),
 		/** The models that this session may use, with the id and the name of their provider. */
 		models: () =>
 			providers.flatMap(({ provider, name }) => (modelsOf.get(provider) ?? []).map((info) => ({ ...info, provider, from: name }))),

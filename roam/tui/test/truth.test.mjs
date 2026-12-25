@@ -14,6 +14,11 @@ const attached = async () => {
 	terminal = await openTerminal(link);
 	session = terminal.session;
 };
+/** After another terminal used the same link: its changes come to `terminal` again. */
+const mine = () => {
+	link.onModels(() => terminal.agent.showModel());
+	link.onName(() => terminal.agent.showName());
+};
 /** The footer of pi, as the user reads it. */
 const FOOTER = { getGitBranch: () => null, getExtensionStatuses: () => new Map(), getAvailableProviderCount: () => 1 };
 const footer = () => clean(new FooterComponent(session, FOOTER).render(110).join("\n"));
@@ -41,7 +46,7 @@ test("chat: the messages show in the history and live, start no run, and Up does
 	await chat(roam, peer.main(), "live");
 	await until("the live chat", () => chats().length === 2);
 	assert.deepEqual(chats(), [`${name}: before the attach`, `${name}: live`]);
-	const events = terminal.events.filter((e) => e.type !== "thinking_level_changed").map((e) => `${e.type} ${e.message?.role}`);
+	const events = terminal.events.filter((e) => !/_changed$/.test(e.type)).map((e) => `${e.type} ${e.message?.role}`);
 	assert.deepEqual(events, ["message_start custom"]);
 	terminal.editor.handleInput("\x1b[A");
 	assert.equal(terminal.typed(), "");
@@ -89,7 +94,7 @@ test("footer: a model that Roam does not list, and no model", async () => {
 	assert.deepEqual(await shown("gone"), [0, "max"]);
 	tell(null);
 	assert.deepEqual(await shown("no-model"), [0, "off"]);
-	link.onModels(() => terminal.agent.showModel());
+	mine();
 	await other.close();
 });
 test("footer: after a /tree select, it shows the model of the new branch", async () => {
@@ -114,9 +119,9 @@ test("footer: a new attach shows Roam's model again", async () => {
 });
 
 /** Enter with this text: the way of a command, through the editor. pi's own `onSubmit` must not get a command of Roam. */
-const command = async (text, who = terminal) => {
+const command = (text, who = terminal) => {
 	who.editor.onSubmit = (own) => assert.fail(`pi got ${own}`);
-	who.editor.onSubmit(text);
+	return who.editor.onSubmit(text);
 };
 /** Shift+Tab, Ctrl+L: pi's own handler must not run. */
 const press = (key) => {
@@ -190,9 +195,9 @@ test("a refusal of Roam: the reason, and the footer is unchanged", async () => {
 	assert.deepEqual(other.notices, ["Roam did not change the model: not offered"]);
 	assert.equal(other.agent.state.model.id, "faux-1");
 	await other.close();
-	link.onModels(() => terminal.agent.showModel());
+	mine();
 });
-test("a person without the right: /model, /thinking and Shift+Tab are refused, and Roam is unchanged", async () => {
+test("a person without the right: each command and Shift+Tab are refused, and Roam is unchanged", async () => {
 	const guest = await attach({ ...roam, token: (await roam.guest()).token });
 	const other = await openTerminal(guest);
 	const why = "you have no right to configure this session.";
@@ -200,9 +205,11 @@ test("a person without the right: /model, /thinking and Shift+Tab are refused, a
 	await command("/thinking low", other);
 	other.editor.onAction("app.thinking.cycle", () => assert.fail());
 	other.editor.actionHandlers.get("app.thinking.cycle")();
-	await until("the notices", () => other.notices.length === 3);
-	const level = `You cannot change the thinking level: ${why}`;
-	assert.deepEqual(other.notices, [`You cannot change the model: ${why}`, level, level]);
+	await command("/name x", other);
+	await until("the notices", () => other.notices.length === 4);
+	const what = ["change the model", "change the thinking level", "change the thinking level", "rename this session"];
+	assert.deepEqual(other.notices, what.map((text) => `You cannot ${text}: ${why}`));
+	assert.equal(peer.name(), "Demo");
 	assert.equal(await onRoam(), "faux-1 medium");
 	await other.close();
 	guest.close();
@@ -212,5 +219,54 @@ test("without a connection, a command says so", async () => {
 	await command("/model", other);
 	assert.deepEqual(other.notices, ["No connection to Roam."]);
 	await other.close();
-	link.onModels(() => terminal.agent.showModel());
+	mine();
+});
+test("a command during a move goes to the new branch", async () => {
+	await session.prompt("before the move");
+	const old = link.main();
+	const to = [];
+	const branch = (key) => ({ ...link.branch(key), setModel: async () => void to.push(key) });
+	const other = await openTerminal({ ...link, branch });
+	await until("the start", () => other.agent.hasTree && other.agent.state.model.id === "faux-1");
+	const moved = other.session.navigateTree(other.sessionManager.getEntries()[0].id, {});
+	await command("/model thinking", other);
+	assert.equal((await moved).cancelled, false);
+	assert.notEqual(link.main(), old);
+	assert.deepEqual(to, [link.main()]);
+	await other.close();
+	link.close();
+	await link.closed;
+	await terminal.close();
+	await attached();
+});
+
+test("/name: the footer shows Roam's name, live; /name alone tells it", async () => {
+	await sees("• Demo");
+	await command("/name  My\n new\x1b[2J name ");
+	await until("the name on Roam", () => peer.name() === "My new name");
+	await sees("• My new name");
+	const events = terminal.events.length;
+	await peer.rename("Other\x1b[2J\nname");
+	await sees("• Other name");
+	// pi draws at this event
+	await until("the event for pi", () => terminal.events.slice(events).some((e) => e.type === "session_info_changed"));
+	terminal.notices.length = 0;
+	await command("/name");
+	assert.deepEqual(terminal.notices, ["Session name: Other name"]);
+	await command(`/name ${"x".repeat(201)}`);
+	assert.match(terminal.notices.at(-1), /^Roam did not rename this session: .*200 characters/);
+	assert.match(footer(), /• Other name/);
+});
+
+test("a new attach: the name of now", async () => {
+	link.close();
+	await link.closed;
+	terminal.lose();
+	await peer.rename("After the cut");
+	link = await attach(roam);
+	terminal.notices.length = 0;
+	await terminal.show(await terminal.read(link));
+	session = terminal.session;
+	await sees("• After the cut");
+	assert.deepEqual(terminal.notices, ["Connected again."]);
 });

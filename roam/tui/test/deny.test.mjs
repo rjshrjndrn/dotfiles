@@ -49,7 +49,7 @@ test("deny: a refused member shows its name, gives its empty value and never thr
 	assert.deepEqual(await deny.STATICS.list.answer(), []);
 });
 test("deny: typed commands", () => {
-	for (const text of ["/name Renamed", "/new", " /compact now ", "/resume", "/settings"])
+	for (const text of ["/new", " /import now ", "/resume", "/settings"])
 		assert.equal(deny.refusedInput(text), `Not in pi-roam yet: ${text.trim().split(" ")[0]}`);
 	assert.equal(deny.refusedInput("!ls /"), "Not in pi-roam yet: !command");
 	for (const text of ["hello", "/tree", "/quit", "/ping", "say /new", "", "/constructor", "/names"])

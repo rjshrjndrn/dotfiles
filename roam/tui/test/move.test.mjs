@@ -90,7 +90,8 @@ for (const [name, live] of [["a run", { run: { taskId: 1 } }], ["a run that is o
 		const late = view([user(1), user(2), user(3), user(6)], live);
 		for (const v of [late, late]) t.see("1", v);
 		await t.agent.waitForIdle();
-		assert.deepEqual([t.screen(), t.session.isStreaming, t.events.length], [["u1"], false, 0]);
+		const drawn = t.events.filter((e) => e.type !== "session_info_changed");
+		assert.deepEqual([t.screen(), t.session.isStreaming, drawn], [["u1"], false, []]);
 		assert.deepEqual(t.notices, ['There is activity on another branch of this session: "u6". Go to it with /tree.']);
 		t.see("1", view([user(1), user(2), user(3), user(6)]));
 		t.see("1", view([user(1), user(2), user(3), user(6), user(7)]));

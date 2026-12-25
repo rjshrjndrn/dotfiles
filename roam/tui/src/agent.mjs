@@ -171,6 +171,10 @@ export class RoamAgent {
 		this.#setting = work.catch(() => {});
 		return this.orOver(work);
 	}
+	/** Tells pi that the name of the session is new; it reads the name from `sessionManager`. */
+	showName() {
+		this.#show(() => [{ type: "session_info_changed" }]);
+	}
 	/** Roam's model for pi. One that Roam does not list has no context window here. */
 	#shown({ provider, model }) {
 		const listed = this.#link.models().find((info) => info.provider === provider && info.model === model);

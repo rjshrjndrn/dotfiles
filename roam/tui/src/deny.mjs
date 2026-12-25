@@ -1,5 +1,5 @@
 // What pi's screen may do here. Each member, command and key that it uses has a rule; a test reads pi's code and fails
-// on a name without one. "roam": agent.mjs or actions.mjs sends it to Roam. "read": it acts on this terminal only. Else: refused.
+// on a name without one. "roam": its value or its work is on Roam. "read": it acts on this terminal only. Else: refused.
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
 
 const nothing = () => undefined;
@@ -28,7 +28,7 @@ export const SESSION = {
 	setFollowUpMode: refuse("follow-up mode"),
 	setModel: refuse("model change", later),
 	setScopedModels: refuse("/scoped-models"),
-	setSessionName: refuse("/name"),
+	setSessionName: refuse("session name from an extension"),
 	setSteeringMode: refuse("steering mode"),
 	setThinkingLevel: refuse("thinking level"),
 };
@@ -48,15 +48,16 @@ export const STATICS = {
 };
 export const SESSION_MANAGER = {
 	...rules("read", ["buildContextEntries", "getBranch", "getCustomSessionDir", "getCwd", "getEntries", "getEntry"]),
-	...rules("read", ["getLeafId", "getSessionDir", "getSessionFile", "getSessionId", "getSessionName", "getTree"]),
+	...rules("read", ["getLeafId", "getSessionDir", "getSessionFile", "getSessionId", "getTree"]),
 	...rules("read", ["isPersisted"]),
+	getSessionName: "roam",
 	appendLabelChange: refuse("labels"),
 };
 export const COMMANDS = {
 	...rules("read", ["/arminsayshi", "/changelog", "/copy", "/debug", "/dementedelves", "/hotkeys", "/quit", "/radius"]),
 	...rules("read", ["/session", "/tree"]),
-	...rules("roam", ["/model", "/thinking"]),
-	...refused(["/bug", "/clone", "/compact", "/export", "/fork", "/import", "/login", "/logout", "/name", "/new"]),
+	...rules("roam", ["/model", "/name", "/thinking"]),
+	...refused(["/bug", "/clone", "/compact", "/export", "/fork", "/import", "/login", "/logout", "/new"]),
 	...refused(["/reload", "/resume", "/scoped-models", "/settings", "/share", "/trust"]),
 };
 export const KEYS = {

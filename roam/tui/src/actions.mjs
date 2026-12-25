@@ -25,9 +25,10 @@ export function find(rows, words) {
 
 /** The rows of deny.mjs with "roam", by command or key. Each gets the words after the command. `ui()`: pi's dialogs. */
 export function actions({ link, agent, notice, ui }) {
-	const configure = (what, does) => async (words = "") => {
+	const configure = (what, does, may = () => link.mayConfigure()) => async (words = "") => {
+		await agent.moving; // a command typed during a move is for the new branch
 		if (!agent.connected) return notice(NO_LINK);
-		if (!link.mayConfigure()) return notice(`You cannot ${what}: you have no right to configure this session.`);
+		if (!may()) return notice(`You cannot ${what}: you have no right to configure this session.`);
 		try {
 			await does(words);
 		} catch (error) {
@@ -62,7 +63,9 @@ export function actions({ link, agent, notice, ui }) {
 		const after = (level) => THINKING_LEVELS[(THINKING_LEVELS.indexOf(level) + 1) % THINKING_LEVELS.length];
 		await agent.setModel((now) => ({ ...now, thinking: after(now.thinking) }));
 	});
+	const rename = configure("rename this session", (words) => agent.orOver(link.rename(line(words))), () => link.mayRename());
 	return {
+		...{ "/name": (words) => (words ? rename(words) : notice(`Session name: ${link.name()}`)) },
 		...{ "/model": selectModel, "app.model.select": () => selectModel() },
 		...{ "/thinking": selectLevel, "app.thinking.cycle": () => nextLevel() },
 	};
