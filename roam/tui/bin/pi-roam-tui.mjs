@@ -3,16 +3,17 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { stayConnected } from "../src/connection.mjs";
-import { attach } from "../src/link.mjs";
+import { attach, listSessions } from "../src/link.mjs";
 import { clean } from "../src/mirror.mjs";
 
 function stop(text) {
 	console.error(text);
 	process.exit(1);
 }
-const USAGE = "Usage: PI_ROAM_TOKEN=<token> pi-roam-tui --url <ws-url> --session <id>";
+const USAGE = "Usage: PI_ROAM_TOKEN=<token> pi-roam-tui --url <ws-url> [--session <id>]";
 let args;
 try {
 	args = parseArgs({ options: { url: { type: "string" }, session: { type: "string" } } }).values;
@@ -21,7 +22,7 @@ try {
 }
 const token = process.env.PI_ROAM_TOKEN;
 delete process.env.PI_ROAM_TOKEN; // an editor that pi opens must not get it
-if (!args.url || !args.session || !token) stop(USAGE);
+if (!args.url || !token || !(args.session || process.stdin.isTTY)) stop(USAGE);
 
 // pi reads its folder when it loads, so this comes before its import. The user's own pi folder stays out.
 const temp = mkdtempSync(join(tmpdir(), "pi-roam-tui-"));
@@ -31,11 +32,23 @@ for (const dir of [cwd, agentDir]) mkdirSync(dir);
 Object.assign(process.env, { PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1" });
 const { InteractiveMode } = await import("@earendil-works/pi-coding-agent");
 const { createTerminal } = await import("../src/runtime.mjs");
+const { sessionRows } = await import("../src/actions.mjs");
 
+if (!args.session) {
+	const rows = sessionRows(await listSessions({ url: args.url, token }).catch((error) => stop(error.message)));
+	if (rows.length === 0) stop("There is no session. Make one on the web page.");
+	// The newest one is number 1. It is the last line, so a long list does not hide it.
+	for (const [n, [label]] of [...rows.entries()].reverse()) console.log(`${n + 1}. ${label}`);
+	const input = createInterface({ input: process.stdin, output: process.stdout });
+	const answer = await input.question("Number of the session: ").catch(() => stop(""));
+	input.close();
+	args.session = rows[answer - 1]?.[1] ?? stop("This is not a number of the list.");
+}
 const connect = (session = args.session) => attach({ url: args.url, session, token });
 const link = await connect().catch((error) => stop(error.message));
 const terminal = await createTerminal({ link, cwd, agentDir }).catch((error) => stop(error.message));
 process.on("exit", () => {
+	console.error(`Session: ${terminal.at()}`);
 	console.error(`local model calls = ${terminal.blockedCalls()}`);
 	for (const text of terminal.unsent())
 		console.error(`Roam did not confirm this message. Look in the session before you send it again:\n${clean(text)}`);

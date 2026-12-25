@@ -65,10 +65,11 @@ function checkAddress(url) {
 const attachError = (text, refused) => Object.assign(new Error(text), { refused });
 
 /**
- * Connects and finds the main conversation. An error has `refused`. `heartbeat`: how long a silent link is good; after
- * `ping` ms (15 s) this side asks, and after `close` ms (30 s) the link is lost.
+ * Opens a connection. `heartbeat`: how long a silent link is good; after `ping` ms (15 s) this side asks, and after
+ * `close` ms (30 s) the link is lost. `ready(what, ...works)` gives the first result of the works. Else it closes the
+ * connection, and the error has `refused`.
  */
-export async function attach({ url, token, session, timeout = 15_000, heartbeat }) {
+async function openHost({ url, token, timeout = 15_000, heartbeat }) {
 	checkAddress(url);
 	let lastError;
 	const onError = (error) => (lastError = error?.error ?? error);
@@ -80,7 +81,40 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 	socket.addEventListener("error", onError);
 	const closed = new Promise((resolve) => socket.addEventListener("close", () => resolve()));
 	host.connect(v1.webSocketLink(socket), { principal: { kind: "server" } }, ctx);
+	const lost = closed.then(() => {
+		const wrongToken = lastError?.message === "Unexpected server response: 401";
+		throw attachError("Roam closed the connection. Check --url and PI_ROAM_TOKEN.", wrongToken);
+	});
+	lost.catch(() => {});
+	const ready = async (what, ...works) => {
+		let timer;
+		const late = new Promise((_, reject) => {
+			const why = () => (lastError ? `: ${lastError.message ?? lastError}` : "");
+			timer = setTimeout(() => reject(attachError(`Roam did not ${what}${why()}`, false)), timeout);
+		});
+		try {
+			return await Promise.race([...works, late, lost]);
+		} catch (error) {
+			socket.close();
+			throw error;
+		} finally {
+			clearTimeout(timer);
+		}
+	};
+	return { host, socket, closed, onError, ready };
+}
 
+/** The sessions for a start without a session id. */
+export async function listSessions(server) {
+	const { host, socket, ready } = await openHost(server);
+	const sessions = await ready("show the sessions", sessionsOf(host));
+	socket.close();
+	return sessions;
+}
+
+/** Connects to a session and finds its main conversation. */
+export async function attach({ session, ...server }) {
+	const { host, socket, closed, onError, ready } = await openHost(server);
 	const first = (member, ready) =>
 		new Promise((resolve, reject) => follow(member, (v) => ready(v) && resolve(v), onError).catch(reject));
 	let agent;
@@ -104,23 +138,7 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 			return true;
 		});
 	};
-	let timer;
-	const late = new Promise((_, reject) => {
-		const why = () => (lastError ? `: ${lastError.message ?? lastError}` : "");
-		timer = setTimeout(() => reject(attachError(`Roam did not open the session ${session}${why()}`, false)), timeout);
-	});
-	const lost = closed.then(() => {
-		const wrongToken = lastError?.message === "Unexpected server response: 401";
-		throw attachError("Roam closed the connection. Check --url and PI_ROAM_TOKEN.", wrongToken);
-	});
-	try {
-		await Promise.race([open(), denied, late, lost]);
-	} catch (error) {
-		socket.close();
-		throw error;
-	} finally {
-		clearTimeout(timer);
-	}
+	await ready(`open the session ${session}`, open(), denied);
 	denied.catch(() => socket.close()); // Roam took the right away: the next attach ends with the reason
 
 	/** One conversation of the session. */

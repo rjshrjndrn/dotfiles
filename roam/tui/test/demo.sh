@@ -27,9 +27,10 @@ peer() { "${node[@]}" peer.mjs "$@"; }
 refused() { see "$1: refused" "$2"; [ "$(peer state)" = "$state" ]; result $? "$1: Roam unchanged"; }
 # refusals <n>: the screen and what scrolled away have n refused branch moves
 refusals() { [ "$(tm capture-pane -p -S - -t demo | grep -cF "This Roam server has no tree plugin.")" = "$1" ]; }
-# start [reader]: the program, as the owner or as a person who may only read
+# start [reader|list]: the program, as the owner or as a person who may only read. list: without a session id
 start() {
-	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; ${1:+PI_ROAM_TOKEN=\$READER_TOKEN;} exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" --session \"\$SESSION\"'; echo EXIT \$?; exec cat"
+	id='--session "$SESSION"'; [ "$1" = list ] && id=
+	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; $([ "$1" = reader ] && echo 'PI_ROAM_TOKEN=$READER_TOKEN;') exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" $id'; echo EXIT \$?; exec cat"
 	tm set -g escape-time 0
 }
 stop() { tm kill-server 2>/dev/null; [ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; }; rm -rf "$work"; }
@@ -115,6 +116,17 @@ tm kill-server
 
 [ "$calls" = "local model calls = 0" ]; result $? "no model call"
 echo "$calls"
+
+echo "== a start without a session id"
+for answer in 9 ''; do
+	start list; see "the list" "1. Renamed · "; has "2. for the new one · "; result $? "the list has both sessions" 20
+	key "$answer" Enter; see "the answer '$answer': the program ends" "EXIT 1"; see "it says why" "This is not a number of the list."
+	tm kill-server
+done
+start list; see "the list" "1. Renamed · "; key C-c; see "Ctrl+C in the list: the program ends" "EXIT 1"; tm kill-server
+start list; see "the list" "1. Renamed · "; key 1 Enter; see "the session is drawn" "FIVE: an answer after the stop."
+key '/quit' Enter; see "the id of the session at the exit" "Session: $(. "$CONN"; echo "$SESSION")"
+tm kill-server
 
 echo "== a lost connection"
 # network: takes the network of the terminal away, or gives it back
