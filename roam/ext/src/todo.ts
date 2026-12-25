@@ -12,6 +12,7 @@ export const DESCRIPTION = `Your step list for THIS session. Shown to the user a
 - Mark a task done as soon as it is done. The first open task starts by itself.
 - task = the exact task text (or an array of them), never a number.
 - view gives the list again, for example after a summary of the conversation.
+- No screen shows the list of a subagent.
 Examples: {"op":"init","list":[{"phase":"Investigate","items":["Read config"]},{"phase":"Fix","items":["Patch parser"]}]}  {"op":"init","items":["a","b"]}  {"op":"done","task":"Read config"}  {"op":"append","items":["Add test"]}`;
 const text = { type: "string" };
 const texts = { type: "array", items: text };
@@ -51,8 +52,6 @@ export function todo(name: string): Extension {
 		description: DESCRIPTION,
 		direct: true,
 		callers: ["model"],
-		// No screen shows the list of a subagent.
-		scope: "main",
 		// A call reads the results of the calls before it, also in 1 message.
 		executionMode: "sequential",
 		parameters,

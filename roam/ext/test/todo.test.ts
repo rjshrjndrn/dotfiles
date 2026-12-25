@@ -123,14 +123,21 @@ test("todo: after a compaction the list is there, but not in the text of the mod
 	}
 });
 
-test("todo: a subagent gets no list, as in pi: no screen shows it", async () => {
-	const x = await open([todo({ op: "init", items: ["a", "b"] }), callAnswer("codemode", { code: SPAWN }), "done"]);
+test("todo: a subagent has the tools of its parent, and its calls change only its own list", async () => {
+	// A copy with other tools would lose the prompt cache of its parent.
+	const copy = SPAWN.replace("once: true", 'once: true, context: "fork"');
+	const append = todo({ op: "append", items: ["c"] });
+	const x = await open([todo({ op: "init", items: ["a", "b"] }), "made", callAnswer("codemode", { code: copy }), append, "done"]);
 	try {
 		await x.say("start");
-		const other = x.requests().filter(({ conversation }) => conversation !== x.link.main());
-		assert.ok(other.length > 0, "the subagent asked the model");
-		for (const { tools } of other) assert.ok(!tools.some(({ name }) => name === "todo"));
-		assert.equal(await last(x), "Todo 0/2\nTasks\n  [>] a\n  [ ] b");
+		await x.say("spawn");
+		const main = String(x.link.main());
+		const child = x.requests().find(({ conversation }) => conversation !== main) ?? assert.fail("no subagent");
+		const parent = x.requests().find(({ conversation }) => conversation === main);
+		assert.ok(parent?.tools.some(({ name }) => name === "todo"));
+		assert.deepEqual(child.tools, parent.tools);
+		// The subagent is first. The parent adds the same step after it, and that is no duplicate.
+		for (const key of [child.conversation, main]) assert.equal(await last(x, key), "Todo 0/3\nTasks\n  [>] a\n  [ ] b\n  [ ] c", key);
 	} finally {
 		await x.close();
 	}
@@ -161,8 +168,8 @@ test("todo: the model reads the words and the arguments of the pi extension", as
 	const { extensions, errors } = await discoverAndLoadExtensions([file], folder, folder);
 	assert.deepEqual(errors, []);
 	const theirs = extensions[0].tools.get("todo")?.definition;
-	// Not on Roam: the tool `dolly`. Only on Roam: a compaction takes the list from the model.
-	const words = (text = "") => text.replace(" (not dolly, which holds tasks across sessions)", "").replace(/\n- view gives the list again.*/, "");
+	// Not on Roam: the tool `dolly`. Only on Roam: a compaction takes the list from the model, and a subagent has the tool.
+	const words = (text = "") => text.replace(" (not dolly, which holds tasks across sessions)", "").replace(/\n- view gives the list again.*\n- No screen shows the list of a subagent\./, "");
 	assert.notEqual(words(theirs?.description), theirs?.description);
 	assert.notEqual(words(DESCRIPTION), DESCRIPTION);
 	assert.equal(words(DESCRIPTION), words(theirs?.description));

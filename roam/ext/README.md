@@ -17,7 +17,8 @@ If a port has a fault, Roam works as without that port. The reason is 1 time in 
 The rows and the list are in the terminal: `pi-roam-tui --extension <path>/roam/ext/terminal/omp.ts`.
 
 - The list is the last good `todo` result of the present branch. It follows a move, a copy and a stop of the worker.
-- `/todo` hides or shows the list, and `/todo expand` shows all its tasks. A subagent has no `todo`, as in pi.
+- `/todo` hides or shows the list, and `/todo expand` shows all its tasks. A subagent has its own
+  list, which no screen shows.
 - After a compaction, the model does not see the list. The next `todo` call gives it again, for example `view`.
 
 ## `skill-filter`
