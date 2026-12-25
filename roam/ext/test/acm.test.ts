@@ -267,3 +267,12 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 	const texts = (await ask([messages[1], again], both))?.map((message) => textOf(message));
 	assert.deepEqual(texts?.map((text) => text.match(/"id":(\d+)/)?.[1]), ["7", "12"]);
 });
+
+test("acm_read: a cut never leaves half of a character", async () => {
+	const { tools } = acm("test", { cacheTools: ["read"], cacheMinChars: 10, previewChars: 4 });
+	const model = [{ role: "toolResult", content: [{ type: "text", text: "abc\u{1f600}def" }] }];
+	const { execute } = tools?.[0] as unknown as { execute: (...args: object[]) => Promise<{ output: object[] }> };
+	const read = async (args: object) => textOf({ content: (await execute({ id: 1, ...args }, { commit: async () => ({ items: [{ model }] }) }, {})).output });
+	assert.equal(await read({ offset: 4 }), "[characters 4 to 8 of 8]\n\ufffddef");
+	assert.equal(await read({ limit: 4 }), "[characters 0 to 4 of 8]\nabc\ufffd");
+});

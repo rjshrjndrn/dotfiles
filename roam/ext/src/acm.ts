@@ -100,9 +100,6 @@ export function acm(name: string, limits?: Limits): Extension {
 	} as never);
 
 	const beforeRequest = async ({ messages }: { readonly messages: readonly Message[] }, api: HookApi, context: Context) =>
-		shorten(messages, api, context).catch((error) => {
-			tell("acm", error);
-			return undefined;
-		});
+		shorten(messages, api, context).catch((error) => tell("acm", error) as undefined);
 	return { name, tools: [read], hooks: [hook(GenerationTask, { beforeRequest })] };
 }
