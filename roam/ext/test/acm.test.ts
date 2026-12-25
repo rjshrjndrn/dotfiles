@@ -1,8 +1,8 @@
 // acm: a request has only the start of a large old result; `acm_read` gives the rest. Nothing is stored.
 import assert from "node:assert/strict";
-import { renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { TREE } from "../../tui/test/fixture.ts";
 import { acm } from "../src/acm.ts";
@@ -14,6 +14,13 @@ const returned = (result: Parameters<typeof textOf>[0]) => JSON.parse(textOf(res
 const DIGITS = "0123456789";
 const long = (chars: number) => DIGITS.repeat(chars / 10 + 1).slice(0, chars);
 const fetched = (args: Record<string, number | boolean>) => ({ tool: "web_fetch", args });
+/** The ports without their `web_fetch`: the spy's one gives a result as a test needs it. */
+function withoutFetch(t: TestContext) {
+	const copy = copyOfExt(t);
+	const file = join(copy.plugin, "worker.ts");
+	writeFileSync(file, readFileSync(file, "utf8").replace(/^\t+"web-fetch":.*\n/m, ""));
+	return copy;
+}
 const preview = (id: number, chars: number) =>
 	`${long(1000)}\n[acm: the first 1000 of ${chars} characters. The rest: acm_read({"id":${id},"offset":1000}) or acm_read({"id":${id},"pattern":"plain text"})]`;
 /** The tool results in the last request, by their call. */
@@ -40,7 +47,7 @@ async function readable(x: Pick<Roam, "results">, key?: string) {
 /** A large result that is different in each call. */
 const RANDOM = callAnswer("bash", { command: "echo $RANDOM$RANDOM$RANDOM; printf '0123456789%.0s' $(seq 2000)" });
 
-test("acm: which results are cut, and equal input gives equal bytes", async () => {
+test("acm: which results are cut, and equal input gives equal bytes", async (t) => {
 	const x = await open([
 		callsAnswer([
 			...[fetched({ chars: 9999 }), fetched({ chars: 10000 }), fetched({ chars: 12000, image: true }), fetched({ chars: 12000, parts: 2 })],
@@ -50,7 +57,7 @@ test("acm: which results are cut, and equal input gives equal bytes", async () =
 		]),
 		"one",
 		"two",
-	]);
+	], [withoutFetch(t).plugin]);
 	try {
 		await x.say("start");
 		const stored = await x.results();
@@ -188,7 +195,7 @@ test("acm: after a compaction, in a copy, and in another session", async () => {
 
 test("acm: the user's limits; a file with a fault leaves the results whole", async (t) => {
 	const script = [callsAnswer([fetched({ chars: 600 })]), "done"];
-	const { plugin, agent } = copyOfExt(t);
+	const { plugin, agent } = withoutFetch(t);
 	const file = join(agent, "extensions/acm.json");
 	for (const [text, form, log] of [
 		['{"cacheTools":["web_fetch"],"cacheMinChars":600,"previewChars":10}', /^0123456789\n\[acm: the first 10 of 600/, /^$/],

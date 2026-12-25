@@ -1,6 +1,7 @@
 // The ports, in a fixed order: a later one wraps an earlier one. Delete a line to turn a port off.
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { admitBySessionAccess, type Extension } from "@earendil-works/pi-roam/v1/worker";
+import { MachineFetches } from "@earendil-works/pi-roam/v1/worker/environments";
 import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { Secrets } from "./contract.ts";
 import { extPlugin } from "./plugin.ts";
@@ -11,6 +12,7 @@ import { sec, secIsOff, secrets, withoutSecrets } from "./src/sec.ts";
 import { skillFilter } from "./src/skill-filter.ts";
 import { todo } from "./src/todo.ts";
 import { safe } from "./src/user.ts";
+import { webFetch } from "./src/web-fetch.ts";
 
 export default defineFacet((host) => {
 	contribute(host, extPlugin.id("ports"), (self) => {
@@ -22,6 +24,7 @@ export default defineFacet((host) => {
 			acm: (name) => acm(name),
 			sec,
 			lsp: (name) => lsp(name, self, withoutSecrets),
+			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches)),
 		};
 		const made = Object.entries(ports).flatMap(([port, make]) => safe(port, () => [make(extPlugin.id(port))], port === "sec" ? [secIsOff(extPlugin.id(port))] : []));
 		self.contribute(HarnessPlugins, made);

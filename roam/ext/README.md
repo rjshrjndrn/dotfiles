@@ -11,6 +11,7 @@ A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 l
 | `acm` | A large result costs 1000 characters in each request; the agent reads the rest with `acm_read` | Pins, notes, the clear at 40 %, search in other sessions |
 | `sec` | `/cc NAME` gives a secret to `bash` as `$SEC_NAME`; the model and all screens see `[sec:NAME]` | The value, at each stop of the worker |
 | `lsp` | After an edit, the errors and warnings of the edited file | The other 10 servers, errors in other files, the `lsp_*` tools |
+| `web-fetch` | The tool `web_fetch`: the text of a web page | Markdown, the addresses of links, a file with the whole text |
 
 If a port has a fault, Roam works as without that port. The reason is 1 time in the log of the worker. `sec` is stricter:
 if it does not start, a command with `$SEC_` does not run.
@@ -146,6 +147,15 @@ mise install node@24 npm:typescript@7.0.2 pipx:basedpyright@1.40.2 aqua:astral-s
 
 `mise` then warns that the tools are "not activated". That is correct: the port starts them by name.
 Without step 3, the first edits say `not checked` during the download.
+
+## `web-fetch`
+
+- The request leaves from the machine of the session. Thus it can read `localhost` and the private network there, as
+  `bash` can.
+- Only `http` and `https`, and only text: HTML without its tags, or a text file as it is. No image and no PDF.
+- At most 50 KB of text, from the first 10 MB. A last line says that the text is cut.
+- The limit is 30 seconds. The agent can ask for 120.
+- A page that a script draws in the browser has little text.
 
 ## Turn a port off
 

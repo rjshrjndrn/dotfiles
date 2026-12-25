@@ -9,7 +9,7 @@ import { TREE } from "../../tui/test/fixture.ts";
 import { copyOfExt, open, textOf, until } from "./open.ts";
 import { PROVE, secretsOf, sha } from "./secrets.ts";
 
-const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read", sec: undefined, lsp: undefined };
+const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read", sec: undefined, lsp: undefined, "web-fetch": undefined };
 const LSP_SERVER = fileURLToPath(new URL("./lsp-server.mjs", import.meta.url));
 const CUT = 300; // The characters of 1 message of lsp.
 type Port = keyof typeof PORTS;
@@ -51,6 +51,8 @@ async function works(t: TestContext, more: string[], off: Port[] = []) {
 		const [first] = requests;
 		const has = (port: Port) => !off.includes(port);
 		for (const [port, tool] of Object.entries(PORTS)) if (tool) assert.equal(first.tools.some(({ name }) => name === tool), has(port as Port), port);
+		// Without the port, the spy's `web_fetch` is there: it has no `url`.
+		assert.equal("url" in first.tools.find(({ name }) => name === "web_fetch")?.parameters.properties, has("web-fetch"));
 		// The field `i` is in the tools of the other ports too.
 		for (const { name, parameters } of first.tools) if (!/^spy_(own|union)$/.test(name)) assert.equal("i" in parameters.properties, has("intent"), name);
 		for (const { tools } of requests) assert.equal(JSON.stringify(tools), JSON.stringify(first.tools), "the same tools in the same order");

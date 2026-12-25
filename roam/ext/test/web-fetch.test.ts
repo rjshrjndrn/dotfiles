@@ -1,0 +1,210 @@
+// web_fetch: the text of a page, from a false web server. The first tests call the tool, the last ones a real Roam server.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, test } from "node:test";
+import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { webFetch } from "../src/web-fetch.ts";
+import { open, textOf, until } from "./open.ts";
+
+const KB = 1024;
+const CUT = "[web_fetch: cut. You get the first 50 KB of the text, from the first 10 MB of the page]";
+type Page = [type: string, body: string | Buffer, status?: number, more?: Record<string, string>];
+const html = (body: string): Page => ["text/html; charset=utf-8", body];
+const PAGE = `<!DOCTYPE html><html><head><title>Title</title><style>p { x }</style><SCRIPT src="a">var a = "<p>no</p>";</SCRIPT ></head>
+<body><!-- <p>no</p>
+--><h1 class="a">Head</h1><p>One <b>bo</b>ld <a href="/x">link</a>&nbsp;&lt;tag&gt; &amp;lt; &quot;&#39;&apos;&#x27; &#169; &mdash; &constructor;</p>
+
+
+<pre>if x:
+    y</pre><ul><li>1</li><li>2</li></ul></body></html>`;
+const PAGE_TEXT = `Title\nHead\nOne bold link <tag> &lt; "''' &#169; &mdash; &constructor;\nif x:\n    y\n1\n2`;
+const TEXT = "  a <b>\n\n\n&amp; b\n";
+const PAGES: Record<string, Page> = {
+	"/text": ["text/plain", TEXT],
+	"/json": ["application/ld+json; charset=utf-8", '{"a":"<b>"}'],
+	"/none": ["", TEXT],
+	"/empty": ["text/plain", "", 204],
+	"/html": html(PAGE),
+	"/open-script": html("<p>A</p><script>var secret"),
+	"/open-comment": html("<p>A</p><!-- secret"),
+	"/open-tag": html('<p>A</p><a href="secret'),
+	"/latin": ["text/html; charset=ISO-8859-1", Buffer.from("<p>caf\xe9</p>", "latin1")],
+	"/latin-meta": ["text/html", Buffer.from('<meta charset="windows-1252"><p>caf\xe9 \x80</p>', "latin1")],
+	"/utf16": ["text/plain; charset=utf-16le", Buffer.from("café", "utf16le")],
+	"/no-charset": ["text/plain; charset=none-such", "café"],
+	"/fifty": ["text/plain", "a".repeat(50 * KB)],
+	"/long": ["text/plain", `a${"é".repeat(50 * KB)}`],
+	"/twelve": ["text/plain", "0123456789".repeat(1200)],
+	"/late": html(`<p>A</p><script>${"x".repeat(10 * KB * KB)}</script><p>B</p>`),
+	"/404": ["text/plain", "BODY", 404],
+	"/500": ["text/plain", "BODY", 500],
+	"/image": ["image/png", "BODY"],
+	"/zip": ["application/zip", "BODY"],
+	"/false-type": ["text/html", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 1])],
+	"/to-text": ["", "", 302, { location: "/text" }],
+	"/to-file": ["", "", 302, { location: "file:///etc/hostname" }],
+	"/to-data": ["", "", 302, { location: "data:text/plain,secret" }],
+	"/to-itself": ["", "", 302, { location: "/to-itself" }],
+	// Each start of these has no end: a pattern that looks for it again and again blocks the worker for hours.
+	...Object.fromEntries(["<script></script", "<a ", "<!--", "</", "&#", " "].map((part, n) => [`/slow${n}`, html(part.repeat((10 * KB * KB) / part.length))])),
+};
+
+const seen: { path: string; headers: IncomingMessage["headers"]; closed: boolean }[] = [];
+const at = (path: string) => seen.findLast((request) => request.path === path);
+const server = createServer((request, answer: ServerResponse) => {
+	const path = request.url as string;
+	const entry = { path, headers: request.headers, closed: false };
+	seen.push(entry);
+	answer.on("close", () => (entry.closed = true));
+	if (path === "/silent") return;
+	if (path.startsWith("/endless")) {
+		answer.writeHead(path.endsWith("404") ? 404 : 200, { "content-type": path.endsWith("image") ? "image/png" : "text/html" });
+		const more = () => { while (!entry.closed && answer.write("0123456789abcdef".repeat(4 * KB))); };
+		answer.on("drain", more);
+		return more();
+	}
+	if (path === "/stalled") return void answer.writeHead(200, { "content-type": "text/plain" }).write("START");
+	const [type, body, status = 200, more = {}] = PAGES[path];
+	answer.writeHead(status, { ...(type && { "content-type": type }), ...more }).end(body);
+});
+let site = "";
+before(async () => {
+	await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+	site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => {
+	server.closeAllConnections();
+	server.close();
+});
+
+type Fetch = typeof fetch;
+/** Calls the tool without Roam. `env` is where the agent works; `send` stands for the machine there. */
+async function get(url: string, { timeout, signal, send = fetch }: { timeout?: number; signal?: AbortSignal; send?: Fetch } = {}) {
+	const env = {};
+	const asked: unknown[] = [];
+	const machine = { fetch: (from: unknown, context: unknown) => (asked.push(from, context), send) };
+	const [tool] = webFetch("test", { value: machine } as never).tools as unknown as { execute: (args: object, api: object, context: object) => Promise<{ output: { text: string }[] }> }[];
+	const context = { abortSignal: signal };
+	const { output } = await tool.execute({ url: url.startsWith("/") ? site + url : url, timeout }, { env }, context);
+	assert.deepEqual(asked, [env, context]);
+	assert.equal(output.length, 1);
+	return output[0].text;
+}
+const refused = (url: string, why: RegExp, more = {}) => assert.rejects(get(url, more), why, url);
+
+test("web_fetch: text stays whole, HTML loses its tags", async () => {
+	for (const [path, text] of [
+		["/text", TEXT],
+		["/json", '{"a":"<b>"}'],
+		["/none", TEXT],
+		["/empty", ""],
+		["/html", PAGE_TEXT],
+		["/open-script", "A"],
+		["/open-comment", "A"],
+		["/open-tag", "A"],
+		["/latin", "café"],
+		["/latin-meta", "café €"],
+		["/utf16", "café"],
+		["/to-text", TEXT],
+	]) assert.equal(await get(path), text, path);
+	assert.match(at("/html")?.headers.accept ?? "", /^text\/markdown, \*\/\*/);
+});
+
+test("web_fetch: at most 50 KB of text, and it says so", async () => {
+	assert.equal(await get("/fifty"), "a".repeat(50 * KB));
+	assert.equal(await get("/long"), `a${"é".repeat(25 * KB - 1)}\n${CUT}`);
+	assert.equal(await get("/late"), `A\n${CUT}`);
+	const endless = await get("/endless");
+	assert.equal(endless, `${"0123456789abcdef".repeat((50 * KB) / 16)}\n${CUT}`);
+	await until("the end of the request", () => at("/endless")?.closed);
+});
+
+test("web_fetch: a hostile page of 10 MB does not block the worker", async () => {
+	const start = Date.now();
+	for (const path of Object.keys(PAGES).filter((name) => name.startsWith("/slow"))) await get(path);
+	assert.ok(Date.now() - start < 30_000);
+});
+
+test("web_fetch: what it refuses, with the reason", async () => {
+	for (const url of ["file:///etc/hostname", "ftp://127.0.0.1/a", "data:text/plain,a", "blob:http://a/b"]) await refused(url, /only http and https/);
+	await refused("no address", /Invalid URL/);
+	await refused("/404", /^Error: HTTP 404$/);
+	await refused("/500", /^Error: HTTP 500$/);
+	await refused("/image", /not text: image\/png/);
+	await refused("/zip", /not text: application\/zip/);
+	await refused("/no-charset", /none-such/);
+	await refused("/false-type", /not text: text\/html/);
+	for (const path of ["/to-file", "/to-data", "/to-itself"]) await refused(path, /^Error: fetch failed: ./);
+	await refused("http://127.0.0.1:1/", /^Error: fetch failed: ./);
+	await refused("/text", /^Error: no Work there$/, { send: () => Promise.reject(new Error("no Work there")) });
+	for (const path of ["/endless-404", "/endless-image"]) {
+		await refused(path, /HTTP 404|not text/);
+		await until(`the end of ${path}`, () => at(path)?.closed);
+	}
+});
+
+test("web_fetch: the limit and a stop end the request", async () => {
+	for (const path of ["/silent", "/stalled"]) {
+		await refused(path, /timeout/, { timeout: 0.2 });
+		await until(`the limit of ${path}`, () => at(path)?.closed);
+		const stop = new AbortController();
+		const asked = seen.length;
+		const answer = refused(path, /stopped/, { signal: stop.signal });
+		await until(path, () => seen.length > asked);
+		stop.abort(new Error("stopped"));
+		await answer;
+		await until(`the stop of ${path}`, () => at(path)?.closed);
+	}
+});
+
+test("web_fetch: 30 seconds, if the model gives no limit", async (t) => {
+	const limit = t.mock.method(AbortSignal, "timeout");
+	await get("/text");
+	await get("/text", { timeout: 120 });
+	assert.deepEqual(limit.mock.calls.map((call) => call.arguments), [[30_000], [120_000]]);
+});
+
+test("web_fetch on Roam: the agent reads a page, `intent` and `acm` do their work", async () => {
+	const i = "Read the page";
+	const calls: Record<string, string | number>[] = [
+		{ url: `${site}/html`, i },
+		{ url: `${site}/twelve` },
+		{ url: "file:///etc/hostname" },
+		{ url: `${site}/404` },
+		{ url: `${site}/text?long`, timeout: 121 },
+	];
+	const x = await open([callsAnswer(calls.map((args) => ({ tool: "web_fetch", args }))), "done"]);
+	try {
+		await x.say("start");
+		const [{ tools }] = x.requests();
+		assert.deepEqual(Object.keys(tools.find(({ name }) => name === "web_fetch")?.parameters.properties), ["i", "url", "timeout"]);
+		const results = await x.results();
+		const has = (isError: boolean, text: RegExp) => assert.ok(results.some((result) => result.isError === isError && text.test(textOf(result))), `${text}: ${JSON.stringify(results).slice(0, 3000)}`);
+		has(false, /^Title\nHead\nOne bold/);
+		has(false, /^(0123456789){1200}$/);
+		has(true, /only http and https/);
+		has(true, /HTTP 404/);
+		has(true, /120/);
+		assert.equal(at("/text?long"), undefined);
+		const shown = x.requests().at(-1)?.messages.map(textOf) ?? [];
+		assert.ok(shown.some((text) => /^(0123456789){100}\n\[acm: the first 1000 of 12000/.test(text)));
+	} finally {
+		await x.close();
+	}
+});
+
+test("web_fetch on Roam: a stop of the run ends the request", async () => {
+	const x = await open([callAnswer("web_fetch", { url: `${site}/silent` }), "after"]);
+	try {
+		const [place, before] = [await x.branch(), seen.length];
+		await place.submit("start", "followUp", randomUUID());
+		const asked = await until("the request", () => seen[before]);
+		await place.abort();
+		await until("the end of the request", () => asked.closed);
+		await x.say("next");
+	} finally {
+		await x.close();
+	}
+});
