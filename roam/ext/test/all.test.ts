@@ -1,0 +1,61 @@
+// All ports together: each one works beside the others, with and without the tree plugin, and each one can be off.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type TestContext, test } from "node:test";
+import { callsAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { TREE } from "../../tui/test/fixture.ts";
+import { copyOfExt, open, textOf, until } from "./open.ts";
+
+const PORTS = { intent: undefined, "skill-filter": "skill_search", acm: "acm_read" };
+type Port = keyof typeof PORTS;
+
+/** Runs 1 round with a call for each port. `off`: the ports whose line is deleted in worker.ts. */
+async function works(t: TestContext, more: string[], off: Port[] = []) {
+	const { plugin } = copyOfExt(t);
+	writeFileSync(join(plugin, "skill-filter.json"), "{}");
+	const lines = readFileSync(join(plugin, "worker.ts"), "utf8").split("\n");
+	const kept = lines.filter((line) => !off.some((port) => new RegExp(`^\\t+"?${port}"?[:,]`).test(line)));
+	assert.equal(kept.length, lines.length - off.length);
+	writeFileSync(join(plugin, "worker.ts"), kept.join("\n"));
+	const i = "See the numbers";
+	const calls = [
+		{ tool: "bash", args: { i, command: "printf '0123456789%.0s' $(seq 2000)" } },
+		{ tool: "spy_strict", args: { i, word: "a" } },
+		...(off.includes("skill-filter") ? [] : [{ tool: "skill_search", args: { i, query: "notes" } }]),
+	];
+	const x = await open([callsAnswer(calls), "one", "two"], [plugin, ...more], (home) => {
+		mkdirSync(join(home, ".agents/skills/memory"), { recursive: true });
+		writeFileSync(join(home, ".agents/skills/memory/SKILL.md"), "---\nname: memory\ndescription: Old notes\n---\nBODY\n");
+	});
+	try {
+		await x.say("start");
+		const worker = x.worker();
+		process.kill(worker);
+		await until("the end of the worker", () => !x.alive(worker));
+		await x.say("after a stop of the worker");
+		const requests = x.requests();
+		const [first] = requests;
+		const has = (port: Port) => !off.includes(port);
+		for (const [port, tool] of Object.entries(PORTS)) if (tool) assert.equal(first.tools.some(({ name }) => name === tool), has(port as Port), port);
+		// The field `i` is in the tools of the other ports too.
+		for (const { name, parameters } of first.tools) if (!/^spy_(own|union)$/.test(name)) assert.equal("i" in parameters.properties, has("intent"), name);
+		for (const { tools } of requests) assert.equal(JSON.stringify(tools), JSON.stringify(first.tools), "the same tools in the same order");
+		const system = JSON.stringify(first.messages[0]);
+		assert.equal(system.includes("1 skill is hidden"), has("skill-filter"));
+		const results = requests.at(-1)?.messages.filter(({ role }) => role === "toolResult") ?? [];
+		const text = (name: string) => textOf(results.find(({ toolName }) => toolName === name));
+		assert.equal(text("bash").length < 2000, has("acm"));
+		assert.equal(text("spy_strict"), has("intent") ? 'GOT {"word":"a"}' : text("spy_strict"));
+		if (has("skill-filter")) assert.match(text("skill_search"), /^memory \(score/);
+		assert.equal(x.log(), "");
+	} finally {
+		await x.close();
+	}
+}
+
+test("all ports together, alone and with the tree plugin", async (t) => {
+	await works(t, []);
+	await works(t, [TREE]);
+});
+for (const port of Object.keys(PORTS) as Port[]) test(`all ports without ${port}: its line is deleted`, (t) => works(t, [], [port]));
