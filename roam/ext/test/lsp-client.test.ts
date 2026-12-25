@@ -29,7 +29,7 @@ function bench(t: TestContext, { mode = "ok", more = {}, program = process.execP
 		args: [SERVER, join(root, "log")],
 		languages: [
 			{ extensions: [".ts"], languageId: "typescript" },
-			{ extensions: [".js", ".rules", ".gs", "akefile", ".bak", "ats"], languageId: "javascript" },
+			{ extensions: [".js", ".cjs", ".mts", ".jsx", ".tsx", ".pyi", ".rules", ".gs", "akefile", ".bak", "ats"], languageId: "javascript" },
 		],
 		rootMarkers: ["package.json", ".git"],
 		settings: { a: { b: 1 } },
@@ -187,6 +187,7 @@ test("lsp: a file that is not code of the language has no finding, whatever the 
 	// An ending that the settings do not have is out too.
 	assert.equal((await x.write("a.py", "error: m")).text, undefined);
 	assert.equal(x.starts(), 0);
+	for (const file of ["a.cjs", "a.mts", "a.jsx", "a.tsx", "a.pyi"]) assert.match((await x.write(file, "error: m")).text as string, /1 errors/, file);
 });
 
 test("lsp: the language of a file, and a second server for the same file", async (t) => {
