@@ -23,7 +23,7 @@ const inbox = () => view.docs["pi.inbox"]?.items.length ?? 0;
 
 before(async () => {
 	// The tests below run in order, and each prompt takes the next answer.
-	roam = await startRoam(["ONE", "TWO", "THREE", "FOUR", slowTool, "SIX", slowTool, "EIGHT"]);
+	roam = await startRoam(["ONE", "TWO", "THREE", "FOUR", slowTool, "SIX", slowTool, slowTool]);
 	peer = await attach(roam);
 	await peer.onReturned((items) => (returned = items));
 	await peer.onView((v) => (view = v));
@@ -135,17 +135,42 @@ test("attach in a run: the tool that waits gets its end, and a prompt steers", a
 	assert.ok(had("tool_execution_end"));
 	assert.equal(session.isStreaming, false);
 });
-test("a refused submit shows the text, and the run ends", async () => {
+const NOT_CONFIRMED =
+	"The message is in the editor again. Look in the session before you send it again. Roam did not confirm it: no";
+test("an error of a submit on an open link: the text is in the editor, before the draft, and the run ends", async () => {
 	const broken = await openTerminal(refusing("no"));
-	await assert.rejects(broken.session.prompt("my words"), /my words.*no/s);
-	assert.equal(broken.session.isStreaming, false);
-	assert.equal(broken.agent.unanswered.size, 0);
+	broken.type("a new draft");
+	await broken.session.prompt("my words");
+	const notices = broken.notices.filter((text) => !text.startsWith("Roam holds")); // of an earlier test
+	assert.deepEqual([notices, broken.session.isStreaming], [[NOT_CONFIRMED], false]);
+	// An external editor hides the screen: at its end, pi sets its text in place of the old one.
+	assert.deepEqual(broken.unsent(), ["my words"]);
+	broken.type("a draft from outside");
+	assert.equal(broken.typed(), "my words\n\na draft from outside");
+	assert.deepEqual([broken.typed(), broken.unsent()], ["my words\n\na draft from outside", []]);
+	await broken.close();
+});
+test("the same error in a run: a message that steers and one that waits come back too", async () => {
+	const broken = await openTerminal(refusing("no"));
+	void peer.submit("slow 3", "followUp", crypto.randomUUID());
+	await until("the run", () => broken.session.isStreaming);
+	await broken.session.prompt("steers", { streamingBehavior: "steer" });
+	await broken.session.prompt("waits", { streamingBehavior: "followUp" });
+	await until("the notices", () => broken.notices.filter((text) => text === NOT_CONFIRMED).length === 2);
+	assert.equal(broken.typed(), "steers\n\nwaits");
+	await peer.abort();
 	await broken.close();
 });
 test("socket loss: each text without an answer is kept for the last print", async () => {
-	const lost = await openTerminal({ ...refusing("gone"), isOpen: () => false });
-	await assert.rejects(lost.session.prompt("my words"));
-	assert.deepEqual([...lost.agent.unanswered.values()], ["my words"]);
+	let isOpen = true;
+	const submit = async () => {
+		isOpen = false;
+		throw new Error("the link closed");
+	};
+	const lost = await openTerminal({ ...link, isOpen: () => isOpen, branch: (key) => ({ ...link.branch(key), submit }) });
+	await lost.session.prompt("my words");
+	assert.deepEqual([lost.unsent(), lost.typed()], [["my words"], ""]);
+	assert.ok(!lost.notices.includes(NOT_CONFIRMED));
 	await lost.close();
 	const dead = await attach(roam);
 	dead.close();

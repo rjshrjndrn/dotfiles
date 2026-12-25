@@ -19,9 +19,15 @@ const MODEL_CALLS = [
 export async function createTerminal({ link, cwd, agentDir, extensionFactories = [] }) {
 	let ui;
 	const notice = (text) => ui?.notify(clean(text), "warning");
+	const unanswered = new Map();
+	const back = [];
+	const giveBack = (text, why) => {
+		back.push(text);
+		notice(why);
+	};
 	const onStart = (_event, ctx) => {
 		ui = ctx.ui;
-		ui.setEditorComponent((tui, theme, keybindings) => new RoamEditor(tui, theme, keybindings, notice));
+		ui.setEditorComponent((tui, theme, keybindings) => new RoamEditor(tui, theme, keybindings, notice, back));
 	};
 	const roam = (api) => {
 		api.registerProvider("roam", { ...PROVIDER, streamSimple: noModel });
@@ -56,7 +62,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		const { modelRuntime, resourceLoader } = services;
 		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
 		const [model] = modelRuntime.getAllModels("roam");
-		agent = new RoamAgent({ link, key, branches, model, sessionManager, notice });
+		agent = new RoamAgent({ link, key, branches, model, sessionManager, notice, unanswered, giveBack });
 		agent.streamFunction = blocked;
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
@@ -78,6 +84,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	return {
 		...{ runtime, agent, sessionManager, services: runtime.services },
 		blockedCalls: () => calls,
+		/** The texts that Roam did not confirm and the editor did not show. */
+		unsent: () => [...unanswered.values(), ...back],
 		/** Resolves when another client moved the session to another branch. */
 		moved: agent.moved,
 		/** Follows Roam. Only after pi drew the history, or the first changes show 2 times. */

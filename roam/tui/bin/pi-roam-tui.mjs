@@ -35,7 +35,7 @@ const link = await attach({ ...args, token }).catch((error) => stop(error.messag
 const terminal = await createTerminal({ link, cwd, agentDir });
 process.on("exit", () => {
 	console.error(`local model calls = ${terminal.blockedCalls()}`);
-	for (const text of terminal.agent.unanswered.values())
+	for (const text of terminal.unsent())
 		console.error(`Roam did not confirm this message. Look in the session before you send it again:\n${clean(text)}`);
 });
 const mode = new InteractiveMode(terminal.runtime);

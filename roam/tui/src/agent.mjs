@@ -8,7 +8,7 @@ import { Pump } from "./pump.mjs";
 export const noModel = () => {
 	throw new Error("pi-roam-tui never calls a model on this machine");
 };
-const textOf = (messages) =>
+export const textOf = (messages) =>
 	[messages]
 		.flat()
 		.filter((m) => m.role === "user")
@@ -19,8 +19,6 @@ export class RoamAgent {
 	steeringMode = "one-at-a-time";
 	followUpMode = "one-at-a-time";
 	streamFunction = noModel;
-	/** Texts sent without an answer from Roam, by request id. The program prints them when the connection is lost. */
-	unanswered = new Map();
 	/** The user quits: pi stops the run first, but here the run belongs to the session and other people watch it. */
 	leaving = false;
 	/** AgentSession's own `clearQueue`, for the end of a run. */
@@ -35,6 +33,8 @@ export class RoamAgent {
 	#listeners = new Set();
 	#link;
 	#notice;
+	#unanswered;
+	#giveBack;
 	#pump;
 	#branches;
 	/** The branch on the screen. It is Roam's main, or the terminal ends. */
@@ -50,9 +50,12 @@ export class RoamAgent {
 	#queue = Promise.resolve();
 	#idle = Promise.withResolvers();
 
-	constructor({ link, key, branches, model, sessionManager, notice }) {
+	/** `unanswered`: texts without an answer from Roam, by request id. `giveBack(text, why)`: to the editor. */
+	constructor({ link, key, branches, model, sessionManager, notice, unanswered, giveBack }) {
 		this.#link = link;
 		this.#notice = notice;
+		this.#unanswered = unanswered;
+		this.#giveBack = giveBack;
 		this.#key = key;
 		this.#branches = branches;
 		this.#pump = new Pump(branches.ids());
@@ -73,17 +76,14 @@ export class RoamAgent {
 	async prompt(messages) {
 		const sent = this.#send(textOf(messages), "followUp");
 		this.#show(() => this.#pump.start());
-		try {
-			await sent;
-		} finally {
-			await this.waitForIdle();
-		}
+		await sent;
+		await this.waitForIdle();
 	}
 	steer(message) {
-		this.#send(textOf(message), "steer").catch((error) => this.#notice(error.message));
+		void this.#send(textOf(message), "steer");
 	}
 	followUp(message) {
-		this.#send(textOf(message), "followUp").catch((error) => this.#notice(error.message));
+		void this.#send(textOf(message), "followUp");
 	}
 	/** After the events that wait now, the run on the screen is over or was never there. */
 	async waitForIdle() {
@@ -229,22 +229,25 @@ export class RoamAgent {
 		return result;
 	}
 
+	/** Sends a text 1 time. It never fails: a text without an answer goes to the editor, or waits in `unanswered`. */
 	async #send(text, whenBusy) {
 		const id = randomUUID();
 		// The end of this send belongs to the branch that it went to.
 		const [key, pump] = [this.#key, this.#pump];
 		const branch = this.#link.branch(key);
-		this.unanswered.set(id, text);
+		this.#unanswered.set(id, text);
 		pump.pending++;
 		try {
 			await branch.submit(text, whenBusy, id);
-			this.unanswered.delete(id);
+			this.#unanswered.delete(id);
 			// Without this id the send is still done; only the end of the run can show too early.
 			const newest = await branch.newest().catch(() => 0);
 			pump.newest = Math.max(pump.newest, newest);
 		} catch (error) {
-			if (this.#link.isOpen()) this.unanswered.delete(id); // Roam refused it, and the error shows the text
-			throw new Error(`Roam did not take the message "${text}": ${error.message}`);
+			if (!this.#link.isOpen()) return;
+			this.#unanswered.delete(id);
+			const look = "The message is in the editor again. Look in the session before you send it again.";
+			this.#giveBack(text, `${look} Roam did not confirm it: ${error.message}`);
 		} finally {
 			pump.pending--;
 			this.#look(key);

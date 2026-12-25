@@ -122,7 +122,9 @@ test("a person who may only read: the program starts, and a send, a Stop and a m
 	assert.deepEqual(guest.sessionManager.buildSessionContext().messages.map(text), screen());
 	const said = () => roamSaid(main);
 	const before = await said();
-	await assert.rejects(guest.session.prompt("not allowed"), /Roam did not take the message "not allowed": you may only read this session/);
+	const refused = "The message is in the editor again. Look in the session before you send it again. Roam did not confirm it: you may only read this session";
+	await guest.session.prompt("not allowed");
+	assert.deepEqual([guest.notices, guest.typed()], [[refused], "not allowed"]);
 	assert.deepEqual([guest.session.isStreaming, await said()], [false, before]);
 
 	void session.prompt("slow for the reader");
@@ -132,7 +134,7 @@ test("a person who may only read: the program starts, and a send, a Stop and a m
 	await guest.session.abort();
 	assert.deepEqual(await select(guest.session, guest.sessionManager.getEntries()[1].id), { cancelled: true });
 	assert.deepEqual(guest.notices, [
-		'Roam did not take the message "not allowed too": you may only read this session',
+		refused,
 		"Roam did not stop the run: you may only read this session",
 		"You cannot move this session: you have no right to configure it.",
 	]);

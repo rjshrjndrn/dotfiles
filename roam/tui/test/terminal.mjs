@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CustomEditor } from "@earendil-works/pi-coding-agent";
 import { createTerminal } from "../src/runtime.mjs";
 
 export async function until(what, check, ms = 15_000) {
@@ -15,21 +16,42 @@ export async function until(what, check, ms = 15_000) {
 	}
 }
 
+/** What an editor of pi needs of its screen. */
+const SCREEN = [
+	{ requestRender() {}, terminal: { rows: 50 } },
+	{ borderColor: (text) => text, selectList: {} },
+	{ matches: () => false },
+];
+
 export async function openTerminal(link, extensionFactories = []) {
 	const dir = mkdtempSync(join(tmpdir(), "pi-roam-test-"));
 	const notices = [];
 	const events = [];
 	const terminal = await createTerminal({ link, cwd: dir, agentDir: join(dir, "agent"), extensionFactories });
+	let editor = new CustomEditor(...SCREEN);
+	const type = (text) => editor.setText(text);
+	const uiContext = {
+		...{ notify: (text) => notices.push(text), setStatus() {}, getEditorText: () => editor.getExpandedText() },
+		setEditorComponent(factory) {
+			const draft = editor.getExpandedText();
+			editor = factory(...SCREEN);
+			type(draft);
+		},
+	};
 	const { session } = terminal.runtime;
 	session.subscribe((event) => void events.push(event));
-	const uiContext = { notify: (text) => notices.push(text), setEditorComponent() {}, setStatus() {} };
 	await session.bindExtensions({ uiContext, mode: "tui", onError: (e) => notices.push(`extension: ${e.error}`) });
 	await terminal.start();
+	/** The text in the editor after the screen drew it. */
+	const typed = () => {
+		editor.render(80);
+		return editor.getExpandedText();
+	};
 	const close = async () => {
 		await terminal.runtime.dispose();
 		rmSync(dir, { recursive: true, force: true });
 	};
-	return { ...terminal, session, notices, events, dir, close };
+	return { ...terminal, session, notices, events, dir, type, typed, close };
 }
 
 /** A select in /tree: the calls of pi's showTreeSelector, in its order. */

@@ -90,11 +90,13 @@ export function refusedInput(text) {
 
 /**
  * pi's editor with the refused commands and keys stopped before pi sees them. The members alone are not enough: pi
- * shows "Session name set" after a refused `setSessionName`.
+ * shows "Session name set" after a refused `setSessionName`. `back`: texts that go before the draft.
  */
 export class RoamEditor extends CustomEditor {
-	constructor(tui, theme, keybindings, notice) {
+	#back;
+	constructor(tui, theme, keybindings, notice, back) {
 		super(tui, theme, keybindings);
+		this.#back = back;
 		let submit;
 		Object.defineProperty(this, "onSubmit", {
 			get: () => submit && ((text) => (refusedInput(text) ? notice(refusedInput(text)) : submit(text))),
@@ -104,5 +106,10 @@ export class RoamEditor extends CustomEditor {
 		const set = this.actionHandlers.set.bind(this.actionHandlers);
 		this.actionHandlers.set = (key, handler) =>
 			set(key, KEYS[key] === "read" ? handler : () => notice((KEYS[key] ?? refuse(key)).text));
+	}
+	/** Not sooner: at the end of an external editor, pi sets its text in place of all that is here. */
+	render(width) {
+		if (this.#back.length > 0) this.setText([...this.#back.splice(0), this.getExpandedText()].filter(Boolean).join("\n\n"));
+		return super.render(width);
 	}
 }
