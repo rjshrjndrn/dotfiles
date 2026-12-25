@@ -170,6 +170,10 @@ test("a value with `%` or a backslash that is no code, and a short decoded part"
 	for (const value of ["secret%0A", String.raw`x\nsecret\nFAKEfake12`]) cleans(value, "a secret b", "a secret b");
 });
 
+test("a part that ends in a URL code: the code is hidden whole", () => {
+	for (const code of ["=", "%3D", "%3d", "%253D"]) cleans("FAKEfake12=", `a FAKEfake12${code} b`, "a [sec:K] b");
+});
+
 test("a part with each set of its characters in URL form, 1 or 2 times, cut at each place", () => {
 	const value = "+FAKE/ab=cd~ef";
 	const K = [{ name: "K", value: `é${value}é` }];
