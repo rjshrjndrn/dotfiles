@@ -6,7 +6,7 @@ work=$(mktemp -d)
 export CONN="$work/conn" TERM=xterm-256color
 unset ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY TMUX
 node=(node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register)
-fail=0 server=
+fail=0 server= ext=
 PRINT="This text was in the editor:"
 # Not a mise shim: with this empty home, each call of a shim takes much time.
 tmux=$(type -ap tmux | grep -v /mise/shims/ | head -1)
@@ -27,10 +27,10 @@ peer() { "${node[@]}" peer.mjs "$@"; }
 refused() { see "$1: refused" "$2"; [ "$(peer state)" = "$state" ]; result $? "$1: Roam unchanged"; }
 # refusals <n>: the screen and what scrolled away have n refused branch moves
 refusals() { [ "$(tm capture-pane -p -S - -t demo | grep -cF "This Roam server has no tree plugin.")" = "$1" ]; }
-# start [reader|list]: the program, as the owner or as a person who may only read. list: without a session id
+# start [reader|list]: the program, as the owner or as a person who may only read. list: without a session id. $ext: more options
 start() {
 	id='--session "$SESSION"'; [ "$1" = list ] && id=
-	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; $([ "$1" = reader ] && echo 'PI_ROAM_TOKEN=$READER_TOKEN;') exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" $id'; echo EXIT \$?; exec cat"
+	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; $([ "$1" = reader ] && echo 'PI_ROAM_TOKEN=$READER_TOKEN;') exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" $id $ext'; echo EXIT \$?; exec cat"
 	tm set -g escape-time 0
 }
 stop() { tm kill-server 2>/dev/null; [ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; }; rm -rf "$work"; }
@@ -252,4 +252,22 @@ key 'not sent yet'; until_ok typed 'not sent yet'
 peer move; see "move by another client: the program ends" "EXIT 1"
 see "move by another client: it says why" "Another client moved the session. Start again."
 see "move by another client: the draft is in the print" "$PRINT"
+tm kill-server
+kill "$server"; wait "$server" 2>/dev/null; server=
+
+echo "== the user's own footer.ts and tmux-attention.ts"
+printf '#!/bin/sh\necho "$3" >>"%s/states"\n' "$work" >"$work/attention"; chmod +x "$work/attention"
+export PI_TMUX_BIN="$work/attention"
+for name in footer tmux-attention; do ext="$ext --extension ../../../pi/.pi/agent/extensions/$name.ts"; done
+# states <words>: what tmux-attention.ts told tmux since the last call; its exact order
+states() { until_ok eval '[ "$(tr "\n" " " <"$work/states")" = "'"$1"' " ]'; result $? "$2: tmux gets '$1'"; : >"$work/states"; }
+serve
+start; see "footer.ts: Roam's model" "faux-1"; see "the notice" "pi-roam keeps its editor. footer.ts shows less."
+key 'mine' Enter; see "an own run" "ONE: the first answer."; states "start running done" "an own run"
+peer send "of another client"; see "a run of another client" "TWO: the second answer."; states "running done" "a run of another client"
+key '/quit' Enter; see "quit" "EXIT 0"; states "exit" "quit"
+see "no model call" "local model calls = 0"
+tm kill-server
+start; see "start again" "TWO: the second answer."; kill -HUP "$server"; see "a refusal of Roam: the program ends" "EXIT 1"
+states "start exit" "an end by the program"
 exit $fail
