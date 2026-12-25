@@ -78,14 +78,14 @@ for (const command of ["/resume", "/new"])
 	});
 
 test("no answer to a move in the tree: it ends, then a text goes and a command changes the session", async (t) => {
-	const s = await open(t, ["ONE", "TWO", "THREE"], { plugins: [TREE], limit: 2000 });
+	const s = await open(t, ["ONE", "TWO", "THREE"], { plugins: [TREE], limit: 5000 });
 	for (const text of ["first", "second"]) await s.session.prompt(text);
 	await until("the tree", () => s.agent.hasTree);
 	s.live.link.tree.move = () => new Promise(() => {});
 	const moved = select(s.session, secondPrompt(s));
 	const text = s.session.prompt("typed in the move");
 	assert.deepEqual(await moved, { cancelled: true });
-	assert.equal(s.count("Roam did not move the session: it gave no answer in 2 s"), 1);
+	assert.equal(s.count("Roam did not move the session: it gave no answer in 5 s"), 1);
 	await text;
 	assert.deepEqual(await s.onRoam(), ["first", "second", "typed in the move"]);
 	await s.enter("/new");
@@ -93,9 +93,9 @@ test("no answer to a move in the tree: it ends, then a text goes and a command c
 });
 
 test("the list of /resume waits for the person without a limit", async (t) => {
-	const s = await open(t, [], { limit: 2000 });
+	const s = await open(t, [], { limit: 5000 });
 	const other = await s.roam.make("B");
-	s.user.choose = (rows) => new Promise((resolve) => setTimeout(resolve, 2500, rows[0]));
+	s.user.choose = (rows) => new Promise((resolve) => setTimeout(resolve, 6000, rows[0]));
 	await s.enter("/resume");
 	assert.equal(s.at(), other);
 });

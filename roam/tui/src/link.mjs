@@ -116,6 +116,13 @@ export async function listSessions(server) {
 	return sessions;
 }
 
+/** If the server has a thing of a plugin, by the state of its reference; undefined if that does not tell it. */
+export function isServed({ kind, cause }) {
+	if (kind === "live") return true;
+	const { code, message = "" } = cause?.error ?? {};
+	return code === "contract_mismatch" || message.endsWith("is not served here") ? false : undefined;
+}
+
 /** Connects to a session and finds its main conversation. `limit`: how many ms a call that must end waits (inTime). */
 export async function attach({ session, limit, ...server }) {
 	const { host, socket, closed, onError, ready } = await openHost(server);
@@ -183,11 +190,7 @@ export async function attach({ session, limit, ...server }) {
 	/** If the server has a part of the plugin: true or false as Roam told it last; undefined before that. */
 	const servedBy = (ref) => {
 		let told;
-		const read = ({ kind, cause }) => {
-			const isMissing = kind === "failed" && cause.kind !== "transient";
-			told = kind === "live" || (isMissing ? false : undefined);
-		};
-		follow(ref.state, read, onError).catch(onError);
+		follow(ref.state, (state) => (told = isServed(state)), onError).catch(onError);
 		return () => told;
 	};
 	const tree = host.hold(Tree, { session }, ctx);

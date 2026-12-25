@@ -1,6 +1,7 @@
 // A command that needs the plugin, before Roam told if the server has it. Only Roam's word gives "no plugin".
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isServed } from "../src/link.mjs";
 import { slowTool, TREE } from "./fixture.ts";
 import { open as openLive } from "./live.mjs";
 import { fork, select, until } from "./terminal.mjs";
@@ -72,6 +73,28 @@ test("Roam never tells it: the notices say so, the run goes on, and nothing move
 	assert.deepEqual([s.running(), s.at()], [true, s.roam.session]);
 	await s.peer.abort();
 });
+test("Esc while a select waits: it stops the run at once, and the select goes on", async (t) => {
+	const s = await open(t, ["ONE", slowTool], { plugins: [TREE], limit: 20_000 });
+	await s.session.prompt("first");
+	void s.session.prompt("slow");
+	await until("the tool", () => s.agent.state.pendingToolCalls.size > 0 && s.unsent().length === 0);
+	const moved = select(s.session, idOf(s, "slow"));
+	await wait();
+	await s.session.abort();
+	await until("the stop", () => !s.running());
+	s.free();
+	assert.equal((await moved).cancelled, false);
+	assert.deepEqual(s.shown(), ["first"]);
+});
+for (const [state, is] of [
+	[{ kind: "loading" }, undefined],
+	[{ kind: "live" }, true],
+	[{ kind: "failed", cause: { kind: "waiting", error: { code: "unavailable", message: "x.y is not served here" } } }, false],
+	[{ kind: "failed", cause: { kind: "waiting", error: { code: "contract_mismatch", message: "x.y v1 does not match the served v2" } } }, false],
+	[{ kind: "failed", cause: { kind: "waiting", error: { code: "unavailable", message: "waiting for z: it starts" } } }, undefined],
+	[{ kind: "failed", cause: { kind: "transient", error: { code: "unavailable", message: "the link closed" } } }, undefined],
+])
+	test(`the state ${state.kind}, ${state.cause?.error.message ?? "no cause"}: served = ${is}`, () => assert.equal(isServed(state), is));
 test("a server without the plugin says so, before and after the answer", async (t) => {
 	const s = await open(t, ["ONE"], { plugins: [] });
 	await s.session.prompt("first");
