@@ -46,6 +46,11 @@ async function openFirefox() {
 			if (answer.type === "exception") throw new Error(answer.exceptionDetails.text);
 			return answer.result.value;
 		},
+		/** Types a text and Enter in the element that has the focus. */
+		type: (words) => {
+			const actions = [...words, "\uE007"].flatMap((value) => [{ type: "keyDown", value }, { type: "keyUp", value }]);
+			return command("input.performActions", { context, actions: [{ type: "key", id: "keyboard", actions }] });
+		},
 		close: async () => {
 			socket.close();
 			const ended = once(firefox, "exit");
@@ -91,6 +96,13 @@ test("an open page follows the terminal's move, with no reload", { timeout: 180_
 	assert.notEqual(branch, "1");
 	await session.prompt("third words");
 	assert.equal(await until("the prompt on the page", () => shows("third words", "second words")), branch);
+
+	await firefox.run(`document.querySelector("[data-composer] [contenteditable=true], [data-composer] textarea").focus()`);
+	await firefox.type("words from the page");
+	const has = async (key) => JSON.stringify(await link.branch(key).history()).includes("words from the page");
+	await until("the prompt of the page on Roam", async () => (await has(branch)) || (await has("1")));
+	assert.deepEqual([await has(branch), await has("1")], [true, false]);
+	await until("its end in the terminal", () => !session.isStreaming && terminal.sessionManager.getEntries().length === 8);
 
 	const left = terminal.sessionManager.getEntries().find((e) => e.message?.content?.[0]?.text === "TWO");
 	await select(session, left.id);
