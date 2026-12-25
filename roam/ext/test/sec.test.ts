@@ -290,15 +290,19 @@ test("a viewer and a participant cannot give, remove or list", async (t) => {
 test("a value or a name that cannot be kept safe is refused, and the error does not have it", async (t) => {
 	const x = await withSecret(t, ["one"]);
 	const cases: [string, string, RegExp][] = [
-		["K", "ab1$", /6 characters/],
-		["K", " ab1$ \n\n", /6 characters/],
-		["K", "\x1b[31mab1$\x1b[0m", /6 characters/],
+		["K", "ab1$", /too short to hide\. Use 6 characters/],
+		["K", " ab1$ \n\n", /too short to hide/],
+		["K", "\x1b[31mab1$\x1b[0m", /too short to hide/],
 		["K", `${V}\0x`, /NUL/],
+		["K", `${V}${"x".repeat(9976)}`, /too long: 10001 bytes\. Use 10000 bytes or less/],
+		["K", "é".repeat(5001), /too long: 10002 bytes/],
+		["K", V + "\x01".repeat(6000), /not text/],
 		["k-1", V, /name/],
 	];
 	for (const [name, value, why] of cases)
 		await assert.rejects(x.secrets.put(name, value), (error: Error) => why.test(error.message) && !error.message.includes(value.trim()));
 	assert.deepEqual(await x.secrets.names(), []);
+	for (const value of [`${V}${"x".repeat(9975)}`, "€".repeat(3333)]) await x.secrets.put("LONG", value);
 });
 
 test("no first value while a command runs without the cleaner", async (t) => {

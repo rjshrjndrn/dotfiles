@@ -73,8 +73,10 @@ test("/cc: Esc, a value on the command line and a value that the worker refuses"
 	assert.match(await x.cc(`K ${V}`), /^Type only the name/);
 	assert.equal(x.state.prompts, 1);
 	const refused = await x.cc("K", [...`   ab-1$  `, ENTER]);
-	assert.match(refused, /cannot be hidden/);
+	assert.match(refused, /too short to hide/);
 	assert.ok(!refused.includes("ab-1$"));
+	const long = await x.cc("K", [`\x1b[200~${V.repeat(200_000)}\x1b[201~`, ENTER]);
+	assert.equal(long, "This value is too long: 5000000 bytes. Use 10000 bytes or less.", "it is not sent: Roam closes the link at such a call");
 	assert.equal(await x.cc(""), "No secrets.");
 });
 

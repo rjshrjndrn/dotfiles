@@ -6,7 +6,7 @@ import { readClipboardText } from "../../../pi/.pi/agent/sec-lib/clipboard.ts";
 import { parseSecArgs } from "../../../pi/.pi/agent/sec-lib/command.ts";
 import { envName } from "../../../pi/.pi/agent/sec-lib/names.ts";
 import { SecretPrompt } from "../../../pi/.pi/agent/sec-lib/prompt.ts";
-import { Secrets } from "../contract.ts";
+import { Secrets, tooLong } from "../contract.ts";
 
 type Hold = (contract: typeof Secrets) => ReturnType<ReturnType<typeof import("@earendil-works/pi-roam/v1").createHost>["hold"]>;
 const WAIT = 5000;
@@ -64,6 +64,8 @@ export default function cc(pi: ExtensionAPI) {
 						}),
 				);
 				if (value === undefined) return ui.notify("Cancelled.", "info");
+				const long = tooLong(value); // Roam closes the link at a very large call
+				if (long) return ui.notify(long, "error");
 				sent = true;
 				await inTime(secrets.put({ name, value }, context));
 				ui.notify(`Secret $${envName(name)} is in memory.`, "info");

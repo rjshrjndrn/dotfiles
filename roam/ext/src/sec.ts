@@ -7,6 +7,7 @@ import type { OpenHarness, SessionSettings } from "@earendil-works/pi-roam/v1/wo
 import type * as Names from "../../../pi/.pi/agent/sec-lib/names.ts";
 import type * as Redact from "../../../pi/.pi/agent/sec-lib/redact.ts";
 import type * as Spawn from "../../../pi/.pi/agent/sec-lib/spawn.ts";
+import { tooLong } from "../contract.ts";
 import { extPlugin } from "../plugin.ts";
 import { library, tell } from "./user.ts";
 
@@ -205,9 +206,14 @@ export function secrets(harness: Registry<OpenHarness | undefined>, settings: Re
 			const { held, every, raw, lib } = memory();
 			if (!lib) throw new PluginError(extPlugin.id("off"), "The secrets do not work here: see the log of the worker.");
 			if (!lib.isValidName(name)) throw invalid("args", "Use a name like GH_TOKEN: letters, 0-9 and _, start with a letter.");
-			const test = cleanResult(lib, { output: [{ type: "text", text: plain(value).trim() }] }, [...every, { name, value }]);
+			const long = tooLong(value);
+			if (long) throw invalid("args", long);
+			if (value.includes("\0")) throw invalid("args", "This value has a NUL character. No command can get it.");
+			const text = plain(value).trim();
+			if (text.length < lib.MIN_FORM) throw invalid("args", `This value is too short to hide. Use ${lib.MIN_FORM} characters or more.`);
+			const test = cleanResult(lib, { output: [{ type: "text", text }] }, [...every, { name, value }]);
 			const safe = /^\{"output":\[\{"type":"text","text":"\[sec:\w+\]"\}\]\}$/.test(JSON.stringify(test ?? ""));
-			if (!safe || value.includes("\0")) throw invalid("args", "This value cannot be hidden. Use 6 characters or more, and no NUL.");
+			if (!safe) throw invalid("args", "This value cannot be hidden: it has characters that are not text.");
 			if (raw > 0) throw new PluginError(extPlugin.id("busy"), "A command runs. Give the secret when it ends.");
 			every.push({ name, value });
 			// A crash dump holds the memory of the process.

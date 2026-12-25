@@ -1,6 +1,13 @@
-// The secrets of a session, served on its worker. The terminal imports it too, so it has data only.
+// The secrets of a session, served on its worker. The terminal imports it too, so it has only data and 1 check.
 import { arr, bool, method, obj, Session, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { extPlugin } from "./plugin.ts";
+
+const MAX_BYTES = 10_000;
+/** Why a value is not sent. The matcher of the worker takes no form above 32767 characters, and URL form has 3 for each byte. */
+export function tooLong(value: string) {
+	const bytes = Buffer.byteLength(value);
+	return bytes > MAX_BYTES ? `This value is too long: ${bytes} bytes. Use ${MAX_BYTES} bytes or less.` : undefined;
+}
 
 /** `lost`: the name is stored, but the worker that had the value stopped. */
 export const Names = arr(obj({ name: str(), lost: bool() }));
