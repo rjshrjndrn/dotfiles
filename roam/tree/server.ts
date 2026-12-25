@@ -9,6 +9,7 @@ import {
 	PluginError,
 	sessionOf,
 	until,
+	withAbortSignal,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
@@ -40,9 +41,9 @@ export default defineFacet((host) => {
 					const copy = sessionOf(made.workspace);
 					try {
 						// Not with `ctx`: the end of the caller's link would stop the fill, and an empty session would stay.
-						await runtime.value?.host.root(async (root) => {
+						await runtime.value!.host.root(async (root) => {
 							await (await root.get(Fill, { session: copy })).fill({ entries }, root);
-						}, BACKGROUND_CONTEXT);
+						}, withAbortSignal(AbortSignal.timeout(30_000), BACKGROUND_CONTEXT));
 					} catch (error) {
 						// The fill can be done. A delete here could remove a message of another client.
 						console.error(treePlugin.id("fork"), error);

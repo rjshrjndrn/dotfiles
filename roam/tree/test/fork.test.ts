@@ -184,6 +184,16 @@ async function withFault(t: TestContext, ...faults: [file: string, code: string,
 	const copy = async () => fork({ session: own.session, at: await link.newest(), input: { model: own.model } }, own.token, own.url);
 	return { own, link, copy };
 }
+const UNKNOWN = { code: "roamtui.tree.unknown" };
+test("no fill: the result is unknown, not a copy", async (t) => {
+	const { copy } = await withFault(t, ["server.ts", "self.registry(ServerRuntime)", "{ value: undefined } as any"]);
+	await assert.rejects(copy(), UNKNOWN);
+});
+test("a new session that never gets ready: the wait ends, and the result is unknown", async (t) => {
+	const never = ["worker.ts", "value?.known === true", "false"] as const;
+	const { copy } = await withFault(t, [...never], ["server.ts", "30_000", "1_000"]);
+	await assert.rejects(copy(), UNKNOWN);
+});
 test("a session made private while the copy is read: the copy is private", async (t) => {
 	const slow = "await new Promise((r) => setTimeout(r, 2000));";
 	const { own, link, copy } = await withFault(t, ["worker.ts", "// Roam writes the system prompt", `${slow}\n// Roam writes the system prompt`]);

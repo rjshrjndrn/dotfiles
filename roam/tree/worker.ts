@@ -147,9 +147,9 @@ export default defineFacet((host) => {
 					const found = await until(harness, (value) => value !== undefined, ctx);
 					const now = await until(settings, (value) => value?.known === true, ctx);
 					if (!found || !now?.known) throw busy("it ends");
-					const main = conversationId(now.main);
 					// The check and all entries are 1 commit: a client can write here since the session was made.
 					return found.durable.commit(async (tx) => {
+						const main = conversationId(settings.value?.main ?? now.main);
 						if ((await tx.latestEntryId(main)) !== undefined) throw busy("it is not empty");
 						for (const { kind, model, data } of entries as readonly EntryRecord[])
 							await tx.appendEntry(main, { kind, ...(model && { model }), ...(data !== undefined && { data }) });
