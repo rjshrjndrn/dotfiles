@@ -1,4 +1,5 @@
 // A terminal without a screen: the real AgentSession and runtime, with a UI that notes what it must show.
+import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +30,16 @@ export async function openTerminal(link, extensionFactories = []) {
 		rmSync(dir, { recursive: true, force: true });
 	};
 	return { ...terminal, session, notices, events, dir, close };
+}
+
+/** A select in /tree: the calls of pi's showTreeSelector, in its order. */
+export async function select(session, id) {
+	assert.equal(session.settingsManager.getBranchSummarySkipPrompt(), true);
+	if (session.isStreaming) {
+		session.clearQueue();
+		await session.abort();
+	}
+	return session.navigateTree(id, { summarize: false, customInstructions: undefined });
 }
 
 /** The words of the user messages in pi's copy, or in Roam's entries. */

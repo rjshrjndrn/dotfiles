@@ -21,7 +21,7 @@ test("a run that fails on Roam says why, one time, with clean text", async (t) =
 	await second.agent.waitForIdle();
 	assert.deepEqual(second.notices, []);
 	const live = { runFailure: { taskId: 999, inputs: [], reason: "faulted", detail: "a\x1b]52;c;x\x07b" } };
-	second.agent.see({ entries: [], docs: { "pi.live": live } });
+	second.agent.see(link.main(), { entries: [], docs: { "pi.live": live } });
 	await until("the notice", () => second.notices.length > 0);
 	assert.deepEqual(second.notices, ["The run on Roam failed: ab"]);
 	await second.close();

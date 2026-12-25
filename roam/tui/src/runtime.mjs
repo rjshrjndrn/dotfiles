@@ -1,8 +1,9 @@
 // pi's real services, session and runtime around the Roam engine. Nothing of the user's pi folder is read.
 import * as pi from "@earendil-works/pi-coding-agent";
 import { joinRoam, noModel, RoamAgent } from "./agent.mjs";
+import { Branches } from "./branches.mjs";
 import { apply, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
-import { clean, historyEnd, messagesOf } from "./mirror.mjs";
+import { clean, historyEnd } from "./mirror.mjs";
 
 /** A label for pi's footer and its model check. The address is a closed port. */
 const MODEL = {
@@ -28,9 +29,11 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	};
 
 	const sessionManager = pi.SessionManager.inMemory(cwd);
-	const entries = await link.history();
-	const history = entries.slice(0, historyEnd(entries));
-	for (const message of history.flatMap(messagesOf)) sessionManager.appendMessage(message);
+	const branches = new Branches(sessionManager);
+	const key = link.main();
+	const entries = await link.branch(key).history();
+	branches.add(key, entries.slice(0, historyEnd(entries)));
+	branches.show(key);
 
 	let agent;
 	let calls = 0;
@@ -53,7 +56,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		const { modelRuntime, resourceLoader } = services;
 		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
 		const [model] = modelRuntime.getAllModels("roam");
-		agent = new RoamAgent({ link, known: history.map((e) => e.id), model, sessionManager, notice });
+		agent = new RoamAgent({ link, key, branches, model, sessionManager, notice });
 		agent.streamFunction = blocked;
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
@@ -75,16 +78,18 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	return {
 		...{ runtime, agent, sessionManager, services: runtime.services },
 		blockedCalls: () => calls,
+		/** Resolves when another client moved the session to another branch. */
+		moved: agent.moved,
 		/** Follows Roam. Only after pi drew the history, or the first changes show 2 times. */
 		async start() {
-			let last = "[]";
-			await link.onReturned((items) => {
-				const now = JSON.stringify(items);
-				if (now !== last && items.length > 0)
-					notice(`Roam holds ${items.length} withdrawn messages. Take them back on the web page.`);
-				last = now;
+			await agent.follow(key);
+			link.onMain(() => agent.checkMain());
+			agent.checkMain();
+			link.tree?.onBranches((list) => {
+				agent.hasTree = true;
+				for (const { conversation, parent } of list)
+					agent.follow(conversation, parent?.at).catch((error) => notice(`Roam does not send a branch: ${error.message}`));
 			});
-			await link.onView((view) => agent.see(view));
 		},
 	};
 }

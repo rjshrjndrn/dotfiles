@@ -40,9 +40,11 @@ process.on("exit", () => {
 });
 const mode = new InteractiveMode(terminal.runtime);
 await mode.init();
-link.closed.then(() => {
+const end = (text) => {
 	mode.stop();
-	stop("The connection to Roam is lost.");
-});
+	stop(text);
+};
+link.closed.then(() => end("The connection to Roam is lost."));
+terminal.moved.then(() => end("Another client moved the session. Start again."));
 await terminal.start();
 await mode.run();

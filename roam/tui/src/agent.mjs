@@ -1,6 +1,8 @@
 // The engine below pi's real AgentSession: the public shape of pi-agent-core's Agent, but Roam does the work.
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { apply, SESSION } from "./deny.mjs";
+import { messagesOf } from "./mirror.mjs";
 import { Pump } from "./pump.mjs";
 
 export const noModel = () => {
@@ -23,18 +25,38 @@ export class RoamAgent {
 	leaving = false;
 	/** AgentSession's own `clearQueue`, for the end of a run. */
 	clearShownQueue = () => {};
+	/** The server has the tree plugin. */
+	hasTree = false;
+	/** Ends when the select of a branch, if there is one, is done and drawn. */
+	moving = Promise.resolve();
+	/** Another client moved the session to another branch. */
+	moved;
+	#endHere;
 	#listeners = new Set();
 	#link;
 	#notice;
 	#pump;
-	#view = { entries: [], docs: {} };
+	#branches;
+	/** The branch on the screen. It is Roam's main, or the terminal ends. */
+	#key;
+	/** The newest state of each branch. */
+	#views = new Map();
+	#returned = new Map();
+	/** What the user knows of the branches that are not on the screen: the last notice, and the last run. */
+	#told = new Map();
+	#runs = new Map();
+	/** Stops and moves of this terminal that go on. */
+	#open = 0;
 	#queue = Promise.resolve();
 	#idle = Promise.withResolvers();
 
-	constructor({ link, known, model, sessionManager, notice }) {
+	constructor({ link, key, branches, model, sessionManager, notice }) {
 		this.#link = link;
 		this.#notice = notice;
-		this.#pump = new Pump(known);
+		this.#key = key;
+		this.#branches = branches;
+		this.#pump = new Pump(branches.ids());
+		({ promise: this.moved, resolve: this.#endHere } = Promise.withResolvers());
 		this.#idle.resolve();
 		this.sessionId = sessionManager.getSessionId();
 		this.state = {
@@ -78,52 +100,153 @@ export class RoamAgent {
 	hasQueuedMessages = () => false;
 	peekQueuedMessages = () => [];
 
-	/** Takes a view of the conversation from Roam. */
-	see(view) {
-		this.#view = view;
-		this.#look();
+	/** Follows a branch for all time: a run or withdrawn messages can be on a branch that no screen shows. */
+	async follow(key, start) {
+		if (this.#returned.has(key)) return;
+		this.#returned.set(key, []);
+		this.#branches.start(key, start);
+		const branch = this.#link.branch(key);
+		await branch.onReturned((items) => {
+			this.#returned.set(key, items);
+			this.#show(() => this.#tellReturned(key));
+		});
+		await branch.onView((view) => this.see(key, view));
 	}
-	#look() {
+	/** Takes a view of a branch from Roam. */
+	see(key, view) {
+		this.#views.set(key, view);
+		this.#look(key);
+	}
+	#look(key) {
 		let view;
 		this.#show(async () => {
-			view = this.#view;
-			view = { ...view, entries: [...(await this.#gap(view)), ...view.entries] };
-			return this.#pump.read(view);
+			view = this.#views.get(key);
+			if (view === undefined) return [];
+			view = { ...view, entries: [...(await this.#gap(key, view)), ...view.entries] };
+			return key === this.#key ? this.#pump.read(view) : this.#aside(key, view);
 		});
 		this.#show(() => {
-			const why = this.#pump.failure(view);
+			const why = view && key === this.#key ? this.#pump.failure(view) : undefined;
 			if (why !== undefined) this.#notice(`The run on Roam failed: ${why}`);
 			return [];
 		});
 	}
 	/** A view holds only the newest entries. After a pause (Ctrl+Z), older ones can be new here too. */
-	async #gap({ before = 0 }) {
-		const from = this.#pump.shown + 1;
+	async #gap(key, { before = 0 }) {
+		const from = this.#branches.newest(key) + 1;
 		if (before < from) return [];
 		try {
-			return await this.#link.history(from, before);
+			return await this.#link.branch(key).history(from, before);
 		} catch (error) {
 			this.#notice(`Some messages do not show here. See them on the web page: ${error.message}`);
 			return [];
 		}
 	}
+	/** A view of a branch that is not on the screen: only /tree gets it. A new message or a new run gives a notice. */
+	#aside(key, { entries, docs }) {
+		const known = new Set(this.#branches.ids());
+		const fresh = entries.filter((e) => !known.has(e.id));
+		this.#branches.add(key, fresh, this.#branches.newest(key));
+		const run = docs["pi.live"]?.run?.taskId;
+		// The first view of a branch gives what was there before.
+		const said = this.#runs.has(key) ? textOf(fresh.flatMap(messagesOf)) : "";
+		if (said || (run !== undefined && run !== this.#runs.get(key)))
+			this.#notice(`There is activity on another branch of this session${said && `: "${said}"`}. Go to it with /tree.`);
+		this.#runs.set(key, run);
+		return [];
+	}
+	#tellReturned(key) {
+		const items = this.#returned.get(key);
+		const count = `Roam holds ${items.length} withdrawn messages`;
+		const said = items.map((item) => `"${item.said}"`).join(", ");
+		const here = `${count}. Take them back on the web page.`;
+		const there = `${count} of another branch: ${said}. Go to it with /tree, and take them back on the web page.`;
+		const text = items.length === 0 ? "" : key === this.#key ? here : there;
+		if (text && text !== this.#told.get(key)) this.#notice(text);
+		this.#told.set(key, text);
+		return [];
+	}
+
+	/** Looks if the session is still on the branch of this screen. In a stop or a move, that comes at its end. */
+	checkMain() {
+		if (this.#open === 0 && this.#link.main() !== this.#key) this.#endHere();
+	}
+	async #during(work) {
+		this.#open++;
+		try {
+			return await work();
+		} finally {
+			this.#open--;
+			this.checkMain();
+		}
+	}
+	/** Esc: stops the run on Roam and waits until its end is on the screen. */
+	stop(settled) {
+		return this.#during(async () => {
+			try {
+				await this.#link.branch(this.#key).abort();
+			} catch (error) {
+				return this.#notice(`Roam did not stop the run: ${error.message}`);
+			}
+			await settled();
+		});
+	}
+	/**
+	 * Moves the session to the branch for an entry of pi's tree. `navigate` is pi's own move, for the screen. The views
+	 * wait until pi drew the history of the branch.
+	 */
+	move(piId, navigate) {
+		const { promise, resolve } = Promise.withResolvers();
+		this.#show(async () => {
+			const failed = (error) => {
+				this.#notice(`Roam did not move the session: ${error.message}`);
+				return { cancelled: true };
+			};
+			resolve(await this.#during(() => this.#move(piId, navigate)).catch(failed));
+			await new Promise(setImmediate); // pi draws in the same turn as the answer
+			for (const key of this.#returned.keys()) this.#tellReturned(key);
+			return [];
+		});
+		this.moving = this.#queue;
+		return promise;
+	}
+	async #move(piId, navigate) {
+		const old = this.#key;
+		if (this.#link.main() !== old) throw new Error("another client moved it");
+		const target = this.#branches.target(piId);
+		// 1 call only. After an error the move can be done, and then `main` ends this terminal.
+		const key = await this.#link.tree.move(target);
+		for (let n = 0; n < 250 && key !== old && this.#link.main() === old; n++) await sleep(20); // it can come after the answer
+		if (this.#link.main() !== key) throw new Error("its new branch is not active");
+		const result = await navigate();
+		this.#runs.set(old, undefined);
+		this.#key = key;
+		this.#branches.start(key, target.at);
+		this.#pump = new Pump(this.#branches.ids());
+		this.follow(key, target.at).catch((error) => this.#notice(`Roam does not send the branch: ${error.message}`));
+		this.#look(key);
+		return result;
+	}
 
 	async #send(text, whenBusy) {
 		const id = randomUUID();
+		// The end of this send belongs to the branch that it went to.
+		const [key, pump] = [this.#key, this.#pump];
+		const branch = this.#link.branch(key);
 		this.unanswered.set(id, text);
-		this.#pump.pending++;
+		pump.pending++;
 		try {
-			await this.#link.submit(text, whenBusy, id);
+			await branch.submit(text, whenBusy, id);
 			this.unanswered.delete(id);
 			// Without this id the send is still done; only the end of the run can show too early.
-			const newest = await this.#link.newest().catch(() => 0);
-			this.#pump.newest = Math.max(this.#pump.newest, newest);
+			const newest = await branch.newest().catch(() => 0);
+			pump.newest = Math.max(pump.newest, newest);
 		} catch (error) {
 			if (this.#link.isOpen()) this.unanswered.delete(id); // Roam refused it, and the error shows the text
 			throw new Error(`Roam did not take the message "${text}": ${error.message}`);
 		} finally {
-			this.#pump.pending--;
-			this.#look();
+			pump.pending--;
+			this.#look(key);
 		}
 	}
 
@@ -137,6 +260,7 @@ export class RoamAgent {
 	}
 	async #emit(event) {
 		const { state } = this;
+		if (event.type === "roam_entry") return this.#branches.note(this.#key, event.id);
 		if (event.type === "agent_start") {
 			state.isStreaming = true;
 			this.#idle = Promise.withResolvers();
@@ -163,6 +287,7 @@ export function joinRoam({ session, agent, link, notice }) {
 		prompt: session.prompt.bind(session),
 		waitForIdle: session.waitForIdle.bind(session),
 		clearQueue: session.clearQueue.bind(session),
+		navigateTree: session.navigateTree.bind(session),
 	};
 	// A run of another client is not a run of AgentSession, but Esc and Enter must see it.
 	for (const [name, busy] of [["isStreaming", true], ["isIdle", false]]) {
@@ -170,7 +295,10 @@ export function joinRoam({ session, agent, link, notice }) {
 		Object.defineProperty(session, name, { get: () => (agent.state.isStreaming ? busy : get.call(session)) });
 	}
 	// Such a run can start just before a prompt: then the prompt steers, and does not fail.
-	session.prompt = (text, options) => own.prompt(text, { streamingBehavior: "steer", ...options });
+	session.prompt = async (text, options) => {
+		await agent.moving; // a text typed during a move goes to the new branch
+		return own.prompt(text, { streamingBehavior: "steer", ...options });
+	};
 	session.waitForIdle = async () => {
 		await agent.waitForIdle();
 		await own.waitForIdle();
@@ -179,23 +307,26 @@ export function joinRoam({ session, agent, link, notice }) {
 	// Esc takes the queued texts for the editor, but Roam keeps them too (`returned`): the user could send them 2 times.
 	session.clearQueue = () => ({ steering: [], followUp: [] });
 
-	// A select in /tree stops the run before it calls `navigateTree`, which is refused here. pi asks this setting
-	// first, in the same step, so an `abort` in that step is not an Esc.
-	let treeSelect = false;
-	const { settingsManager } = session;
-	settingsManager.getBranchSummarySkipPrompt = () => {
-		treeSelect = true;
-		queueMicrotask(() => (treeSelect = false));
+	const cannotMove = () => {
+		if (!agent.hasTree) return "This Roam server has no tree plugin.";
+		if (!link.tree.mayMove()) return "You cannot move this session: you have no right to configure it.";
+	};
+	// A select in /tree stops the run before it calls `navigateTree`. When that call gets a refusal, the run must
+	// continue. pi asks this setting first, in the same step, so an `abort` in that step is not an Esc.
+	let refused = false;
+	session.settingsManager.getBranchSummarySkipPrompt = () => {
+		refused = cannotMove() !== undefined;
+		queueMicrotask(() => (refused = false));
 		return true;
 	};
 	session.abort = async () => {
-		if (treeSelect || agent.leaving) return;
-		try {
-			await link.abort();
-		} catch (error) {
-			return notice(`Roam did not stop the run: ${error.message}`);
-		}
-		await session.waitForIdle();
+		if (!refused && !agent.leaving) await agent.stop(session.waitForIdle);
+	};
+	session.navigateTree = async (id) => {
+		const why = cannotMove() ?? (session.isStreaming ? "The run did not stop, so the session did not move." : undefined);
+		if (why === undefined) return agent.move(id, () => own.navigateTree(id)); // no summary: that is a model call
+		notice(why);
+		return { cancelled: true };
 	};
 	apply(session, SESSION, notice);
 }

@@ -7,8 +7,6 @@ export class Pump {
 	pending = 0;
 	/** The newest entry id read after an answer: a view without it is too old to settle on. */
 	newest = 0;
-	/** The newest entry id on the screen; 0 for none. */
-	shown = 0;
 	#known;
 	#failed;
 	#streaming = false;
@@ -16,7 +14,6 @@ export class Pump {
 
 	constructor(known) {
 		this.#known = new Set(known);
-		this.shown = known.at(-1) ?? 0;
 	}
 
 	/** Starts the run on the screen; nothing if it is there already. */
@@ -26,15 +23,20 @@ export class Pump {
 		return [{ type: "agent_start" }, { type: "turn_start" }];
 	}
 
-	/** What is new in `view`. The same view again gives only the end, when it settles now. */
+	/**
+	 * What is new in `view`. The same view again gives only the end, when it settles now. "roam_entry" is not for pi:
+	 * it tells that all messages of this entry went out.
+	 */
 	read(view) {
 		const live = view.docs["pi.live"] ?? {};
 		const fresh = view.entries.filter((e) => !this.#known.has(e.id));
 		for (const entry of fresh) this.#known.add(entry.id);
-		this.shown = Math.max(this.shown, view.entries.at(-1)?.id ?? 0);
-		const messages = fresh.flatMap(messagesOf);
-		const events = live.run !== undefined || messages.length > 0 ? this.start() : [];
-		for (const message of messages) events.push(...this.#whole(message));
+		const messages = fresh.map(messagesOf);
+		const events = live.run !== undefined || messages.flat().length > 0 ? this.start() : [];
+		for (const [i, entry] of fresh.entries()) {
+			for (const message of messages[i]) events.push(...this.#whole(message));
+			events.push({ type: "roam_entry", id: entry.id });
+		}
 		if (live.run !== undefined && live.generation?.message?.content)
 			events.push(...this.#update(messagesOf({ model: [live.generation.message] })[0]));
 		if (this.running && this.#settled(view)) events.push(...this.#end());

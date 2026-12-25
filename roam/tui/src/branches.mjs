@@ -9,6 +9,8 @@ export class Branches {
 	/** pi's leaf -> the newest Roam entry with it, and the branch that gave it. */
 	#places = new Map();
 	#newest = new Map();
+	/** The last entry that a branch has from its parent. */
+	#starts = new Map();
 
 	constructor(sessionManager) {
 		this.#pi = sessionManager;
@@ -16,8 +18,13 @@ export class Branches {
 
 	/** The ids of all entries in the tree. */
 	ids = () => [...this.#leaves.keys()];
+	/** Tells where a branch starts, before its first entry comes. */
+	start = (key, at) => this.#starts.set(key, at);
 	/** The id of the newest entry of a branch here; 0 for none. */
-	newest = (key) => this.#newest.get(key) ?? 0;
+	newest(key) {
+		const start = this.#starts.get(key);
+		return this.#newest.get(key) ?? (this.#leaves.has(start) ? start : 0);
+	}
 
 	/** Notes an entry of `key` that is at pi's leaf now. */
 	note(key, id) {
@@ -41,6 +48,8 @@ export class Branches {
 		this.#newest.set(key, entries.at(-1)?.id ?? after ?? 0);
 		this.#go(place);
 	}
+	/** Moves pi to the newest entry of a branch. */
+	show = (key) => this.#go(this.#leaves.get(this.newest(key)) ?? null);
 	#go(leaf) {
 		if (leaf === null) this.#pi.resetLeaf();
 		else this.#pi.branch(leaf);

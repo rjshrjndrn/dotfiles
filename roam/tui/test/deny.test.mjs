@@ -40,8 +40,7 @@ test("deny: a refused member shows its name, gives its empty value and never thr
 		}
 	}
 	assert.equal(deny.SESSION.compact.text, "Not in pi-roam yet: /compact");
-	assert.equal(deny.SESSION.navigateTree.text, "Branch moves come in slice 2.");
-	assert.deepEqual(await deny.SESSION.navigateTree.answer(), { cancelled: true });
+	assert.deepEqual(await deny.RUNTIME.fork.answer(), { cancelled: true });
 	assert.deepEqual(await deny.STATICS.list.answer(), []);
 });
 test("deny: typed commands", () => {

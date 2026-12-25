@@ -16,7 +16,7 @@ async function open(read) {
 	const reads = [];
 	let see;
 	const link = {
-		isOpen: () => true,
+		...{ isOpen: () => true, main: () => "1", onMain: async () => {}, branch: () => link },
 		newest: async () => 0,
 		submit: async () => {},
 		onReturned: async () => {},

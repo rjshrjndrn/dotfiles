@@ -19,7 +19,7 @@ const view = (entries, live = {}, items = []) => ({ entries, docs: { "pi.live": 
 const says = (partial) => ({ ...RUN, generation: { attempt: 1, message: { role: "assistant", content: text(partial) } } });
 /** Events as short words: the type, then the role or the tool, then the text. */
 const words = (events) =>
-	events.map((e) => [e.type, e.message?.role ?? e.toolName, e.message?.content?.[0]?.text].filter(Boolean).join(" "));
+	events.filter((e) => e.type !== "roam_entry").map((e) => [e.type, e.message?.role ?? e.toolName, e.message?.content?.[0]?.text].filter(Boolean).join(" "));
 
 test("pump: a prompt and its answer", () => {
 	const pump = new Pump([]);
@@ -48,7 +48,7 @@ test("pump: partial text is clean", () => {
 test("pump: a tool starts after its call and ends with its result", () => {
 	const pump = new Pump([]);
 	const first = pump.read(view([answer(2, [call])], RUN));
-	assert.deepEqual(first.at(-1), { type: "tool_execution_start", toolCallId: "t1", toolName: "slow", args: { ms: 1 } });
+	assert.deepEqual(first.at(-2), { type: "tool_execution_start", toolCallId: "t1", toolName: "slow", args: { ms: 1 } });
 	const second = pump.read(view([answer(2, [call]), result(3)], RUN));
 	assert.deepEqual(words(second), ["tool_execution_end slow", "message_start toolResult done", "message_end toolResult done"]);
 	assert.deepEqual(second[0].result.content, text("done"));
@@ -70,8 +70,13 @@ test("pump: known entries and an idle view give nothing; the same view 2 times g
 	pump.read(view([user(1, "q"), answer(2, "a"), user(3, "r")], RUN));
 	assert.deepEqual(pump.read(view([user(1, "q"), answer(2, "a"), user(3, "r")], RUN)), []);
 });
+test("pump: the id of an entry comes after its last message, and before the next entry", () => {
+	const events = new Pump([1]).read(view([user(1, "q"), user(2, "r"), answer(3, "a")]));
+	const order = events.filter((e) => ["message_end", "roam_entry"].includes(e.type)).map((e) => e.id ?? e.message.role);
+	assert.deepEqual(order, ["user", 2, "assistant", 3]);
+});
 test("pump: an entry without a message starts no run", () => {
-	assert.deepEqual(new Pump([]).read(view([{ id: 1, kind: "x.unknown" }])), []);
+	assert.deepEqual(new Pump([]).read(view([{ id: 1, kind: "x.unknown" }])), [{ type: "roam_entry", id: 1 }]);
 });
 
 /** [name, pending answers, newest entry id read, view, settled] */

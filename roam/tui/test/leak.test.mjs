@@ -11,6 +11,7 @@ const model = {
 };
 /** A Roam link with 1 old message, without a server: this test is about this machine only. */
 const link = {
+	...{ main: () => "1", onMain() {}, branch: () => link },
 	history: async () => [{ id: 1, kind: "pi.user", model: [{ role: "user", content: "SECRET WORDS", timestamp: 1 }] }],
 	...{ newest: async () => 1, submit: async () => {}, abort: async () => {}, isOpen: () => true },
 	...{ onView: async (on) => on({ entries: [], docs: {} }), onReturned: async () => {} },

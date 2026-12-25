@@ -1,5 +1,5 @@
 // Roam's real server (test build, its own temp data) with a faux model and one session. No network.
-// As a program, for demo.sh: writes the address and the token to the file CONN (mode 0600) and ends on SIGTERM.
+// As a program, for demo.sh: `fixture.ts [tree]` starts it without or with the tree plugin, writes the address and the token to the file CONN (mode 0600) and ends on SIGTERM.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,10 +44,12 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 export const requestsOf = ({ requests }: { requests: string }) => readFileSync(requests, "utf8").trim().split("\n");
 
 if (import.meta.main) {
-	const roam = await startRoam([
+	const plugins = process.argv.includes("tree") ? [TREE] : [];
+	const script = [
 		...["ONE: the **first** answer.", "TWO: the second answer.", "THREE: the third answer.", slowTool],
 		"FIVE: an answer after the stop.",
-	]);
+	];
+	const roam = await startRoam(script, { plugins });
 	const { url, token, session } = roam;
 	writeFileSync(process.env.CONN!, `URL=${url}\nSESSION=${session}\nPI_ROAM_TOKEN=${token}\n`, { mode: 0o600 });
 	process.on("SIGTERM", () => void roam.close().then(() => process.exit(0)));

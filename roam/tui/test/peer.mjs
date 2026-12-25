@@ -12,9 +12,21 @@ await link.onView((v) => (view = v));
 await link.onReturned((items) => (returned = items));
 await until("the view", () => view && returned);
 const [what, arg] = process.argv.slice(2);
+/** The first branch that is not active. */
+const other = async () => {
+	let branches;
+	link.tree.onBranches((list) => (branches = list));
+	await until("the branches", () => branches);
+	return branches.map((b) => b.conversation).find((key) => key !== link.main());
+};
 const inbox = view.docs["pi.inbox"]?.items ?? [];
 const does = {
 	send: () => link.submit(arg, "followUp", crypto.randomUUID()).then(() => true),
+	stray: async () => link.branch(await other()).submit(arg, "followUp", crypto.randomUUID()).then(() => true),
+	move: async () => {
+		const from = await other();
+		return link.tree.move({ from, at: await link.branch(from).newest() });
+	},
 	wait: () => until(arg, async () => JSON.stringify(await link.history()).includes(arg)),
 	busy: () => view.docs["pi.live"]?.tools?.length > 0,
 	inbox: () => inbox.length === Number(arg),

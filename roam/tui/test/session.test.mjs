@@ -5,7 +5,7 @@ import { RUNTIME, SESSION, STATICS } from "../src/deny.mjs";
 import { attach } from "../src/link.mjs";
 import { messagesOf } from "../src/mirror.mjs";
 import { slowTool, startRoam } from "./fixture.ts";
-import { openTerminal, said, until } from "./terminal.mjs";
+import { openTerminal, said, select, until } from "./terminal.mjs";
 
 let roam, link, peer, terminal, session;
 let returned = [];
@@ -15,6 +15,10 @@ const shown = () => terminal.sessionManager.getEntries().map((e) => e.message);
 const texts = () => shown().map((m) => m.content.map((c) => c.text ?? c.name).join(""));
 const idle = () => until("the terminal is idle", () => !session.isStreaming);
 const inRun = () => until("the slow tool runs", () => view.docs["pi.live"]?.tools?.length && session.isStreaming);
+const refusing = (why) => {
+	const submit = async () => Promise.reject(new Error(why));
+	return { ...link, branch: (key) => ({ ...link.branch(key), submit }) };
+};
 const inbox = () => view.docs["pi.inbox"]?.items.length ?? 0;
 
 before(async () => {
@@ -86,12 +90,11 @@ test("refused members change nothing, in a run too", async () => {
 	assert.deepEqual([await peer.newest(), shown().length, session.model, session.sessionName], before);
 	assert.equal(inbox(), 2);
 });
-test("tree: a select in a run does not stop the run", async () => {
-	// The calls of pi's showTreeSelector, in its order.
-	assert.equal(session.settingsManager.getBranchSummarySkipPrompt(), true);
-	session.clearQueue();
-	await session.abort();
-	assert.deepEqual(await session.navigateTree("x", {}), { cancelled: true });
+test("tree without the plugin: a select in a run changes nothing, and the run continues", async () => {
+	terminal.notices.length = 0;
+	const id = terminal.sessionManager.getEntries()[0].id;
+	assert.deepEqual(await select(session, id), { cancelled: true });
+	assert.deepEqual(terminal.notices, ["This Roam server has no tree plugin."]);
 	await new Promise((r) => setTimeout(r, 300));
 	assert.ok(view.docs["pi.live"]?.run && session.isStreaming);
 	assert.equal(inbox(), 2);
@@ -133,14 +136,14 @@ test("attach in a run: the tool that waits gets its end, and a prompt steers", a
 	assert.equal(session.isStreaming, false);
 });
 test("a refused submit shows the text, and the run ends", async () => {
-	const broken = await openTerminal({ ...link, submit: async () => Promise.reject(new Error("no")) });
+	const broken = await openTerminal(refusing("no"));
 	await assert.rejects(broken.session.prompt("my words"), /my words.*no/s);
 	assert.equal(broken.session.isStreaming, false);
 	assert.equal(broken.agent.unanswered.size, 0);
 	await broken.close();
 });
 test("socket loss: each text without an answer is kept for the last print", async () => {
-	const lost = await openTerminal({ ...link, isOpen: () => false, submit: async () => Promise.reject(new Error("gone")) });
+	const lost = await openTerminal({ ...refusing("gone"), isOpen: () => false });
 	await assert.rejects(lost.session.prompt("my words"));
 	assert.deepEqual([...lost.agent.unanswered.values()], ["my words"]);
 	await lost.close();

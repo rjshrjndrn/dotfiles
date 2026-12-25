@@ -10,7 +10,7 @@ const rules = (rule, names) => Object.fromEntries(names.map((name) => [name, rul
 const refused = (names) => Object.fromEntries(names.map((name) => [name, refuse(name)]));
 
 export const SESSION = {
-	...rules("roam", ["abort", "clearQueue", "followUp", "prompt", "steer"]),
+	...rules("roam", ["abort", "clearQueue", "followUp", "navigateTree", "prompt", "steer"]),
 	...rules("read", ["abortBash", "abortBranchSummary", "abortCompaction", "abortRetry", "bindExtensions"]),
 	...rules("read", ["getAvailableThinkingLevels", "getContextUsage", "getFollowUpMessages", "getLastAssistantText"]),
 	...rules("read", ["getSessionStats", "getSteeringMessages", "getToolDefinition", "getUserMessagesForForking"]),
@@ -21,7 +21,6 @@ export const SESSION = {
 	executeBash: refuse("!command", async () => ({ output: "", exitCode: undefined, cancelled: true, truncated: false })),
 	exportToHtml: refuse("/export", later),
 	exportToJsonl: refuse("/export"),
-	navigateTree: { text: "Branch moves come in slice 2.", answer: cancelled },
 	recordBashResult: refuse("!command"),
 	reload: refuse("/reload", later),
 	setAutoCompactionEnabled: refuse("auto-compaction"),
