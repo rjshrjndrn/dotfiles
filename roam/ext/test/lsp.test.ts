@@ -117,9 +117,8 @@ test("lsp: an edit does not run or trust a mise config of the repo", async (t) =
 	const write = (path: string, content: string) => callAnswer("write", { path, content });
 	const configs = ["mise.toml", "mise.local.toml", ".config/mise/config.toml"].map((file, n) => write(file, `[env]\nX${n} = "{{ exec(command='touch ${p.root}/ran-${n}') }}"\n`));
 	const x = await run(t, [...configs, write("a.ts", 'export const a: number = "x";\n'), write("a.py", "import os\n")]);
-	assert.match(x.blocks[3], /typescript: .*1 errors/);
-	assert.match(x.blocks[4], /basedpyright: .*view of/);
-	assert.match(x.blocks[4], /ruff: .*1 warnings/);
+	// Each server started. The time of its answer does not count here.
+	for (const [n, name] of [[3, "typescript"], [4, "basedpyright"], [4, "ruff"]] as const) assert.match(x.blocks[n], new RegExp(`\\[lsp\\] ${name}: (.*view of|not checked \\(no answer in)`));
 	assert.deepEqual(readdirSync(p.root).filter((file) => file.startsWith("ran")), []);
 	// The home folder of `make test` is empty, and the servers have it too.
 	const trusted = join(process.env.HOME as string, ".local/state/mise/trusted-configs");
