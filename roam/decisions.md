@@ -1,7 +1,7 @@
 # Decisions
 
 Each row says what we chose, why, and what you can change. "You" means you decided it. "Council" means that Fable, the
-project manager, decided it for you.
+project manager, decided it for you. To change a council decision, name its number.
 
 ## Base
 
@@ -28,18 +28,42 @@ project manager, decided it for you.
 | 9 | It never sends an unconfirmed message again. The text goes to the editor, and the first Enter only warns. | A message must not run two times without your choice. | Council |
 | 10 | No copy of unsent messages on disk. | The terminal cannot know when it may delete the copy. | Council |
 
+## Commands
+
+| # | Decision | Why | Who |
+|---|---|---|---|
+| 15 | `/model` shows a plain list, not pi's selector. | pi's selector contacts the real providers. | Council |
+| 16 | The footer shows only what Roam says. It shows a cost only if Roam has one. | A wrong value is worse than none. | Council |
+| 17 | `/settings` is refused as a whole. This replaces an earlier plan to allow some rows. | pi's menu shows a success for a refused value. | Council |
+| 18 | A compaction shows a notice at its start and end. Esc does not cancel it. | The cancel costs more than its use. | Council |
+| 19 | Alt+Up keeps no copy on disk. It gets its own model. | Two terminals and a lost connection can collide. | Council |
+| 20 | `/resume` and `/new` refuse while a message is unconfirmed. | The message must not go to the wrong session. | Council |
+| 21 | `/fork` and `/clone` come only if a test shows that Roam can copy a conversation. | Fable found no public way in Roam's code. | Council |
+
+## Your extensions
+
+| # | Decision | Why | Who |
+|---|---|---|---|
+| 22 | The terminal loads an extension only by `--extension <file>`. We test `footer` and `tmux-attention`. | An extension can send session text to a network. | Council |
+| 23 | An extension cannot replace the editor. | Our editor holds the guards against a double send. | Council |
+| 24 | `tla-gate` is the only plugin for Roam's agent now. | It is your own rule, and its library works without pi. | Council |
+| 25 | Not built now: `acm`, `sec`, `skill-filter`, and `omp`. | Most need a rewrite. Each can get its own round. | Council |
+| 26 | Not needed on Roam: `subagent`, `auto-session-name`, `image-resize`, `gateway-hide`, `session-switch`, `adhoc-commands`, `reload-all`. | Roam does this, with some loss. | Council |
+
 ## Cut
 
 | # | Cut | Why | Who |
 |---|---|---|---|
-| 11 | Labels in `/tree` | Roam has none. None of your 24 stored sessions uses one. | Council |
-| 12 | Saved terminal settings | The terminal never writes to your pi folder. | Council |
-| 13 | Ctrl+P model cycle | `/model` does the same. | Council |
-| 14 | `!command`, image paste, `/import`, `/export`, `/share`, `/login` | Each needs new work for Roam. The web page has a login. | Council |
+| 27 | Labels in `/tree` | Roam has none. None of your 24 stored sessions uses one. | Council |
+| 28 | Saved terminal settings | The terminal never writes to your pi folder. | Council |
+| 29 | Ctrl+P model cycle | `/model` does the same. | Council |
+| 30 | `!command`, image paste, `/import`, `/export`, `/share`, `/login` | Each needs new work for Roam. The web page has a login. | Council |
+| 31 | A summary of the branch that you leave | It needs a model call. The branch stays, so you can go back to it. | Council |
 
 ## Trial
 
 | # | Decision | Why | Who |
 |---|---|---|---|
-| 15 | Your trial server is in `~/roam-trial`, port 45857. No agent uses it. | Its data stays in one folder. | You |
-| 16 | The work goes on before your trial result. | You asked us not to wait. A trial result can change work that is already built. | You |
+| 32 | Your trial server is in `~/roam-trial`, port 45857. The council does not use it. | Its data stays in one folder. | You |
+| 33 | The work goes on before your trial result. | You asked us not to wait. A trial result can change work that is already built. | You |
+| 34 | An OpenTunnel address with a random name goes to the trial server. Authelia does not protect it, only the Roam sign-in. | You asked for a link. | You |
