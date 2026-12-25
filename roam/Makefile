@@ -24,4 +24,4 @@ page: ## Check that Roam's web page follows a move (needs Firefox)
 	@$(CLEAN) $(TEST) tui/test/page.mjs
 
 model: ## Check the models (model/check.sh all: also the large ones)
-	@tla-gate/model/check.sh && ext/model/check.sh && model/check.sh
+	@tla-gate/model/check.sh && ext/model/check.sh && tree/model/check.sh && model/check.sh
