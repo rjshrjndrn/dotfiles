@@ -58,7 +58,7 @@ if (import.meta.main) {
 	const plugins = process.argv.includes("tree") ? [TREE] : [];
 	const script = [
 		...["ONE: the **first** answer.", "TWO: the second answer.", "THREE: the third answer.", slowTool],
-		"FIVE: an answer after the stop.",
+		...["FIVE: an answer after the stop.", slowTool, "SEVEN: the last answer."],
 	];
 	const roam = await startRoam(script, { plugins });
 	const { url, token, session } = roam;

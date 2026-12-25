@@ -80,7 +80,6 @@ const NO_LINK = "No connection to Roam.";
 const AGAIN = "Connected again.";
 const unconfirmed = (n) =>
 	`Roam did not confirm ${n} messages. They can still come. Look in the session before you send them again.`;
-const never = () => new Promise(() => {});
 const pause = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 /** The loss of `link` and the new screen on `next`, as connection.mjs does them. */
 async function reattach(t, link, next) {
@@ -152,6 +151,22 @@ test("the old link: its views, its main and its late errors change nothing", asy
 	await pause();
 	assert.deepEqual([t.typed(), t.events.length, t.notices.length], before);
 	assert.deepEqual([shown(t), t.session.isStreaming, moved], [["u1"], false, false]);
+	await t.close();
+});
+test("a loss in a run: the run on the screen ends, without a message, and a run that continues shows again", async () => {
+	const generation = { message: { role: "assistant", content: [{ type: "text", text: "half an ans" }] } };
+	const running = view([user(1)], { live: { run: { taskId: 5 }, generation } });
+	const link = fakeLink({ views: { 1: running } });
+	const t = await openTerminal(link);
+	await until("half an answer", () => t.events.some((e) => e.type === "message_update"));
+	t.events.length = 0;
+	await reattach(t, link, fakeLink({ views: { 1: view([user(1)]) } }));
+	const types = () => t.events.map((e) => e.type).filter((type) => /^(agent_(start|end)|message|turn)/.test(type));
+	assert.deepEqual([types(), shown(t), t.session.messages.length], [["agent_end"], ["u1"], 1]);
+	const next = fakeLink({ views: { 1: running } });
+	await reattach(t, link, next);
+	await until("the run", () => t.session.isStreaming);
+	assert.deepEqual(types().slice(0, 2), ["agent_end", "agent_start"]);
 	await t.close();
 });
 test("a move in the cut: the new main shows. A move after it ends the program", async () => {

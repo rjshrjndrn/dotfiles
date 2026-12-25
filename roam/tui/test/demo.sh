@@ -106,7 +106,18 @@ network() { kill -USR2 "$server"; }
 # The editor that Ctrl+G opens. It is open during a full cut and the new attach.
 printf '#!/bin/sh\nprintf " from outside" >>"$1"\nsleep 3\n' >"$work/editor"; chmod +x "$work/editor"
 export VISUAL="$work/editor"
+# again <name>: a cut and a new attach. The notice of an old attach can still be on the screen.
+again() { network; see "$1: the cut" "Trying again."; network; gone "$1: the new attach" "Trying again."; see "$1: the notice" "Connected again."; }
 start; see "start again" "FIVE: an answer after the stop."
+
+key 'a run in the cut' Enter; until_ok peer busy; see "a run" "Working"
+again "a run that continues"; see "a run that continues: it shows again" "Working"
+network; see "a run that ends in the cut: the cut" "Trying again."
+peer stop; until_ok peer idle; result $? "a run that ends in the cut: Roam is idle"
+network; gone "a run that ends in the cut: the new attach" "Trying again."
+see "a run that ends in the cut: the notice" "Connected again."
+gone "a run that ends in the cut: the screen is idle" "Working"
+
 key 'my draft'; until_ok typed 'my draft'
 network; see "a cut: the notice" "The connection to Roam is lost. Trying again."
 key ' grows' Enter; see "Enter in the cut: refused" "No connection to Roam."
@@ -116,14 +127,12 @@ network; see "a new attach: the notice" "Connected again."
 see "a new attach: the prompt of the cut is there" " sent in the cut"
 until_ok typed 'my draft grows'; result $? "a new attach: the draft is in the editor" 20
 gone "a new attach: idle" "Working"
-for text in "ONE: the first answer." " sent in the cut"; do
+for text in "FIVE: an answer after the stop." " sent in the cut"; do
 	[ "$(tm capture-pane -p -S - -t demo | grep -cF "$text")" = 1 ]; result $? "a new attach: '$text' is there 1 time" 60
 done
 key Enter; until_ok peer said 'my draft grows'; result $? "a new attach: the next Enter comes to Roam" 20
 until_ok peer idle; gone "idle after the answer" "Working"
-network; see "the 2nd cut" "The connection to Roam is lost. Trying again."
-network; gone "the 2nd new attach" "Trying again." # the notice of the 1st attach can still be there
-see "the 2nd new attach: the notice" "Connected again."
+again "the next cut"
 key Up; until_ok typed 'my draft grows'; result $? "Up shows a prompt from before the cut" 20
 key C-g; sleep 0.5; network; sleep 0.5; network # the editor is open for 3 s
 until_ok typed 'my draft grows from outside'; result $? "a cut in the external editor: its text comes back" 20
@@ -134,7 +143,7 @@ see "no model call in all these sessions" "local model calls = 0"
 tm kill-server
 network
 
-start; see "start again" "FIVE: an answer after the stop."
+start; see "start again" "SEVEN: the last answer."
 key 'not sent yet'; until_ok typed 'not sent yet'
 kill -HUP "$server"
 see "a refusal of Roam: the program ends" "EXIT 1"

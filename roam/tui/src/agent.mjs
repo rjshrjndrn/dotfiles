@@ -96,6 +96,9 @@ export class RoamAgent {
 	/** The result of `work`; undefined when this agent ends first. A call to Roam can wait 60 s after a loss. */
 	orOver = (work) => Promise.race([work, this.#gone.promise]);
 	end() {
+		// pi takes "Working" from the screen only at this event, and the new session does not send it.
+		if (this.state.isStreaming && !this.over)
+			for (const listener of this.#listeners) void listener({ type: "agent_end", messages: [] });
 		this.over = true;
 		this.state.isStreaming = false;
 		this.#known.tree ||= this.hasTree;

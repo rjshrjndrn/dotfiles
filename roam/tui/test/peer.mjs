@@ -22,6 +22,7 @@ const other = async () => {
 const inbox = view.docs["pi.inbox"]?.items ?? [];
 const does = {
 	send: () => link.submit(arg, "followUp", crypto.randomUUID()).then(() => true),
+	stop: () => link.abort().then(() => true),
 	stray: async () => link.branch(await other()).submit(arg, "followUp", crypto.randomUUID()).then(() => true),
 	move: async () => {
 		const from = await other();
