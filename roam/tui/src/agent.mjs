@@ -1,8 +1,9 @@
 // The engine below pi's real AgentSession: the public shape of pi-agent-core's Agent, but Roam does the work.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { apply, CHANGES, NO_LINK, SESSION } from "./deny.mjs";
+import { apply, CHANGES, EXTENSION, NO_LINK, SESSION } from "./deny.mjs";
 import { clean, messagesOf } from "./mirror.mjs";
 import { COMPACTS, Pump } from "./pump.mjs";
 
@@ -16,6 +17,9 @@ export const textOf = (messages) =>
 		.flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((c) => c.type === "text").map((c) => c.text)))
 		.join("\n");
 
+/** True while pi works on a text of an extension: pi does not tell the agent who sent it. */
+const ofExtension = new AsyncLocalStorage();
+
 export class RoamAgent {
 	steeringMode = "one-at-a-time";
 	followUpMode = "one-at-a-time";
@@ -24,6 +28,8 @@ export class RoamAgent {
 	over = false;
 	/** AgentSession's own `clearQueue`, for the end of a run. */
 	clearShownQueue = () => {};
+	/** Tells the extensions that the run of any client ended. */
+	settled = async () => {};
 	/** The server has the tree plugin. */
 	hasTree = false;
 	/** Ends when the select of a branch, if there is one, is done and drawn. */
@@ -34,6 +40,10 @@ export class RoamAgent {
 	#moved;
 	#unanswered;
 	#giveBack;
+	/** A notice that also comes after the end of this agent. */
+	#tell;
+	/** Why the last text of an extension did not go to Roam: 1 notice, because an extension can try all the time. */
+	#dropped;
 	#pump;
 	#branches;
 	/** The branch on the screen. It is Roam's main, or the terminal ends. */
@@ -59,11 +69,12 @@ export class RoamAgent {
 
 	/**
 	 * `unanswered`: texts without an answer from Roam, by request id. `giveBack(text, why, mayBeSent)`: to the editor. `known`: what
-	 * the user knows of the branches, also from before a loss: the last run, the entries. `moved()`:
+	 * the user knows of the branches, also from before a loss: the last run, the entries, if the screen showed a run. `moved()`:
 	 * another client moved the session to another branch. `gate.changing`: a change of the session goes on.
 	 */
 	constructor({ link, key, branches, model, sessionManager, notice, unanswered, giveBack, known, moved, gate }) {
 		this.#link = link;
+		this.#tell = notice;
 		this.#notice = (text) => this.over || notice(text);
 		this.#known = known;
 		this.#moved = moved;
@@ -109,12 +120,13 @@ export class RoamAgent {
 	/** The same for a command: it fails when this agent ends first. */
 	orFail = (work) => Promise.race([work, this.#gone.promise.then(() => Promise.reject(new Error(NO_LINK)))]);
 	end() {
-		// pi takes "Working" from the screen only at this event, and the new session does not send it.
-		if (this.state.isStreaming && !this.over)
-			for (const listener of this.#listeners) void listener({ type: "agent_end", messages: [] });
+		const shows = this.state.isStreaming && !this.over;
 		this.over = true;
+		// pi takes "Working" from the screen only at this event, and the new session does not send it.
+		if (shows) for (const listener of this.#listeners) void listener({ type: "agent_end", messages: [] });
 		this.state.isStreaming = false;
 		this.#known.tree ||= this.hasTree;
+		this.#known.shown = shows;
 		for (const id of this.#branches.ids()) this.#known.entries.add(id);
 		this.#gone.resolve();
 	}
@@ -126,8 +138,13 @@ export class RoamAgent {
 		if (this.#gate.changing) return CHANGES;
 		if (!this.connected) return NO_LINK;
 	}
-	/** An Enter that cannot go to Roam. */
-	refuse = (text) => this.#giveBack(text, this.shut ?? "Not sent: the session changed after its Enter.");
+	/** A text that cannot go to Roam. That of a person goes back to the editor. */
+	refuse = (text) => {
+		const why = this.shut ?? "Not sent: the session changed after its Enter.";
+		if (!ofExtension.getStore()) return this.#giveBack(text, why);
+		if (why !== this.#dropped) this.#tell(`A text of an extension did not go to Roam: ${why}`);
+		this.#dropped = why;
+	};
 	/** Esc goes through `session.abort`; pi calls this one only when it throws the session away. */
 	abort() {}
 	async continue() {}
@@ -145,6 +162,9 @@ export class RoamAgent {
 		const { runs, tree } = this.#known;
 		if ((this.hasTree || tree) && !runs.has(key)) runs.set(key, undefined); // made after the first list: all in it is new
 		this.#branches.start(key, start);
+		// The run on the screen at a loss goes on here, so its end is told also if it ended in the loss.
+		if (this.#known.shown) this.#show(() => this.#pump.start());
+		this.#known.shown = false;
 		const branch = this.#link.branch(key);
 		await branch.onView((view) => this.see(key, view));
 		await branch.onReturned((items) => {
@@ -339,6 +359,7 @@ export class RoamAgent {
 	/** Sends a text 1 time. It never fails: a text without an answer goes to the editor, or waits in `unanswered`. */
 	async #send(text, whenBusy) {
 		if (this.shut) return this.refuse(text);
+		this.#dropped = undefined;
 		const id = randomUUID();
 		// The end of this send belongs to the branch that it went to.
 		const [key, pump] = [this.#key, this.#pump];
@@ -395,11 +416,13 @@ export class RoamAgent {
 		// A message sent while the end was shown is still queued.
 		if (this.#pump.pending === 0) this.clearShownQueue();
 		this.#idle.resolve();
+		// In this queue: a slow handler ends before the start of the next run.
+		if (!this.over) await this.settled(this.#pump.aborted);
 	}
 }
 
 /** Joins a real AgentSession to its RoamAgent: the "roam" members of deny.mjs, and the refusals. */
-export function joinRoam({ session, agent, link, notice, holdsBack, isMeant }) {
+export function joinRoam({ session, agent, link, notice, once, holdsBack, isMeant }) {
 	const own = {
 		prompt: session.prompt.bind(session),
 		waitForIdle: session.waitForIdle.bind(session),
@@ -412,12 +435,27 @@ export function joinRoam({ session, agent, link, notice, holdsBack, isMeant }) {
 		Object.defineProperty(session, name, { get: () => (agent.state.isStreaming ? busy : get.call(session)) });
 	}
 	// Such a run can start just before a prompt: then the prompt steers, and does not fail.
-	session.prompt = async (text, options) => {
-		const meant = isMeant(text);
-		if (meant && !agent.shut && holdsBack(text)) return;
+	const send = async (text, options, meant) => {
 		await agent.moving; // a text typed during a move goes to the new branch
 		if (!meant || agent.shut) return agent.refuse(text);
-		return own.prompt(text, { streamingBehavior: "steer", ...options });
+		return own.prompt(text, { ...options, streamingBehavior: options?.streamingBehavior ?? "steer" });
+	};
+	session.prompt = async (text, options) => {
+		if (options?.source === "extension") {
+			if (options.images) return once(EXTENSION.image);
+			return ofExtension.run(true, () => send(text, options, true));
+		}
+		const meant = isMeant(text);
+		if (meant && !agent.shut && holdsBack(text)) return;
+		return send(text, options, meant);
+	};
+	const { extensionRunner } = session;
+	const emit = extensionRunner.emit.bind(extensionRunner);
+	agent.settled = (aborted) => emit({ type: "agent_settled", aborted });
+	// pi tells `agent_settled` only of its own prompt, and also at a loss. The last 2 can cancel what Roam did already.
+	const silent = ["agent_settled", "session_before_switch", "session_before_tree"];
+	extensionRunner.emit = async (event) => {
+		if (!silent.includes(event.type) && !(agent.over && event.type === "agent_end")) return emit(event);
 	};
 	session.waitForIdle = async () => {
 		await agent.waitForIdle();
@@ -450,4 +488,5 @@ export function joinRoam({ session, agent, link, notice, holdsBack, isMeant }) {
 		return { cancelled: true };
 	};
 	apply(session, SESSION, notice);
+	apply(session, EXTENSION.session, once);
 }

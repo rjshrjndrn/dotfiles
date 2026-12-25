@@ -13,6 +13,8 @@ export class Pump {
 	pending = 0;
 	/** The newest entry id read after an answer: a view without it is too old to settle on. */
 	newest = 0;
+	/** A Stop ended the last run. */
+	aborted = false;
 	#known;
 	#failed;
 	/** The compaction of this terminal: "next" until a view has it, then its id. No notice of it, except its summary. */
@@ -53,7 +55,10 @@ export class Pump {
 		}
 		if (live.run !== undefined && live.generation?.message?.content)
 			events.push(...this.#update(messagesOf({ model: [live.generation.message] })[0]));
-		if (this.running && this.#settled(view)) events.push(...this.#end());
+		if (this.running && this.#settled(view)) {
+			this.aborted = live.runFailure?.reason === "aborted"; // Roam deletes it at the start of a run
+			events.push(...this.#end());
+		}
 		return events;
 	}
 

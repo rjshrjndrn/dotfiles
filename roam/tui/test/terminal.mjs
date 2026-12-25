@@ -26,22 +26,27 @@ export const SCREEN = [
 	{ matches: () => false },
 ];
 
-export async function openTerminal(link, extensionFactories = []) {
+/** `extensions`: files, as `--extension` gives them. */
+export async function openTerminal(link, extensionFactories = [], extensions = []) {
 	const dir = mkdtempSync(join(tmpdir(), "pi-roam-test-"));
 	const notices = [];
 	const events = [];
-	const terminal = await createTerminal({ link, cwd: dir, agentDir: join(dir, "agent"), extensionFactories });
+	const terminal = await createTerminal({ link, cwd: dir, agentDir: join(dir, "agent"), extensionFactories, extensions });
 	let editor = new CustomEditor(...SCREEN);
 	const type = (text) => editor.setText(text);
 	/** Each list that the screen opened. `choose` is the user: it gets the rows and gives 1 of them, or undefined for Esc. */
 	const lists = [];
 	const user = { choose: () => undefined };
+	/** The footer of an extension, on a machine whose folder has a git branch. */
+	let footer;
+	const footerData = { getGitBranch: () => "local-branch", onBranchChange: () => () => {}, getAvailableProviderCount: () => 1, getExtensionStatuses: () => new Map() };
 	const uiContext = {
 		...{ notify: (text) => notices.push(text), setStatus() {}, getEditorText: () => editor.getExpandedText() },
 		select: async (title, options) => {
 			lists.push({ title, options });
 			return user.choose(options);
 		},
+		setFooter: (factory) => (footer = factory(SCREEN[0], { fg: (_color, text) => text }, footerData)),
 		setEditorComponent(factory) {
 			const draft = editor.getExpandedText();
 			editor = factory(...SCREEN);
@@ -70,6 +75,9 @@ export async function openTerminal(link, extensionFactories = []) {
 		...{ ...terminal, notices, events, lists, user, dir, type, typed, close },
 		get editor() {
 			return editor;
+		},
+		get footer() {
+			return footer?.render(200).join("\n");
 		},
 		get session() {
 			return runtime.session;

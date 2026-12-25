@@ -14,9 +14,9 @@ export const UNCONFIRMED =
 
 /**
  * A server, another client on it, and a terminal behind the proxy. `role`: the terminal belongs to a person with this
- * role in the place with all sessions. `opened(link)`: after each attach, before the first read.
+ * role in the place with all sessions. `opened(link)`: after each attach, before the first read. `factories`, `extensions`: see openTerminal.
  */
-export async function open(t, script, { role, opened = () => {}, ...options } = {}) {
+export async function open(t, script, { role, opened = () => {}, factories, extensions, ...options } = {}) {
 	const roam = await startRoam(script, options);
 	const token = role ? await roam.tokenOf(role, roam.pi) : roam.token;
 	const proxy = await startProxy(roam.url);
@@ -32,7 +32,7 @@ export async function open(t, script, { role, opened = () => {}, ...options } = 
 		return live.link;
 	};
 	const link = await connect();
-	const terminal = await openTerminal(link);
+	const terminal = await openTerminal(link, factories, extensions);
 	const ended = stayConnected({ link, connect, terminal, pause: (ms) => new Promise((r) => setTimeout(r, ms / 10)) });
 	t.after(async () => {
 		over = true;

@@ -53,6 +53,15 @@ export const SESSION_MANAGER = {
 	getSessionName: "roam",
 	appendLabelChange: refuse("labels"),
 };
+/** What only an extension calls. Its words would show here as a part of the session, but Roam does not have them. */
+export const EXTENSION = {
+	session: { sendCustomMessage: refuse("message of an extension", later) },
+	sessionManager: {
+		appendCustomEntry: refuse("entry of an extension"),
+		appendUsage: refuse("usage of an extension", () => ({})), // pi reads the answer
+	},
+	image: refuse("image of an extension").text,
+};
 export const COMMANDS = {
 	...rules("read", ["/arminsayshi", "/changelog", "/clone", "/copy", "/debug", "/dementedelves", "/fork"]),
 	...rules("read", ["/hotkeys", "/quit", "/session", "/tree"]),

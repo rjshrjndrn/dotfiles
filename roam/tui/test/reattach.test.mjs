@@ -276,7 +276,7 @@ test("the old link: its views, its main and its late errors change nothing", asy
 	assert.deepEqual([shown(t), t.session.isStreaming, moved], [["u1"], false, false]);
 	await t.close();
 });
-test("a loss in a run: the run on the screen ends, without a message, and a run that continues shows again", async () => {
+test("a loss in a run: the run on the screen ends, without a message; its end in the loss is told, and a run that continues shows again", async () => {
 	const generation = { message: { role: "assistant", content: [{ type: "text", text: "half an ans" }] } };
 	const running = view([user(1)], { live: { run: { taskId: 5 }, generation } });
 	const link = fakeLink({ views: { 1: running } });
@@ -285,11 +285,12 @@ test("a loss in a run: the run on the screen ends, without a message, and a run 
 	t.events.length = 0;
 	await reattach(t, link, fakeLink({ views: { 1: view([user(1)]) } }));
 	const types = () => t.events.map((e) => e.type).filter((type) => /^(agent_(start|end)|message|turn)/.test(type));
-	assert.deepEqual([types(), shown(t), t.session.messages.length], [["agent_end"], ["u1"], 1]);
+	assert.deepEqual([types(), shown(t), t.session.messages.length], [["agent_end", "agent_start", "turn_start", "agent_end"], ["u1"], 1]);
+	t.events.length = 0;
 	const next = fakeLink({ views: { 1: running } });
 	await reattach(t, link, next);
 	await until("the run", () => t.session.isStreaming);
-	assert.deepEqual(types().slice(0, 2), ["agent_end", "agent_start"]);
+	assert.deepEqual(types()[0], "agent_start");
 	await t.close();
 });
 test("a move in the cut: the new main shows. A move after it ends the program", async () => {

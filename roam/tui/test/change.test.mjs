@@ -32,7 +32,7 @@ const COMMANDS = {
 };
 for (const [command, [start, has, prompt]] of Object.entries(COMMANDS))
 	for (const works of [true, false])
-		test(`${command}, ${works ? "then a new screen" : "and no new screen"}: each text of the change is in the editor, and Roam has none`, async (t) => {
+		test(`${command}, ${works ? "then a new screen" : "and no new screen"}: each typed text of the change is in the editor, and Roam has none`, async (t) => {
 			const s = await open(t, ["ONE", "TWO", "THREE"], { plugins: [TREE] });
 			for (const text of ["first", "second"]) await s.session.prompt(text);
 			await until("the plugin", () => s.live.link.hasFork());
@@ -47,12 +47,13 @@ for (const [command, [start, has, prompt]] of Object.entries(COMMANDS))
 			await Promise.all(texts);
 			free(works ? undefined : new Error("no attach"));
 			await done;
-			const all = ["typed before", "at once", "after Alt+Enter", "late", "of an extension"];
+			const all = ["typed before", "at once", "after Alt+Enter", "late"]; // the text of the extension is dropped
 			assert.equal(s.typed(), [...(works && prompt ? [prompt] : []), ...all].join("\n\n"));
 			assert.equal(s.at() === s.roam.session, !works);
 			assert.deepEqual([s.shown(), await s.onRoam()], [works ? has : ["first", "second"], ["first", "second"]]);
 			for (const said of await saidAll(s)) assert.ok(said.every((text) => ["first", "second"].includes(text)));
-			assert.ok(works || s.count(CHANGES) >= 5);
+			assert.ok(works || s.count(CHANGES) >= 4);
+			assert.equal(s.count(`A text of an extension did not go to Roam: ${CHANGES}`), 1);
 			s.type("");
 			await s.enter("goes on");
 			assert.deepEqual(await s.saidIn(s.at()), [...(works ? has : ["first", "second"]), "goes on"]);
@@ -62,9 +63,9 @@ test("a steer in a run, during /new: the run goes on without it", async (t) => {
 	void s.session.prompt("slow");
 	await until("the tool", () => s.agent.state.pendingToolCalls.size > 0 && s.unsent().length === 0);
 	const done = s.enter("/new");
-	await Promise.all([s.enter("a steer"), s.session.steer("a steer of an extension"), s.session.followUp("a follow-up")]);
+	await Promise.all([s.enter("a steer"), s.session.steer("a steer of pi"), s.session.followUp("a follow-up")]);
 	await done;
-	assert.deepEqual([s.typed(), s.inbox(), s.running()], ["a steer\n\na steer of an extension\n\na follow-up", 0, true]);
+	assert.deepEqual([s.typed(), s.inbox(), s.running()], ["a steer\n\na steer of pi\n\na follow-up", 0, true]);
 	assert.deepEqual(s.shown(), []);
 	await s.peer.abort();
 });

@@ -1,9 +1,10 @@
 // pi's real services, session and runtime around the Roam engine. Nothing of the user's pi folder is read.
+import { basename } from "node:path";
 import * as pi from "@earendil-works/pi-coding-agent";
 import { actions } from "./actions.mjs";
 import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
-import { apply, CHANGES, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
+import { apply, CHANGES, EXTENSION, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
 import { clean, historyEnd, line, messagesOf } from "./mirror.mjs";
 import { queued } from "./pump.mjs";
 
@@ -42,9 +43,16 @@ function short(text) {
 	return all.length > 80 ? `${all.slice(0, 79).join("")}…` : all.join("");
 }
 
-export async function createTerminal({ link, cwd, agentDir, extensionFactories = [] }) {
+/** `extensions`: files of extensions of pi. */
+export async function createTerminal({ link, cwd, agentDir, extensionFactories = [], extensions = [] }) {
 	let ui;
 	const notice = (text) => void ui?.notify(clean(text), "warning");
+	const told = new Set();
+	/** For what an extension does again and again. */
+	const once = (text) => {
+		if (!told.has(text)) notice(text);
+		told.add(text);
+	};
 	const unanswered = new Map();
 	const back = [];
 	/** Notices of commands that a loss cut off. A new attach clears the screen, so they come after it. */
@@ -61,7 +69,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const typed = (text) => enters.push({ text, session: !gate.changing && now.link.session });
 	const isMeantFor = (session) => (text) => {
 		const at = enters.findIndex((enter) => enter.text === text);
-		return at < 0 || enters.splice(at, 1)[0].session === session; // else it is from an extension
+		return at < 0 || enters.splice(at, 1)[0].session === session; // else it did not come from the editor
 	};
 	const giveBack = (text, why, mayBeSent = false) => {
 		back.push(text);
@@ -79,8 +87,22 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		giveBack(text, `${what} Look in the session, then press Enter again to send it.`);
 		return true;
 	};
+	/** Only pi-roam sets the editor: its guards are there. */
+	const keepEditor = (session) => {
+		const bind = session.bindExtensions.bind(session);
+		session.bindExtensions = ({ uiContext, ...bindings }) => {
+			ui = uiContext; // before the first handler of an extension
+			const kept = () => {
+				const { stack } = new Error(); // pi does not tell which extension calls
+				const file = extensions.find((path) => stack.includes(path));
+				once(`pi-roam keeps its editor. ${file ? basename(file) : "An extension"} shows less.`);
+			};
+			// pi copies only own members, and some are getters.
+			const members = { ...Object.getOwnPropertyDescriptors(uiContext), setEditorComponent: { value: kept, enumerable: true } };
+			return bind({ ...bindings, uiContext: Object.defineProperties({}, members) });
+		};
+	};
 	const onStart = ({ reason }, ctx) => {
-		ui = ctx.ui;
 		ui.setEditorComponent((tui, theme, keybindings) => {
 			const editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does });
 			// pi itself fills the history of Up only at its start.
@@ -128,6 +150,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		branches.add(key, entries.slice(0, historyEnd(entries)));
 		branches.show(key);
 		apply(sessionManager, SESSION_MANAGER, notice);
+		apply(sessionManager, EXTENSION.sessionManager, once);
 		sessionManager.getSessionName = () => link.name() || undefined;
 		const settingsManager = pi.SettingsManager.inMemory({
 			...{ compaction: { enabled: false }, retry: { enabled: false } },
@@ -138,14 +161,18 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			resourceLoaderOptions: {
 				...{ noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true },
 				extensionFactories: [roam, ...extensionFactories],
+				additionalExtensionPaths: extensions,
 			},
 		});
 		const { modelRuntime, resourceLoader } = services;
+		const { errors } = resourceLoader.getExtensions();
+		// Later, pi shows them on its screen.
+		if (!agent && errors.length > 0) throw new Error(errors.map(({ path, error }) => `${path}: ${error}`).join("\n"));
 		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
 		modelRuntime.getAvailableSnapshot = () => []; // pi offers them after "/model "
 		const [model] = modelRuntime.getAllModels("roam");
-		const told = { notice, unanswered, giveBack, known, moved: move, gate };
-		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...told });
+		const user = { notice, unanswered, giveBack, known, moved: move, gate };
+		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...user });
 		agent.streamFunction = blocked;
 		const before = (id) => ({ ...branches.target(id), text: textOf(sessionManager.getEntry(id).message) });
 		does = actions({ link, agent, notice, ui: () => ui, later: (text) => late.push(text), unconfirmed, go, before, gate, back });
@@ -153,7 +180,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
 		});
-		joinRoam({ session, agent, link, notice, holdsBack, isMeant: isMeantFor(link.session) });
+		joinRoam({ session, agent, link, notice, once, holdsBack, isMeant: isMeantFor(link.session) });
+		keepEditor(session);
 		return { session, services, extensionsResult: resourceLoader.getExtensions(), diagnostics: services.diagnostics };
 	};
 	const sessionManager = pi.SessionManager.inMemory(cwd);

@@ -2,8 +2,9 @@
 // pi's own terminal screen on a session of Roam.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { stayConnected } from "../src/connection.mjs";
 import { attach, listSessions } from "../src/link.mjs";
@@ -13,10 +14,11 @@ function stop(text) {
 	console.error(text);
 	process.exit(1);
 }
-const USAGE = "Usage: PI_ROAM_TOKEN=<token> pi-roam-tui --url <ws-url> [--session <id>]";
+const USAGE = "Usage: PI_ROAM_TOKEN=<token> pi-roam-tui --url <ws-url> [--session <id>] [--extension <file>]...";
 let args;
 try {
-	args = parseArgs({ options: { url: { type: "string" }, session: { type: "string" } } }).values;
+	const extension = { type: "string", multiple: true, default: [] };
+	args = parseArgs({ options: { url: { type: "string" }, session: { type: "string" }, extension } }).values;
 } catch (error) {
 	stop(`${error.message}\n${USAGE}`);
 }
@@ -46,7 +48,8 @@ if (!args.session) {
 }
 const connect = (session = args.session) => attach({ url: args.url, session, token });
 const link = await connect().catch((error) => stop(error.message));
-const terminal = await createTerminal({ link, cwd, agentDir }).catch((error) => stop(error.message));
+const extensions = args.extension.map((file) => resolve(file)); // pi's folder is another one
+const terminal = await createTerminal({ link, cwd, agentDir, extensions }).catch((error) => stop(error.message));
 process.on("exit", () => {
 	console.error(`Session: ${terminal.at()}`);
 	console.error(`local model calls = ${terminal.blockedCalls()}`);
@@ -56,9 +59,11 @@ process.on("exit", () => {
 const mode = new InteractiveMode(terminal.runtime);
 await mode.init();
 /** The program ends by itself. The user did not choose it, so the text in the editor must not go. */
-const end = (text) => {
+const end = async (text) => {
 	const draft = terminal.draft();
 	mode.stop();
+	// The extensions get their `session_shutdown`.
+	await Promise.race([terminal.runtime.dispose(), sleep(1000)]).catch(() => {});
 	stop(draft ? `${text}\nThis text was in the editor:\n${clean(draft)}` : text);
 };
 terminal.moved.then(() => end("Another client moved the session. Start again."));
