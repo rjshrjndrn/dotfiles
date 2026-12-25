@@ -16,7 +16,7 @@ import { select, until } from "./terminal.mjs";
 
 const own = (name) => fileURLToPath(new URL(`../../../pi/.pi/agent/extensions/${name}`, import.meta.url));
 const [FOOTER, TMUX] = [own("footer.ts"), own("tmux-attention.ts")];
-const KEPT = "pi-roam keeps its editor. footer.ts shows less.";
+const KEPT = "pi-roam keeps its editor. An extension shows less.";
 const DROPPED = "A text of an extension did not go to Roam: ";
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 

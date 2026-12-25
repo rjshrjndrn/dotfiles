@@ -1,5 +1,4 @@
 // pi's real services, session and runtime around the Roam engine. Nothing of the user's pi folder is read.
-import { basename } from "node:path";
 import * as pi from "@earendil-works/pi-coding-agent";
 import { actions } from "./actions.mjs";
 import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
@@ -106,11 +105,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		const bind = session.bindExtensions.bind(session);
 		session.bindExtensions = ({ uiContext, ...bindings }) => {
 			ui = uiContext; // before the first handler of an extension
-			const kept = () => {
-				const { stack } = new Error(); // pi does not tell which extension calls
-				const file = extensions.find((path) => stack.includes(path));
-				once(`pi-roam keeps its editor. ${file ? basename(file) : "An extension"} shows less.`);
-			};
+			const kept = () => once("pi-roam keeps its editor. An extension shows less.");
 			// pi copies only own members, and some are getters.
 			const members = { ...Object.getOwnPropertyDescriptors(uiContext), setEditorComponent: { value: kept, enumerable: true } };
 			return bind({ ...bindings, uiContext: Object.defineProperties({}, members) });
