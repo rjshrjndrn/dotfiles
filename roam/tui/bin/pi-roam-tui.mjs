@@ -30,7 +30,7 @@ if (!args.url || !token || !(args.session || process.stdin.isTTY)) stop(USAGE);
 // pi reads its folder when it loads, so this comes before its import. The user's own pi folder stays out.
 const temp = mkdtempSync(join(tmpdir(), "pi-roam-tui-"));
 process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
-const [cwd, agentDir] = ["work", "agent"].map((name) => join(temp, name));
+const [cwd, agentDir] = ["roam", "agent"].map((name) => join(temp, name));
 for (const dir of [cwd, agentDir]) mkdirSync(dir);
 let own = {};
 try {

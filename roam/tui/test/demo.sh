@@ -53,6 +53,8 @@ peer wait "ONE:" || { echo "FAIL no answer from the faux model"; exit 1; }
 
 start
 see "history drawn" "ONE: the first answer."
+title() { [[ "$(tm display-message -p -t demo '#{pane_title}')" == *"Demo - roam" ]]; }
+until_ok title; result $? "the title of the terminal has no folder of this machine"
 # The transcript has a space before the text, the editor has none.
 key Up; until_ok eval 'screen | grep -q "^zero, sent before the terminal"'; result $? "Up shows a prompt from before the attach" 20
 key C-c
