@@ -34,6 +34,9 @@ export class Branches {
 		if ((this.#places.get(leaf)?.from ?? key) === key) this.#places.set(leaf, { from: key, at: id });
 	}
 
+	/** Puts a chat message at pi's leaf. As a "message", a select in /tree goes after it: pi gives no text to the editor. */
+	chat = (message) => this.#pi.appendMessage(message);
+
 	/** Puts entries of `key` in the tree, after its entry `after`. pi stays at its place. */
 	add(key, entries, after) {
 		const place = this.#pi.getLeafId();

@@ -32,6 +32,16 @@ test("pump: a prompt and its answer", () => {
 	]);
 	assert.equal(pump.running, false);
 });
+test("pump: a chat message starts no run, and does not end one", () => {
+	const data = { author: { kind: "person", person: "p", name: "Ann" }, said: "hi", mentions: [], sentAt: 1 };
+	const chat = (id) => ({ id, kind: "pi.sessions.chat", data });
+	const pump = new Pump([]);
+	assert.deepEqual(words(pump.read(view([chat(1)]))), ["roam_chat custom"]);
+	assert.equal(pump.running, false);
+	pump.read(view([chat(1), user(2, "q")], RUN));
+	assert.deepEqual(words(pump.read(view([chat(1), user(2, "q"), chat(3)], RUN))), ["roam_chat custom"]);
+	assert.equal(pump.running, true);
+});
 test("pump: partial text, then the final text, is one message", () => {
 	const pump = new Pump([1]);
 	const events = [says("he"), says("hel")].flatMap((live) => pump.read(view([user(1, "q")], live)));

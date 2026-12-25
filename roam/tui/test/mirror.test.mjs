@@ -37,6 +37,16 @@ test("mirror: the summary of a compaction is not a prompt, so Up does not offer 
 	const model = [{ role: "user", content: [text("The conversation history before this point was compacted")] }];
 	assert.deepEqual(messagesOf({ id: 5, kind: "pi.compaction", model }), []);
 });
+const chatEntry = (said, name = "Ann") => ({
+	...{ id: 7, kind: "pi.sessions.chat", conversationId: 1 },
+	data: { author: { kind: "person", person: "p1", name }, said, mentions: [], sentAt: 8 },
+});
+test("mirror: a chat message shows its person and the words, clean", () => {
+	const row = (content) => [{ role: "custom", customType: "chat", content, display: true, timestamp: 8 }];
+	assert.deepEqual(messagesOf(chatEntry("hello\nall")), row("Ann: hello\nall"));
+	assert.deepEqual(messagesOf(chatEntry("x\x1b[2J\u202ey", "A\x1b]0;t\x07nn")), row("Ann: xy"));
+	assert.equal(historyEnd([chatEntry("hello")]), 1);
+});
 test("mirror: a message without content is empty, and does not stop the attach", () => {
 	for (const role of ["user", "assistant", "toolResult"]) {
 		const entry = { id: 6, kind: `pi.${role}`, model: [{ role }] };

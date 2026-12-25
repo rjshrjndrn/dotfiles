@@ -1,5 +1,6 @@
 // Roam entries -> pi messages. Pure: no I/O, no pi, no socket.
 import { inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
+import { ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
 
 // Text of a session comes from other people and agents. pi's components send control sequences on to the terminal,
 // so they go here: whole strings (OSC, DCS, APC, PM, SOS), then CSI, then each control left. Newline and tab stay.
@@ -20,10 +21,14 @@ export function cleanDeep(value) {
 /** Roam sends an image as a reference, not as bytes, and pi cannot draw that. */
 const part = (p) => (p.type === "image" ? { type: "text", text: "[image: see the web page]" } : p);
 
-/** The pi messages of one Roam entry: none for a kind that has no user, assistant or tool result message. */
+/** The pi messages of one Roam entry: none for a kind that has no user, assistant, tool result or chat message. */
 export function messagesOf(entry) {
 	// Roam gives the summary for the model as a user message. pi draws its own kind of summary only at a start, not live.
 	if (entry.kind === "pi.compaction") return [];
+	if (ChatEntry.is(entry)) {
+		const { author, said, sentAt } = entry.data;
+		return [{ role: "custom", customType: "chat", content: clean(`${author.name}: ${said}`), display: true, timestamp: sentAt }];
+	}
 	const out = [];
 	for (const message of entry.model ?? []) {
 		if (!["user", "assistant", "toolResult"].includes(message.role)) continue;

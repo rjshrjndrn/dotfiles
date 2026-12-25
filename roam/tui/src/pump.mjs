@@ -25,14 +25,14 @@ export class Pump {
 
 	/**
 	 * What is new in `view`. The same view again gives only the end, when it settles now. "roam_entry" is not for pi:
-	 * it tells that all messages of this entry went out.
+	 * it tells that all messages of this entry went out. "roam_chat" is a message between people: it is not a part of a run.
 	 */
 	read(view) {
 		const live = view.docs["pi.live"] ?? {};
 		const fresh = view.entries.filter((e) => !this.#known.has(e.id));
 		for (const entry of fresh) this.#known.add(entry.id);
 		const messages = fresh.map(messagesOf);
-		const events = live.run !== undefined || messages.flat().length > 0 ? this.start() : [];
+		const events = live.run !== undefined || messages.flat().some((m) => m.role !== "custom") ? this.start() : [];
 		for (const [i, entry] of fresh.entries()) {
 			for (const message of messages[i]) events.push(...this.#whole(message));
 			events.push({ type: "roam_entry", id: entry.id });
@@ -71,6 +71,7 @@ export class Pump {
 	}
 
 	#whole(message) {
+		if (message.role === "custom") return [{ type: "roam_chat", message }];
 		const ends = [{ type: "message_start", message }, { type: "message_end", message }];
 		if (message.role === "user") return ends;
 		if (message.role === "toolResult") {

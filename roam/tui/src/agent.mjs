@@ -289,6 +289,10 @@ export class RoamAgent {
 	async #emit(event) {
 		const { state } = this;
 		if (event.type === "roam_entry") return this.#branches.note(this.#key, event.id);
+		if (event.type === "roam_chat") {
+			for (const listener of this.#listeners) await listener({ type: "message_start", message: event.message });
+			return this.#branches.chat(event.message);
+		}
 		if (event.type === "agent_start") {
 			state.isStreaming = true;
 			this.#idle = Promise.withResolvers();
