@@ -4,6 +4,7 @@ import * as pi from "@earendil-works/pi-coding-agent";
 import { actions } from "./actions.mjs";
 import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
+import { inTime } from "./connection.mjs";
 import { apply, CHANGES, EXTENSION, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
 import { clean, historyEnd, line, messagesOf } from "./mirror.mjs";
 import { queued } from "./pump.mjs";
@@ -24,7 +25,8 @@ async function read(link) {
 	const key = link.main();
 	const branch = link.branch(key);
 	const all = async () => {
-		const view = await new Promise((resolve, reject) => branch.onView(resolve).catch(reject));
+		const first = new Promise((resolve, reject) => branch.onView(resolve).catch(reject));
+		const view = await inTime(first, link.limit);
 		const older = view.before ? await branch.history(undefined, view.before) : [];
 		const queue = queued(view).map(({ entry, content }) => {
 			return textOf(messagesOf({ ...entry, model: [{ role: "user", content }] }));

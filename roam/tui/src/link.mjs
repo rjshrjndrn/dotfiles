@@ -4,6 +4,7 @@ import { builtInKindOf, CompatibleKind, ModelProvider, SessionModels } from "@ea
 import { AgentConversation, AgentKind, ConversationChoice, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { WebSocket } from "ws";
 import { Fork, Tree } from "../../tree/contract.ts";
+import { inTime } from "./connection.mjs";
 import { line } from "./mirror.mjs";
 
 const ctx = v1.BACKGROUND_CONTEXT;
@@ -115,8 +116,8 @@ export async function listSessions(server) {
 	return sessions;
 }
 
-/** Connects to a session and finds its main conversation. */
-export async function attach({ session, ...server }) {
+/** Connects to a session and finds its main conversation. `limit`: how many ms a call that must end waits (inTime). */
+export async function attach({ session, limit, ...server }) {
 	const { host, socket, closed, onError, ready } = await openHost(server);
 	const first = (member, ready) =>
 		new Promise((resolve, reject) => follow(member, (v) => ready(v) && resolve(v), onError).catch(reject));
@@ -167,7 +168,8 @@ export async function attach({ session, ...server }) {
 			async history(minEntry, maxEntry) {
 				const all = [];
 				for (let more = true; more; ) {
-					const page = await conversation.entries({ order: "ascending", limit: 100, minEntry, maxEntry }, ctx);
+					const range = { order: "ascending", limit: 100, minEntry, maxEntry };
+					const page = await inTime(conversation.entries(range, ctx), limit);
 					all.push(...page.items);
 					minEntry = all.at(-1)?.id + 1;
 					more = page.more && page.items.length > 0;
@@ -217,7 +219,7 @@ export async function attach({ session, ...server }) {
 	follow(list, onList, onError).catch(onError);
 
 	return {
-		closed,
+		...{ closed, limit },
 		/** The id of the session. */
 		session,
 		sessions: () => sessionsOf(host),

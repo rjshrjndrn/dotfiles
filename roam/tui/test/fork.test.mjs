@@ -9,7 +9,7 @@ import { fork, select, until } from "./terminal.mjs";
 
 const NO_FORK = "This server has no fork.";
 const OPENS_NOT = (name) => `Roam made the session "${name}", but it did not open: no attach. Go to it with /resume.`;
-const UNKNOWN = "Fork result unknown. See /resume: an empty session can exist.";
+const UNKNOWN = "Result of /clone unknown. See /resume: an empty session can exist.";
 const plugins = [TREE];
 async function open(t, script, options) {
 	const s = await openLive(t, script, { plugins, ...options });

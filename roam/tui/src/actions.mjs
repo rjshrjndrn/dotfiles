@@ -101,19 +101,25 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 		};
 	};
 	const resume = leave(async (words) => {
-		const others = (await agent.orFail(link.sessions())).filter(({ workspace }) => workspace !== link.session);
+		const others = (await agent.inTime(link.sessions())).filter(({ workspace }) => workspace !== link.session);
 		if (others.length === 0) return notice("There is no other session.");
 		const id = await choose("session", sessionRows(others), words);
 		if (id) await go(id);
 	});
 	/** Now, or after the next attach. */
 	const tell = (text) => (agent.connected ? notice : later)(text);
+	/** 1 call only: after an error, the session can be there (model/Fork.tla). Roam sends these 2 codes before it makes one. */
+	const unknown = (command, error) => {
+		if (["forbidden", "invalid"].includes(error.code)) throw error;
+		tell(`Result of ${command} unknown. See /resume: an empty session can exist.`);
+		return false;
+	};
 	/** To the session that `make` makes with the model and the folder of this one. True: it is on the screen. */
-	const goToNew = async (command, make, failed) => {
-		const model = await agent.choice();
+	const goToNew = async (command, make) => {
+		const model = await agent.inTime(agent.choice());
 		if (!model) return notice(`This session has no model. Use /model, then ${command}.`);
-		const folder = await agent.orFail(link.folder());
-		const made = await agent.orFail(make(model, folder)).catch(failed);
+		const folder = await agent.inTime(link.folder());
+		const made = await agent.inTime(make(model, folder)).catch((error) => unknown(command, error));
 		if (made === undefined) return notice("You have no right to make a session here.");
 		if (!made) return; // `unknown` told it
 		try {
@@ -125,12 +131,6 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 		return true;
 	};
 	const makeNew = leave(() => goToNew("/new", link.makeSession));
-	/** 1 call only: after an error, the copy can be there (model/Fork.tla). Roam sends these 2 codes before it makes one. */
-	const unknown = (error) => {
-		if (["forbidden", "invalid"].includes(error.code)) throw error;
-		tell("Fork result unknown. See /resume: an empty session can exist.");
-		return false;
-	};
 	/** pi's `runtime.fork`: up to the newest entry (/clone), or up to the prompt `piId`, which goes to the editor (/fork). */
 	const fork = async (piId, { position } = {}) => {
 		const result = { cancelled: true };
@@ -138,11 +138,11 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 			if (!link.hasFork())
 				return notice(`This server has no fork.${agent.hasTree ? " Use /tree for a branch in this session." : ""}`);
 			const key = link.main();
-			const newest = async () => ({ from: key, at: await agent.orFail(link.branch(key).newest()) });
+			const newest = async () => ({ from: key, at: await agent.inTime(link.branch(key).newest()) });
 			const [command, place] = position === "at" ? ["/clone", await newest()] : ["/fork", before(piId)];
 			// Before the first prompt there is nothing to copy.
 			const make = place.at ? (...own) => link.fork(place, ...own) : link.makeSession;
-			if (!(await goToNew(command, make, unknown))) return;
+			if (!(await goToNew(command, make))) return;
 			// Not in the result: pi sets the editor after this, and takes no text from /clone.
 			back.unshift(place.text, ui().getEditorText());
 			result.cancelled = false;

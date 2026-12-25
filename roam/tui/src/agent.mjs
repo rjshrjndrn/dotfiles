@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
+import { inTime } from "./connection.mjs";
 import { apply, CHANGES, EXTENSION, NO_LINK, SESSION } from "./deny.mjs";
 import { clean, messagesOf } from "./mirror.mjs";
 import { COMPACTS, Pump } from "./pump.mjs";
@@ -119,6 +120,8 @@ export class RoamAgent {
 	orOver = (work) => Promise.race([work, this.#gone.promise]);
 	/** The same for a command: it fails when this agent ends first. */
 	orFail = (work) => Promise.race([work, this.#gone.promise.then(() => Promise.reject(new Error(NO_LINK)))]);
+	/** The same with a limit, for each call of a change of the session: no text goes to Roam until it ends. */
+	inTime = (work) => inTime(this.orFail(work), this.#link.limit);
 	end() {
 		const shows = this.state.isStreaming && !this.over;
 		this.over = true;
@@ -342,7 +345,7 @@ export class RoamAgent {
 		if (this.#link.main() !== old) throw new Error("another client moved it");
 		const target = this.#branches.target(piId);
 		// 1 call only. After an error the move can be done, and then `main` ends this terminal.
-		const key = await this.#link.tree.move(target);
+		const key = await inTime(this.#link.tree.move(target), this.#link.limit);
 		for (let n = 0; n < 250 && key !== old && this.#link.main() === old; n++) await sleep(20); // it can come after the answer
 		if (this.#link.main() !== key) throw new Error("its new branch is not active");
 		const result = await navigate();
