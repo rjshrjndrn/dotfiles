@@ -161,6 +161,13 @@ const COMPACTIONS = [
 	["2 one after the other", [[[7], 1], [[8], 2]], [[START], [START, END]]],
 	["one that was there at the attach", [[[7], 1]], [[START]]],
 ];
+test("pump: a compaction of this terminal: no notice of it, but of the next one", () => {
+	const pump = new Pump([]);
+	pump.quiet = "next";
+	const live = (taskId, trigger) => ({ entries: [], docs: { "pi.live": { compactions: [{ taskId, trigger }] } } });
+	const views = [live(7, "manual"), { entries: [], docs: {} }, live(8, "manual"), { entries: [], docs: {} }];
+	assert.deepEqual(views.flatMap((view) => pump.read(view)).map(({ text }) => text), [START, NONE]);
+});
 for (const [what, views, notices] of COMPACTIONS)
 	test(`pump: a compaction, ${what}: notices, no run and no message`, () => {
 		const pump = new Pump([1]);

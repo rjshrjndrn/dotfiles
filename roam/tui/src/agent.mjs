@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { apply, CHANGES, NO_LINK, SESSION } from "./deny.mjs";
 import { clean, messagesOf } from "./mirror.mjs";
-import { Pump } from "./pump.mjs";
+import { COMPACTS, Pump } from "./pump.mjs";
 
 export const noModel = () => {
 	throw new Error("pi-roam-tui never calls a model on this machine");
@@ -199,7 +199,16 @@ export class RoamAgent {
 		this.#show(() => [{ type: "session_info_changed" }]);
 	}
 	/** Ends when Roam compacted the active branch. The notices come from its view (pump.mjs). */
-	compact = (instructions) => this.orFail(this.#link.branch(this.#key).compact(instructions));
+	async compact(instructions) {
+		const pump = this.#pump;
+		pump.quiet = "next";
+		// If there is nothing to compact, Roam makes a compaction, ends it at once and refuses.
+		const starts = setTimeout(() => {
+			if (pump.quiet !== "next") this.#notice(COMPACTS);
+			pump.quiet = undefined;
+		}, 500);
+		await this.orFail(this.#link.branch(this.#key).compact(instructions)).finally(() => clearTimeout(starts));
+	}
 	/** Roam's model for pi. One that Roam does not list has no context window here. */
 	#shown({ provider, model }) {
 		const listed = this.#link.models().find((info) => info.provider === provider && info.model === model);

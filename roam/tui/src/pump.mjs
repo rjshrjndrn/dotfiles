@@ -1,6 +1,7 @@
 // Views of a Roam conversation -> the events of pi's agent. Pure: the caller sends the events on.
 import { messagesOf } from "./mirror.mjs";
 
+export const COMPACTS = "Roam compacts the conversation.";
 const COMPACTED = "Roam compacted the conversation. The model now gets a summary of the older messages.";
 
 /** The messages that wait in Roam's queue. A write is not one: it is a summary that waits for the next step of a run. */
@@ -14,6 +15,8 @@ export class Pump {
 	newest = 0;
 	#known;
 	#failed;
+	/** The compaction of this terminal: "next" until a view has it, then its id. No notice of it, except its summary. */
+	quiet;
 	/** The compactions that go on, and the entries that wait for the end of a step of the run. */
 	#compactions = new Set();
 	#writes = new Set();
@@ -78,12 +81,14 @@ export class Pump {
 	/** The summary comes in the view of the end. In a run, that view has a new queued write, and the summary comes later. */
 	#compacts({ docs }, fresh) {
 		const [tasks, writes] = [this.#compactions, this.#writes];
-		this.#compactions = new Set((docs["pi.live"]?.compactions ?? []).map((task) => task.taskId));
+		const live = docs["pi.live"]?.compactions ?? [];
+		if (this.quiet === "next") this.quiet = live.find((task) => task.trigger === "manual")?.taskId ?? "next";
+		this.#compactions = new Set(live.map((task) => task.taskId));
 		this.#writes = new Set((docs["pi.inbox"]?.items ?? []).filter((item) => item.mode === "write").map((item) => item.id));
-		const isNew = (old) => (id) => !old.has(id);
+		const isNew = (old) => (id) => !old.has(id) && id !== this.quiet;
 		const summary = fresh.some((entry) => entry.kind === "pi.compaction") || [...this.#writes].some(isNew(writes));
 		const texts = [];
-		if ([...this.#compactions].some(isNew(tasks))) texts.push("Roam compacts the conversation.");
+		if ([...this.#compactions].some(isNew(tasks))) texts.push(COMPACTS);
 		if (!summary && [...tasks].some(isNew(this.#compactions))) texts.push("A compaction on Roam ended without a summary.");
 		return texts.map((text) => ({ type: "roam_notice", text }));
 	}

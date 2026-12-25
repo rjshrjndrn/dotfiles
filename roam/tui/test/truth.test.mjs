@@ -351,8 +351,29 @@ const compactions = async () => (await peer.branch(link.main()).history()).filte
 test("/compact with nothing to cut: the refusal of Roam", async () => {
 	terminal.notices.length = 0;
 	await command("/compact");
-	assert.ok(terminal.notices.includes("Roam did not compact the conversation: sessions: nothing to compact yet"));
-	assert.deepEqual([terminal.notices.includes(END), await compactions()], [false, 0]);
+	await new Promise((r) => setTimeout(r, 700)); // longer than the silence about a compaction of this terminal
+	assert.deepEqual(terminal.notices, ["Roam did not compact the conversation: sessions: nothing to compact yet"]);
+	assert.equal(await compactions(), 0);
+});
+test("/compact that takes time: a notice of its start, and of its end after a Stop", async () => {
+	terminal.notices.length = 0;
+	const { promise, resolve } = Promise.withResolvers();
+	const branch = link.branch(link.main());
+	const { compact } = branch;
+	branch.compact = () => promise;
+	const done = command("/compact");
+	let view;
+	await peer.branch(link.main()).onView((value) => (view = value));
+	await until("the view", () => view);
+	const see = (compactions) => terminal.agent.see(link.main(), { ...view, docs: { ...view.docs, "pi.live": { compactions } } });
+	see([{ taskId: 900, trigger: "manual" }]);
+	await until("the start", () => terminal.notices.length > 0);
+	see([]);
+	resolve();
+	await done;
+	branch.compact = compact;
+	await until("the end", () => terminal.notices.length > 1);
+	assert.deepEqual(terminal.notices, [START, "A compaction on Roam ended without a summary."]);
 });
 test("/compact, and a compaction of another client: 2 notices, and the history stays", async () => {
 	for (const text of ["a", `long ${"y ".repeat(60000)}`, "b", "c"]) await session.prompt(text);
@@ -360,7 +381,7 @@ test("/compact, and a compaction of another client: 2 notices, and the history s
 	terminal.notices.length = 0;
 	await command("/compact only the names");
 	await until("the end", () => terminal.notices.includes(END));
-	assert.deepEqual([terminal.notices, await compactions()], [[START, END], 1]);
+	assert.deepEqual([terminal.notices.at(-1), await compactions()], [END, 1]);
 	assert.equal(rows().length, before);
 
 	for (const text of [`long ${"y ".repeat(60000)}`, "d", "e"]) await session.prompt(text);
