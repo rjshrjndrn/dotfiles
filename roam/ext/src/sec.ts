@@ -80,21 +80,39 @@ const OPEN = /\x1b(?:[\]PX^_][^\x07\x1b]{0,4096}\x1b?|\[[\x30-\x3f]*[\x20-\x2f]*
 export function cleaner(lib: Lib, entries: () => readonly Redact.Entry[]) {
 	let open = "";
 	let kept = "";
+	let size = -1;
+	let found: ReturnType<Lib["matcher"]> = null;
+	let forms: string[] = [];
+	let starts = new Set<string>();
+	/** `entries` only grows, and a matcher is slow to make: once for each size. */
+	const look = () => {
+		if (size === entries().length) return;
+		size = entries().length;
+		found = lib.matcher(shown(entries()));
+		forms = [...(found?.nameOf.keys() ?? [])];
+		starts = new Set(forms.map((form) => form.slice(0, lib.MIN_FORM)));
+	};
+	const redact = (text: string) => (found ? text.replace(found.re, (form) => `[sec:${found?.nameOf.get(form)}]`) : text);
+	/** `starts` is only for speed. */
+	const canStart = (text: string) => (text.length < lib.MIN_FORM || starts.has(text.slice(0, lib.MIN_FORM))) && forms.some((form) => form.length > text.length && form.startsWith(text));
 	return {
 		push(text: string) {
+			look();
 			const all = open + text;
 			open = OPEN.exec(all)?.[0] ?? "";
 			kept += plain(all.slice(0, all.length - open.length));
-			const values = shown(entries());
-			const found = lib.matcher(values);
 			// The end can be the start of a value: it waits for the next chunk. No cut in a value.
 			let cut = found ? Math.max(0, kept.length - found.maxLen + 1) : kept.length;
+			while (cut < kept.length && !canStart(kept.slice(cut))) cut++;
 			for (const { index, 0: value } of found ? kept.matchAll(found.re) : []) if (index < cut) cut = Math.max(cut, index + value.length);
-			const out = lib.redact(kept.slice(0, cut), values);
+			const out = redact(kept.slice(0, cut));
 			kept = kept.slice(cut);
 			return out;
 		},
-		end: () => lib.redact(kept + plain(open), shown(entries())),
+		end() {
+			look();
+			return redact(kept + plain(open));
+		},
 	};
 }
 

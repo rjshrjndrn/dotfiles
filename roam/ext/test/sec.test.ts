@@ -56,6 +56,24 @@ test("the cleaner: what Roam removes from the output later does not join a value
 	}
 });
 
+test("the cleaner: a value that ends as it starts, and a value that is given between 2 chunks", () => {
+	const value = "FAKE-xyz-FAKE";
+	const entries = [{ name: "K", value }];
+	const clean = cleaner(lib, () => entries);
+	assert.equal(clean.push(value), "[sec:K]");
+	entries.push({ name: "L", value: V });
+	assert.equal(clean.push(V) + clean.end(), "[sec:L]");
+});
+
+test("the cleaner: only text that can start a value waits", () => {
+	const key = `-----BEGIN KEY-----\n${"FAKEkey9".repeat(400)}`;
+	const clean = cleaner(lib, () => [{ name: "K", value: key }]);
+	assert.equal(clean.push("hello\n"), "hello\n");
+	assert.equal(clean.push(`more ${key.slice(0, 40)}`), "more ");
+	assert.equal(clean.push("other"), `${key.slice(0, 40)}other`);
+	assert.equal(clean.push(key) + clean.push("."), "[sec:K].");
+});
+
 test("the cleaner: an escape sequence without its end does not hide the end of a value from it", () => {
 	const value = "FAKE-value///";
 	assert.equal(through(["FAKE-value\x1b///"], [{ name: "K", value }]).join(""), "[sec:K]");
