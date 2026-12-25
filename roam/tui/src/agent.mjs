@@ -358,7 +358,7 @@ export class RoamAgent {
 		});
 		return this.orOver(work);
 	}
-	/** `work`: a select of a branch, from its Enter. */
+	/** `work`: a step of a select of a branch: the stop of the run, then the move. */
 	select(work) {
 		this.moving = this.orOver(work.then(() => this.#queue));
 		return work;
@@ -560,8 +560,11 @@ export function joinRoam({ session, agent, link, notice, once, holdsBack, enterO
 		return true;
 	};
 	session.abort = async () => {
-		if (isSelect && (await refusal)) return;
-		if (!agent.over) await agent.stop(session.waitForIdle);
+		const stop = async () => agent.over || agent.stop(session.waitForIdle);
+		if (!isSelect) return stop();
+		const work = refusal.then((why) => why ?? stop());
+		void agent.select(work.then(() => new Promise(setImmediate))); // pi's `navigateTree` comes before that, or never
+		await work;
 	};
 	const navigate = async (id) => {
 		const asked = refusal ?? cannotMove(); // an extension moves without the question

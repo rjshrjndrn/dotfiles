@@ -52,6 +52,30 @@ test("/tree in a run, before the branches came: the run goes on until Roam told 
 	assert.equal((await moved).cancelled, false);
 	assert.deepEqual([s.shown(), s.running()], [["first"], false]);
 });
+for (const plugins of [[TREE], []])
+	test(`/tree in a run, ${plugins.length ? "the word comes late" : "without the plugin"}: a text and a command after the Enter wait for the select`, async (t) => {
+		const s = await open(t, ["ONE", slowTool], { plugins });
+		await s.session.prompt("first");
+		void s.session.prompt("slow");
+		await until("the tool", () => s.agent.state.pendingToolCalls.size > 0 && s.unsent().length === 0);
+		const moved = select(s.session, idOf(s, "slow"));
+		await wait();
+		void s.session.prompt("typed then");
+		const named = s.enter("/name new");
+		await wait();
+		assert.deepEqual([s.inbox(), s.live.link.name()], [0, "Demo"]);
+		s.free();
+		assert.equal((await moved).cancelled, plugins.length === 0);
+		if (plugins.length === 0) {
+			await until("the text in the run that goes on", () => s.inbox() === 1);
+			assert.equal(s.running(), true);
+			return s.peer.abort();
+		}
+		await named;
+		await until("the text on the new branch", () => s.shown().length === 2);
+		assert.deepEqual([s.shown(), s.live.link.name()], [["first", "typed then"], "new"]);
+		await s.session.abort(); // the new branch also starts the slow tool
+	});
 test("/fork before Roam told if it has it: the command waits, then it copies", async (t) => {
 	const s = await open(t, ["ONE", "TWO"], { plugins: [TREE] });
 	for (const text of ["first", "second"]) await s.session.prompt(text);
