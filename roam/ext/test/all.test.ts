@@ -7,7 +7,7 @@ import { callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { TREE } from "../../tui/test/fixture.ts";
 import { copyOfExt, open, textOf, until } from "./open.ts";
 
-const PORTS = { intent: undefined, "skill-filter": "skill_search", acm: "acm_read" };
+const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read" };
 type Port = keyof typeof PORTS;
 
 /** Runs 1 round with a call for each port. `off`: the ports whose line is deleted in worker.ts. */

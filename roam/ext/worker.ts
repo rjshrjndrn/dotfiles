@@ -6,6 +6,7 @@ import { extPlugin } from "./plugin.ts";
 import { acm } from "./src/acm.ts";
 import { intent } from "./src/intent.ts";
 import { skillFilter } from "./src/skill-filter.ts";
+import { todo } from "./src/todo.ts";
 import { safe } from "./src/user.ts";
 
 export default defineFacet((host) => {
@@ -13,6 +14,7 @@ export default defineFacet((host) => {
 		const plugins = self.registry(HarnessPlugins);
 		const ports: Record<string, (name: string) => Extension> = {
 			intent: (name) => intent(name, () => plugins.value.values()),
+			todo,
 			"skill-filter": skillFilter,
 			acm: (name) => acm(name),
 		};
