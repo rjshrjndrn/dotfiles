@@ -1,7 +1,7 @@
 // sec: after each way to print a value, no file, log or frame has it. The control has no port, so the same scan must find it.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,6 +25,10 @@ async function run(MODE: "port" | "control") {
 		assert.equal(code, 0, text.slice(-2000));
 		const result = JSON.parse(readFileSync(join(OUTSIDE, "table.json"), "utf8")) as { table: Record<string, Counts & { done: string }>; total: Counts; sent: number };
 		if (process.env.SEC_SCAN_OUT) writeFileSync(`${process.env.SEC_SCAN_OUT}-${MODE}.json`, JSON.stringify(result, null, 1));
+		// The 2 cases whose result does not tell that the command had the value: it writes this file, which is not in the scan.
+		const had = (name: string) => (existsSync(join(OUTSIDE, `had ${name}`)) ? readFileSync(join(OUTSIDE, `had ${name}`), "utf8") : "nothing");
+		assert.equal(had("subagent"), VALUES.K.repeat(2), "the main agent and its subagent had the value");
+		assert.equal(had("late print"), VALUES.K, "the command had the value after the end of its call");
 		return { ...result, log: text };
 	} finally {
 		rmSync(base, { recursive: true });
@@ -35,7 +39,7 @@ test("the scan: 0 finds with the port, in each case and place", async () => {
 	const { table, total, sent, log } = await run("port");
 	for (const [name, { done, ...counts }] of Object.entries(table)) {
 		for (const [place, count] of Object.entries(counts)) assert.equal(count, 0, `${name}: ${place}`);
-		// The late one prints nothing, and the result of a subagent is in its own conversation (sec.test.ts reads it).
+		// The late one prints nothing, and the result of a subagent is in its own conversation: `run` proves these.
 		if (!["late print", "subagent"].includes(name)) assert.match(done, /\[sec:/, `${name}: the command had the value`);
 	}
 	for (const [place, count] of Object.entries(total)) assert.equal(count, 0, `at the end: ${place}`);

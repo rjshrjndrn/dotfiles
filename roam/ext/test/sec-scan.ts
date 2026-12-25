@@ -1,7 +1,7 @@
 // A program for sec-scan.test.ts: runs each case on a real server, then counts where the test values are. ROOT holds each
 // file that the server, its worker and its commands write: the data folder, temp files, the log, and the frames of clients.
 // With MODE=port, `sec` gives the values. With MODE=control, there is no port, and each command reads them from a file outside ROOT.
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { WebSocket } from "ws";
@@ -68,9 +68,11 @@ if (import.meta.main) {
 	const nested = (command: string) => callAnswer("codemode", { code: `return await tools.bash({ command: ${JSON.stringify((port ? "" : given) + command)} })` });
 	const spawn = callAnswer("codemode", { code: `try { ${SPAWN} } catch { return "no" }` });
 	const change = `echo "$SEC_K"; touch ready; until [ -e next ]; do sleep 0.05; done; echo "$SEC_K"; rm ready next`;
+	/** Outside the scan: the test compares it with the value. */
+	const had = (name: string) => join(OUTSIDE, `had ${name}`);
 	const cases: [string, ...string[]][] = [
 		// First: a subagent runs this script from its start.
-		["subagent", bash(`echo "$SEC_K"; sleep 0.5`), spawn],
+		["subagent", bash(`printf %s "$SEC_K" >> "${had("subagent")}"; echo "$SEC_K"; sleep 0.5`), spawn],
 		["slow print", bash(`echo "$SEC_K"; sleep 1; echo end`)],
 		["value in 2 chunks", bash(`printf %s "\${SEC_K:0:9}"; sleep 1; echo "\${SEC_K:9}"; sleep 1`)],
 		["big output", bash(`echo "$SEC_K"; seq 1 30000; echo "$SEC_K"`)],
@@ -82,7 +84,7 @@ if (import.meta.main) {
 		["value in a value", bash(`echo "$SEC_K$SEC_IN $SEC_IN"; sleep 0.5`)],
 		["base64, JSON", bash(`printf %s "$SEC_ODD" | base64 -w0; SEC_ODD="$SEC_ODD" node -p 'JSON.stringify(process.env.SEC_ODD)'`)],
 		["file, then read", bash(`printf %s "$SEC_K" > ${LEAK}`), callAnswer("read", { path: LEAK })],
-		["late print", bash(`(sleep 0.7; echo "$SEC_K") & echo first`)],
+		["late print", bash(`(sleep 0.7; printf %s "$SEC_K" > "${had("late print")}"; echo "$SEC_K") & echo first`)],
 		["replaced", bash(change)],
 	];
 	const x = await open([...cases.flatMap(([, ...calls]) => [...calls, "ok"])], port ? [EXT] : []);
@@ -108,7 +110,10 @@ if (import.meta.main) {
 			writeFileSync(ready()[0].replace(/ready$/, "next"), "");
 		}
 		await run;
-		if (name === "late print") await new Promise((resolve) => setTimeout(resolve, 1000));
+		if (name === "late print") {
+			await until("the late command", () => existsSync(had(name)));
+			await new Promise((resolve) => setTimeout(resolve, 500));
+		}
 		const now = scan();
 		const more = Object.fromEntries(PLACES.map((place) => [place, now[place] - before[place]])) as Counts;
 		const last = JSON.stringify((await x.results()).at(-1));
