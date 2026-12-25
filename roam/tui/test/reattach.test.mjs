@@ -113,6 +113,20 @@ test("Enter without a connection: refused, the text stays before the draft, and 
 	assert.equal(t.notices.at(-1), NO_LINK);
 	await t.close();
 });
+test("Esc without a connection: a notice, and pi's own Esc", async () => {
+	const link = fakeLink({ views: { 1: view([user(1)]) } });
+	const t = await openTerminal(link);
+	assert.equal(t.editor.onEscape, undefined); // else pi does not give its handler
+	let pressed = 0;
+	t.editor.onEscape = () => pressed++;
+	t.editor.onEscape();
+	assert.deepEqual([t.notices, pressed], [[], 1]);
+	link.cut();
+	t.lose();
+	t.editor.onEscape();
+	assert.deepEqual([t.notices, pressed], [[LOST, NO_LINK], 2]);
+	await t.close();
+});
 test("a text without an answer: it goes to the editor of the new screen, never to Roam, and the next Enter works", async () => {
 	const link = fakeLink({ views: { 1: view([user(1)]) } });
 	const { branch } = link;

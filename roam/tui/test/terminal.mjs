@@ -58,6 +58,9 @@ export async function openTerminal(link, extensionFactories = []) {
 	};
 	return {
 		...{ ...terminal, notices, events, dir, type, typed, close },
+		get editor() {
+			return editor;
+		},
 		get session() {
 			return runtime.session;
 		},

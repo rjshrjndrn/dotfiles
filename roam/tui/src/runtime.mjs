@@ -60,7 +60,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const onStart = ({ reason }, ctx) => {
 		ui = ctx.ui;
 		ui.setEditorComponent((tui, theme, keybindings) => {
-			const editor = new RoamEditor(tui, theme, keybindings, notice, back, held);
+			const editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, connected: () => agent.connected });
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())

@@ -71,6 +71,8 @@ export const KEYS = {
 	"app.thinking.cycle": refuse("thinking level"),
 };
 
+export const NO_LINK = "No connection to Roam.";
+
 /** Puts the refusals of `table` in place of the members of `target`. */
 export function apply(target, table, notice) {
 	for (const [name, rule] of Object.entries(table))
@@ -91,12 +93,12 @@ export function refusedInput(text) {
 /**
  * pi's editor with the refused commands and keys stopped before pi sees them. The members alone are not enough: pi
  * shows "Session name set" after a refused `setSessionName`. `back`: texts that go before the draft. `held`: how many
- * texts in the editor Roam did not confirm.
+ * texts in the editor Roam did not confirm. `connected()`: there is a link to Roam.
  */
 export class RoamEditor extends CustomEditor {
 	#back;
 	#held;
-	constructor(tui, theme, keybindings, notice, back, held) {
+	constructor(tui, theme, keybindings, { notice, back, held, connected }) {
 		super(tui, theme, keybindings);
 		this.#back = back;
 		this.#held = held;
@@ -105,6 +107,12 @@ export class RoamEditor extends CustomEditor {
 			get: () => submit && ((text) => (refusedInput(text) ? notice(refusedInput(text)) : submit(text))),
 			set: (handler) => (submit = handler),
 		});
+		let escape;
+		const onEscape = () => {
+			if (!connected()) notice(NO_LINK);
+			escape();
+		};
+		Object.defineProperty(this, "onEscape", { get: () => escape && onEscape, set: (handler) => (escape = handler) });
 		this.onPasteImage = () => notice(refuse("image paste").text);
 		const set = this.actionHandlers.set.bind(this.actionHandlers);
 		this.actionHandlers.set = (key, handler) =>

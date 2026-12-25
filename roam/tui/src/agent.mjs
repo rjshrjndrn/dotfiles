@@ -1,7 +1,7 @@
 // The engine below pi's real AgentSession: the public shape of pi-agent-core's Agent, but Roam does the work.
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { apply, SESSION } from "./deny.mjs";
+import { apply, NO_LINK, SESSION } from "./deny.mjs";
 import { messagesOf } from "./mirror.mjs";
 import { Pump } from "./pump.mjs";
 
@@ -14,8 +14,6 @@ export const textOf = (messages) =>
 		.filter((m) => m.role === "user")
 		.flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((c) => c.type === "text").map((c) => c.text)))
 		.join("\n");
-
-const NO_LINK = "No connection to Roam.";
 
 export class RoamAgent {
 	steeringMode = "one-at-a-time";

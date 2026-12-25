@@ -155,6 +155,7 @@ key Enter; until_ok times 2; result $? "the next Enter sends"
 until_ok peer idle; gone "idle after the send" "Working"
 
 network; see "the last cut" "The connection to Roam is lost. Trying again."
+key Escape; see "Esc in the cut" "No connection to Roam."
 key '/quit' Enter; see "/quit in the cut" "EXIT 0"
 see "no model call in all these sessions" "local model calls = 0"
 tm kill-server
