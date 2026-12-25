@@ -3,6 +3,9 @@ import { messagesOf } from "./mirror.mjs";
 
 const COMPACTED = "Roam compacted the conversation. The model now gets a summary of the older messages.";
 
+/** The messages that wait in Roam's queue. A write is not one: it is a summary that waits for the next step of a run. */
+export const queued = ({ docs }) => (docs["pi.inbox"]?.items ?? []).filter(({ mode }) => mode !== "write");
+
 export class Pump {
 	running = false;
 	/** Submits of this terminal that have no answer yet, or whose newest entry id is not read yet. */
@@ -11,8 +14,9 @@ export class Pump {
 	newest = 0;
 	#known;
 	#failed;
-	/** The compactions that go on. */
+	/** The compactions that go on, and the entries that wait for the end of a step of the run. */
 	#compactions = new Set();
+	#writes = new Set();
 	#streaming = false;
 	#last;
 
@@ -30,14 +34,14 @@ export class Pump {
 	/**
 	 * What is new in `view`. The same view again gives only the end, when it settles now. "roam_entry" is not for pi:
 	 * it tells that all messages of this entry went out. "roam_chat" is a message between people: it is not a part of a run.
-	 * "roam_notice" tells of a compaction. One that Roam refuses has no end here: Roam tells only the client that asked.
+	 * "roam_notice" tells of a compaction.
 	 */
 	read(view) {
 		const live = view.docs["pi.live"] ?? {};
 		const fresh = view.entries.filter((e) => !this.#known.has(e.id));
 		for (const entry of fresh) this.#known.add(entry.id);
 		const messages = fresh.map(messagesOf);
-		const events = this.#compacts(live.compactions ?? []);
+		const events = this.#compacts(view, fresh);
 		if (live.run !== undefined || messages.flat().some((m) => m.role !== "custom")) events.push(...this.start());
 		for (const [i, entry] of fresh.entries()) {
 			for (const message of messages[i]) events.push(...this.#whole(message));
@@ -66,16 +70,22 @@ export class Pump {
 	 * No text match, because Roam gives no link from a submit to its entry. Settled does not mean "in the transcript":
 	 * a Stop can withdraw a prompt.
 	 */
-	#settled({ entries, docs }) {
-		const seen = (entries.at(-1)?.id ?? 0) >= this.newest;
-		return this.pending === 0 && seen && docs["pi.live"]?.run === undefined && !docs["pi.inbox"]?.items?.length;
+	#settled(view) {
+		const seen = (view.entries.at(-1)?.id ?? 0) >= this.newest;
+		return this.pending === 0 && seen && view.docs["pi.live"]?.run === undefined && queued(view).length === 0;
 	}
 
-	#compacts(tasks) {
-		const old = this.#compactions;
-		this.#compactions = new Set(tasks.map((task) => task.taskId));
-		const isNew = tasks.some((task) => !old.has(task.taskId));
-		return isNew ? [{ type: "roam_notice", text: "Roam compacts the conversation." }] : [];
+	/** The summary comes in the view of the end. In a run, that view has a new queued write, and the summary comes later. */
+	#compacts({ docs }, fresh) {
+		const [tasks, writes] = [this.#compactions, this.#writes];
+		this.#compactions = new Set((docs["pi.live"]?.compactions ?? []).map((task) => task.taskId));
+		this.#writes = new Set((docs["pi.inbox"]?.items ?? []).filter((item) => item.mode === "write").map((item) => item.id));
+		const isNew = (old) => (id) => !old.has(id);
+		const summary = fresh.some((entry) => entry.kind === "pi.compaction") || [...this.#writes].some(isNew(writes));
+		const texts = [];
+		if ([...this.#compactions].some(isNew(tasks))) texts.push("Roam compacts the conversation.");
+		if (!summary && [...tasks].some(isNew(this.#compactions))) texts.push("A compaction on Roam ended without a summary.");
+		return texts.map((text) => ({ type: "roam_notice", text }));
 	}
 
 	#update(message) {

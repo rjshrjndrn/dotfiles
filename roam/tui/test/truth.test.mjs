@@ -5,7 +5,7 @@ import { FooterComponent, initTheme } from "@earendil-works/pi-coding-agent";
 import { attach } from "../src/link.mjs";
 import { clean } from "../src/mirror.mjs";
 import { chat } from "./chat.mjs";
-import { startRoam, TREE } from "./fixture.ts";
+import { slowTool, startRoam, TREE } from "./fixture.ts";
 import { openTerminal, until } from "./terminal.mjs";
 
 let roam, link, peer, terminal, session;
@@ -381,4 +381,28 @@ test("a new attach: the name of now, and no notice of an old compaction", async 
 	session = terminal.session;
 	await sees("• After the cut");
 	assert.deepEqual(terminal.notices, ["Connected again."]);
+});
+test("a compaction in a run: its entry comes later than its end, and the notice waits for it. A new attach does not take it for a message", async (test) => {
+	const own = await startRoam(["ONE", "TWO", slowTool, "FOUR"]);
+	const [a, b] = [await attach(own), await attach(own)];
+	const t = await openTerminal(a);
+	test.after(async () => {
+		await t.close();
+		for (const one of [a, b]) one.close();
+		await own.close();
+	});
+	for (const text of ["a", `long ${"y ".repeat(60000)}`]) await t.session.prompt(text);
+	const run = t.session.prompt("slow");
+	await until("the tool", () => t.agent.state.pendingToolCalls.size > 0);
+	await b.compact();
+	const second = await openTerminal(b);
+	await until("the start", () => t.notices.length > 0);
+	assert.deepEqual([t.notices, second.notices], [[START], []]);
+	await second.close();
+	await b.abort();
+	await run; // Roam keeps the summary in its queue, but nothing runs
+	assert.deepEqual([t.session.isStreaming, t.notices], [false, [START]]);
+	void t.session.prompt("next");
+	await until("the end", () => t.notices.length > 1);
+	assert.deepEqual(t.notices, [START, END]);
 });

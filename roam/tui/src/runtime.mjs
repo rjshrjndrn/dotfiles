@@ -5,6 +5,7 @@ import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
 import { apply, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
 import { clean, historyEnd, line, messagesOf } from "./mirror.mjs";
+import { queued } from "./pump.mjs";
 
 /** For pi's model check, and for the footer until Roam gives its model. The address is a closed port. */
 const MODEL = {
@@ -24,7 +25,7 @@ async function read(link) {
 	const all = async () => {
 		const view = await new Promise((resolve, reject) => branch.onView(resolve).catch(reject));
 		const older = view.before ? await branch.history(undefined, view.before) : [];
-		const queue = (view.docs["pi.inbox"]?.items ?? []).map(({ entry, content }) => {
+		const queue = queued(view).map(({ entry, content }) => {
 			return textOf(messagesOf({ ...entry, model: [{ role: "user", content }] }));
 		});
 		return { link, key, entries: [...older, ...view.entries], queue };

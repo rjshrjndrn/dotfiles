@@ -95,6 +95,7 @@ const SETTLE = [
 	["the idle view is older than the entry id read", 0, 3, view([user(1, "q")]), false],
 	["a run", 0, 1, view([user(1, "q")], RUN), false],
 	["an inbox item", 0, 1, view([user(1, "q")], {}, [{ id: 1 }]), false],
+	["a queued write: after a Stop, a summary waits for the next run", 0, 1, view([user(1, "q")], {}, [{ id: 1, mode: "write" }]), true],
 	["2 equal prompts", 0, 2, view([user(1, "q"), user(2, "q")]), true],
 	["a prompt that a Stop withdrew is in no entry", 0, 1, view([user(1, "other")]), true],
 	["after a failed submit nothing is pending", 0, 0, view([]), true],
@@ -148,12 +149,15 @@ for (const [name, views, want] of FAILURES)
 	});
 const COMPACTION = { kind: "pi.compaction", model: [{ role: "user", content: "the summary" }] };
 const START = "Roam compacts the conversation.";
+const NONE = "A compaction on Roam ended without a summary.";
 const END = "Roam compacted the conversation. The model now gets a summary of the older messages.";
-/** [what, the views as [compaction tasks, newest entry], the notices of each view] */
+/** [what, the views as [compaction tasks, newest entry, queued writes], the notices of each view] */
 const COMPACTIONS = [
 	["one", [[[7], 1], [[7], 1], [[], 2]], [[START], [], [END]]],
 	["too fast for a view of its start", [[[], 1], [[], 2]], [[], [END]]],
-	["refused: Roam makes no entry", [[[7], 1], [[], 1]], [[START], []]],
+	["refused, failed or stopped: Roam makes no entry", [[[7], 1], [[], 1], [[], 1]], [[START], [NONE], []]],
+	["in a run: Roam queues the entry in the view of the end", [[[7], 1], [[], 1, [9]], [[], 1, [9]], [[], 2]], [[START], [], [], [END]]],
+	["in a run with an older queued write: a Stop", [[[7], 1, [8]], [[], 1, [8]]], [[START], [NONE]]],
 	["2 one after the other", [[[7], 1], [[8], 2]], [[START], [START, END]]],
 	["one that was there at the attach", [[[7], 1]], [[START]]],
 ];
@@ -161,10 +165,10 @@ for (const [what, views, notices] of COMPACTIONS)
 	test(`pump: a compaction, ${what}: notices, no run and no message`, () => {
 		const pump = new Pump([1]);
 		const entry = { id: 1, kind: "pi.user", model: [] };
-		const got = views.map(([tasks, newest]) => {
+		const got = views.map(([tasks, newest, writes = []]) => {
 			const live = tasks.length > 0 ? { compactions: tasks.map((taskId) => ({ taskId })) } : {};
 			const entries = [entry, { ...COMPACTION, id: 2 }].slice(0, newest);
-			return pump.read({ entries, docs: { "pi.live": live } }).filter((e) => e.type !== "roam_entry");
+			return pump.read({ entries, docs: { "pi.live": live, "pi.inbox": { items: writes.map((id) => ({ id, mode: "write" })) } } }).filter((e) => e.type !== "roam_entry");
 		});
 		assert.deepEqual(got, notices.map((texts) => texts.map((text) => ({ type: "roam_notice", text }))));
 	});
