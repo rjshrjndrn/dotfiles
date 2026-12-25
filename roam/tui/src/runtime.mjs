@@ -7,8 +7,9 @@ import { inTime } from "./connection.mjs";
 import { apply, CHANGES, EXTENSION, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
 import { Images } from "./images.mjs";
 import { Labels, roamNames } from "./mentions.mjs";
-import { clean, historyEnd, line, messagesOf } from "./mirror.mjs";
+import { clean, historyEnd, messagesOf, short } from "./mirror.mjs";
 import { queued } from "./pump.mjs";
+import { TakeBack } from "./take-back.mjs";
 
 /** For pi's model check, and for the footer until Roam gives its model. The address is a closed port. */
 const MODEL = {
@@ -38,12 +39,6 @@ async function read(link) {
 		throw new Error("The connection to Roam is lost.");
 	});
 	return Promise.race([all(), lost]); // after a loss, a call can wait 60 s
-}
-
-/** For a notice: 1 line, 80 characters at most. */
-function short(text) {
-	const all = Array.from(new Intl.Segmenter().segment(line(text)), (part) => part.segment);
-	return all.length > 80 ? `${all.slice(0, 79).join("")}…` : all.join("");
 }
 
 /** `extensions`: files of extensions of pi. `hideThinkingBlock`: see pi-dir.mjs. */
@@ -84,13 +79,19 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	};
 	/** `session`: that of the names. Another one has other files. */
 	const giveBack = (session) => (text, { why, mentions = [], mayBeSent = false }) => {
-		back.push(text);
-		if (session === now.link.session) labels.add(...mentions);
+		back.push(session === now.link.session ? labels.join(text, mentions) : text);
 		gate.returned++; // only a change reads it, and it starts at 0
 		if (mayBeSent) held.set(held.count + 1);
-		notice(why);
+		if (why) notice(why);
 	};
 	const tell = (text) => (agent.connected ? notice : later)(text);
+	const copies = new TakeBack({
+		...{ tell, history: () => now.entries },
+		giveBack(list, why, mayBeSent) {
+			for (const { text, mentions } of list) giveBack(now.link.session)(clean(text), { mentions, mayBeSent });
+			tell(why);
+		},
+	});
 	/** The first Enter only gives the text back; the next one sends it. */
 	const holdsBack = (text, mentions) => {
 		if (!held.armed) {
@@ -175,6 +176,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			request.resolve({ session, done: ending(resolve), failed: ending(reject) });
 		});
 	const unconfirmed = () => {
+		if (copies.size > 0) return `Roam did not answer Alt+Up for ${copies.size} messages. Wait, or press it again.`;
 		const count = held.count + unanswered.size;
 		return count > 0 && `Roam did not confirm ${count} messages. Send or delete them first.`;
 	};
@@ -214,7 +216,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
 		modelRuntime.getAvailableSnapshot = () => []; // pi offers them after "/model "
 		const [model] = modelRuntime.getAllModels("roam");
-		const user = { notice, later, unanswered, giveBack: giveBack(link.session), known, moved: move, gate };
+		const user = { notice, later, unanswered, giveBack: giveBack(link.session), known, moved: move, gate, copies };
 		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...user });
 		agent.streamFunction = blocked;
 		const before = (id) => ({ ...branches.target(id), text: textOf(sessionManager.getEntry(id).message) });
@@ -267,7 +269,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		/** The refused model calls of all sessions. */
 		blockedCalls: () => calls,
 		/** The texts that Roam did not confirm and the editor did not show. */
-		unsent: () => [...[...unanswered.values()].map(({ text }) => text), ...back].filter(Boolean),
+		unsent: () => [...[...unanswered.values()].map(({ text }) => text), ...copies.texts(), ...back].filter(Boolean),
 		draft: () => ui.getEditorText(),
 		/** Resolves with the reason when the session is on another branch than the screen. */
 		moved,

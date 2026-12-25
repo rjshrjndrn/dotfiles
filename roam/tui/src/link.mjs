@@ -175,6 +175,10 @@ export async function attach({ session, limit, ...server }) {
 			submit: async (text, whenBusy, requestId) =>
 				(conversation.submit ?? readOnly)({ parts: [text].flat(), whenBusy, requestId }, ctx),
 			abort: async () => (conversation.abort ?? readOnly)(ctx),
+			/** Takes a queued text of this person out of the queue: "withdrawn", or "gone" if it is not there. */
+			withdraw: async (item) => (conversation.withdraw ?? readOnly)({ item }, ctx),
+			/** The same for a text that a Stop took out of the queue: true, or false if it is not there. */
+			take: async (item) => (conversation.take ?? readOnly)({ item }, ctx),
 			/** The id of the newest entry; 0 for an empty conversation. */
 			newest: async () => (await conversation.entries({ order: "descending", limit: 1 }, ctx)).items[0]?.id ?? 0,
 			/** The entries with the ids `minEntry` to `maxEntry`, the oldest first; all entries without them. */
@@ -191,6 +195,8 @@ export async function attach({ session, limit, ...server }) {
 			},
 		};
 	};
+	let person;
+	follow(host.hold(v1.Me, {}, ctx).me, (me) => (person = me.person), onError).catch(onError);
 	const branches = new Map();
 	const branch = (key) => branches.get(key) ?? branches.set(key, conversationOf(key)).get(key);
 	/** If the server has a part of the plugin: true or false as Roam told it last; undefined before that. */
@@ -290,6 +296,8 @@ export async function attach({ session, limit, ...server }) {
 				mention: (label) => mentionPart(NAMES.FileMention, { machine, path: file.path }, label),
 			};
 		},
+		/** The id of the person; undefined before Roam told it. */
+		person: () => person,
 		/** The id of the session. */
 		session,
 		sessions: () => sessionsOf(host),

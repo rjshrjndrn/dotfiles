@@ -12,6 +12,11 @@ export const clean = (text) => text.replace(STRINGS, "").replace(CSI, "").replac
 
 /** Clean text on 1 line. */
 export const line = (text) => clean(text).replace(/\s+/g, " ").trim();
+/** For a notice: 1 line, 80 characters at most. */
+export function short(text) {
+	const all = Array.from(new Intl.Segmenter().segment(line(text)), (part) => part.segment);
+	return all.length > 80 ? `${all.slice(0, 79).join("")}…` : all.join("");
+}
 
 /** A copy of a JSON value with each string and key clean. */
 export function cleanDeep(value) {

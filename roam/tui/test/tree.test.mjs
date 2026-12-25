@@ -78,7 +78,7 @@ test("a select in a run: the run stops, then the session moves; the text withdra
 	assert.equal(running("1"), false);
 	assert.deepEqual(screen(), ["first", "ONE"]);
 	assert.equal(link.main(), branches[2].conversation, "the empty branch from before");
-	const notice = 'Roam holds 1 withdrawn messages of another branch: "still in the queue". Go to it with /tree, and take them back on the web page.';
+	const notice = 'Roam holds 1 withdrawn messages of another branch: "still in the queue". Go to it with /tree, then press Alt+Up.';
 	await until("the notice", () => terminal.notices.includes(notice));
 	await session.prompt("on the empty branch");
 	assert.deepEqual(screen(), ["first", "ONE", "on the empty branch", "TWO"]);

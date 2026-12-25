@@ -221,7 +221,7 @@ test("withdrawn texts that Roam holds: each new screen shows the notice", async 
 	const link = fakeLink(screen);
 	const t = await openTerminal(link);
 	await pause();
-	const holds = "Roam holds 1 withdrawn messages. Take them back on the web page.";
+	const holds = "Roam holds 1 withdrawn messages. Alt+Up takes them back.";
 	assert.deepEqual(t.notices, [holds]);
 	await reattach(t, link, fakeLink(screen));
 	assert.deepEqual(t.notices.slice(1), [LOST, AGAIN, holds]);

@@ -108,7 +108,7 @@ test("Esc with 2 queued messages: Roam stops and keeps them, the editor gets not
 	await until("returned", () => returned.length === 2);
 	assert.equal(view.docs["pi.live"]?.run, undefined);
 	assert.deepEqual([session.getSteeringMessages(), session.getFollowUpMessages()], [[], []]);
-	const notice = "Roam holds 2 withdrawn messages. Take them back on the web page.";
+	const notice = "Roam holds 2 withdrawn messages. Alt+Up takes them back.";
 	await until("the notice", () => terminal.notices.includes(notice));
 	await session.prompt("after the stop");
 	assert.deepEqual((await roamSaid()).slice(-2), ["slow 1", "after the stop"]);

@@ -67,6 +67,8 @@ export class RoamAgent {
 	#told = new Map();
 	#known;
 	#gate;
+	/** The copies of Alt+Up (take-back.mjs). */
+	#copies;
 	/** Stops and moves of this terminal that go on. */
 	#open = 0;
 	#queue = Promise.resolve();
@@ -78,7 +80,7 @@ export class RoamAgent {
 	 * the user knows of the branches, also from before a loss: the last run, the entries, if the screen showed a run. `moved()`:
 	 * another client moved the session to another branch. `gate.changing`: a change of the session goes on.
 	 */
-	constructor({ link, key, branches, model, sessionManager, notice, later, unanswered, giveBack, known, moved, gate }) {
+	constructor({ link, key, branches, model, sessionManager, notice, later, unanswered, giveBack, known, moved, gate, copies }) {
 		this.#link = link;
 		this.#tell = notice;
 		this.#later = later;
@@ -86,6 +88,7 @@ export class RoamAgent {
 		this.#known = known;
 		this.#moved = moved;
 		this.#gate = gate;
+		this.#copies = copies;
 		this.#unanswered = unanswered;
 		this.#giveBack = giveBack;
 		this.#key = key;
@@ -177,7 +180,7 @@ export class RoamAgent {
 	/** Follows a branch for all time: a run or withdrawn messages can be on a branch that no screen shows. */
 	async follow(key, start) {
 		if (this.#returned.has(key)) return;
-		this.#returned.set(key, []);
+		this.#returned.set(key, undefined); // until Roam tells it
 		const { runs, tree } = this.#known;
 		if ((this.hasTree || tree) && !runs.has(key)) runs.set(key, undefined); // made after the first list: all in it is new
 		this.#branches.start(key, start);
@@ -188,6 +191,7 @@ export class RoamAgent {
 		await branch.onView((view) => this.see(key, view));
 		await branch.onReturned((items) => {
 			this.#returned.set(key, items);
+			void this.#lookBack(key);
 			this.#show(() => this.#tellReturned(key));
 		});
 		await branch.onModel((choice) => {
@@ -279,6 +283,24 @@ export class RoamAgent {
 	see(key, view) {
 		this.#views.set(key, view);
 		this.#look(key);
+		void this.#lookBack(key);
+	}
+	#person = () => this.told(this.#link.person, "who you are");
+	/** Alt+Up: the queued texts of the user, to the editor. */
+	async takeBack() {
+		const person = await this.#person();
+		if (this.shut) throw new Error(this.shut);
+		const key = this.#key;
+		const lists = { view: this.#views.get(key), returned: this.#returned.get(key) ?? [] };
+		await this.#copies.press({ ...lists, person, key, branch: this.#link.branch(key), inTime: this.inTime });
+		void this.#lookBack(key);
+	}
+	/** The copies that had no answer: Roam can tell now where the text is. */
+	async #lookBack(key) {
+		if (this.#copies.size === 0) return;
+		const person = await this.#person().catch(() => {});
+		const [view, returned] = [this.#views.get(key), this.#returned.get(key)];
+		if (this.connected && person && view && returned) this.#copies.look(key, { view, returned }, person);
 	}
 	#look(key) {
 		let view;
@@ -320,11 +342,11 @@ export class RoamAgent {
 		return [];
 	}
 	#tellReturned(key) {
-		const items = this.#returned.get(key);
+		const items = this.#returned.get(key) ?? [];
 		const count = `Roam holds ${items.length} withdrawn messages`;
 		const said = items.map((item) => `"${item.said}"`).join(", ");
-		const here = `${count}. Take them back on the web page.`;
-		const there = `${count} of another branch: ${said}. Go to it with /tree, and take them back on the web page.`;
+		const here = `${count}. Alt+Up takes them back.`;
+		const there = `${count} of another branch: ${said}. Go to it with /tree, then press Alt+Up.`;
 		const text = items.length === 0 ? "" : key === this.#key ? here : there;
 		if (text && text !== this.#told.get(key)) this.#notice(text);
 		this.#told.set(key, text);
@@ -412,7 +434,8 @@ export class RoamAgent {
 		// The end of this send belongs to the branch that it went to.
 		const [key, pump] = [this.#key, this.#pump];
 		const branch = this.#link.branch(key);
-		if (!extension) this.#unanswered.set(id, { text, mentions });
+		if (extension) this.#copies.extensions.add(text);
+		else this.#unanswered.set(id, { text, mentions });
 		pump.pending++;
 		try {
 			await branch.submit(partsOf(text, mentions), whenBusy, id);

@@ -1,4 +1,5 @@
 // The names after "@" in the editor: a list from Roam, and what of a text goes to Roam as a mention.
+import { isDeepStrictEqual } from "node:util";
 
 const BEFORE = String.raw`(?<=^|[\s([{<"'\x60])`;
 const CLOSE = String.raw`$|[\s)\]}>"'\x60]`;
@@ -18,6 +19,20 @@ export class Labels {
 	#mentions = new Map();
 	add(...mentions) {
 		for (const mention of mentions) this.#mentions.set(mention.label, mention);
+	}
+	/** Adds the names of a text that comes back; the text for the editor. The label of another name there gets a number. */
+	join(text, mentions) {
+		const labels = new Map();
+		for (const mention of mentions) {
+			const isOther = (old) => old && !isDeepStrictEqual([old.type, old.subject], [mention.type, mention.subject]);
+			let { label } = mention;
+			for (let n = 2; isOther(this.#mentions.get(label)); n++) label = `${mention.label} (${n})`;
+			labels.set(mention, label);
+			this.add({ ...mention, label });
+		}
+		return partsOf(text, mentions)
+			.map((part) => (typeof part === "string" ? part : `@${labels.get(part)}`))
+			.join("");
 	}
 	/** The names in `text`. */
 	of = (text) => partsOf(text, [...this.#mentions.values()]).filter((part) => typeof part !== "string");

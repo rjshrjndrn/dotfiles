@@ -72,8 +72,7 @@ export const COMMANDS = {
 export const KEYS = {
 	...rules("read", ["app.clear", "app.editor.external", "app.message.copy", "app.message.followUp", "app.session.tree"]),
 	...rules("read", ["app.session.fork", "app.suspend", "app.thinking.toggle", "app.tools.expand"]),
-	...rules("roam", ["app.model.select", "app.session.new", "app.session.resume", "app.thinking.cycle"]),
-	"app.message.dequeue": refuse("take back queued messages"),
+	...rules("roam", ["app.message.dequeue", "app.model.select", "app.session.new", "app.session.resume", "app.thinking.cycle"]),
 	"app.model.cycleBackward": refuse("model change"),
 	"app.model.cycleForward": refuse("model change"),
 };
