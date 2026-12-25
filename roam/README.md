@@ -39,6 +39,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 - **Messages that Roam did not confirm** come back before your draft. They can still come late: look first. The first Enter shows a notice; the next Enter sends them. Before that, you cannot change the session.
 - **Compaction:** the screen keeps all messages; the model gets a summary. The percent in the footer is old until the next answer.
 - **While the session changes,** no text goes to Roam. It waits in the editor, and you send it with Enter. Esc still stops the run of the old session.
+  A call that Roam does not answer ends after 45 s: you stay here, and `/resume` shows a session that came late. A command that you type after such a text is a part of it, so it goes to the model.
 - **A command in a lost connection:** a notice after the new attach tells you to look if Roam did it.
 
 Tests: `make test`, `make demo` (private tmux) and `make page` (Firefox). After an update of pi, `make test` names each new action without a rule in `tui/src/deny.mjs`.
