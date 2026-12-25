@@ -23,7 +23,7 @@ peer() { "${node[@]}" peer.mjs "$@"; }
 # refused <name> <text on the screen>: the action is refused, and Roam's state is the same as before
 refused() { see "$1: refused" "$2"; [ "$(peer state)" = "$state" ]; result $? "$1: Roam unchanged"; }
 # refusals <n>: the screen and what scrolled away have n refused branch moves
-refusals() { [ "$(tm capture-pane -p -S - -t demo | grep -cF "Branch moves come in slice 2.")" = "$1" ]; }
+refusals() { [ "$(tm capture-pane -p -S - -t demo | grep -cF "This Roam server has no tree plugin.")" = "$1" ]; }
 start() {
 	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" --session \"\$SESSION\"'; echo EXIT \$?; exec cat"
 	tm set -g escape-time 0
@@ -32,8 +32,15 @@ stop() { tm kill-server 2>/dev/null; [ -z "$server" ] || { kill "$server" 2>/dev
 trap stop EXIT
 trap 'exit 1' INT TERM
 
-"${node[@]}" fixture.ts & server=$!
-until_ok test -s "$CONN" || { echo "FAIL the test server did not start"; exit 1; }
+# serve [tree]: a new server, with or without the tree plugin
+serve() {
+	rm -f "$CONN"
+	"${node[@]}" fixture.ts "$@" & server=$!
+	until_ok test -s "$CONN" || { echo "FAIL the test server did not start"; exit 1; }
+}
+
+echo "== a server without the tree plugin"
+serve
 peer send "zero, sent before the terminal"
 peer wait "ONE:" || { echo "FAIL no answer from the faux model"; exit 1; }
 
@@ -56,7 +63,7 @@ key '!ls /' Enter; refused '!command' "Not in pi-roam yet: !command"
 key C-v; refused "image paste" "Not in pi-roam yet: image paste"
 has "Session name set"; [ $? = 1 ]; result $? "no false success line"
 key '/tree' Enter; see "tree drawn" "Session Tree"
-key Up Up Enter; refused "tree select" "Branch moves come in slice 2."
+key Up Up Enter; refused "tree select without the plugin" "This Roam server has no tree plugin."
 gone "tree closed" "Session Tree"
 # 2 presses, as a person does them: without the pause, the terminal reads Alt+Esc.
 key Escape; sleep 0.1; key Escape; see "double Esc opens the tree" "Session Tree"
@@ -92,4 +99,46 @@ see "socket loss: the program ends" "EXIT 1"
 see "socket loss: it says why" "The connection to Roam is lost."
 [ "$calls" = "local model calls = 0" ]; result $? "no model call"
 echo "$calls"
+tm kill-server
+
+echo "== a server with the tree plugin"
+# users <texts>: the prompts of the active branch on Roam
+users() { [ "$(peer users)" = "$1" ]; }
+# typed <text>: the text is in the editor. The transcript has a space before the text, the editor has none.
+typed() { screen | grep -q "^$1"; }
+serve tree
+for text in "zero:ONE:" "first:TWO:" "second:THREE:"; do peer send "${text%%:*}"; peer wait "${text#*:}"; done
+start; see "history drawn" "THREE: the third answer."
+key '/tree' Enter; see "tree drawn" "Session Tree"
+key Up Enter; gone "select of an old prompt: the text after it is gone" "THREE:"
+until_ok typed second; result $? "select of an old prompt: it is in the editor" 20
+users "zero|first"; result $? "select of an old prompt: the session moved"
+key ' again' Enter; see "the answer on the new branch" "THREE: the third answer."
+gone "the new branch is idle" "Working"
+users "zero|first|second again"; result $? "the new branch has the new prompt"
+key Up; until_ok typed 'second again'; result $? "Up shows the prompt of this branch" 20
+key C-c
+# go <text>: /tree, a search for the text, and a select of its last row. Capitals are commands of the tree.
+go() { key '/tree' Enter; until_ok has "Session Tree"; key "$1"; until_ok has "search: $1"; key Enter; gone "/tree, select '$1'" "Session Tree"; }
+go two; gone "select of an old answer: the text after it is gone" "THREE:"
+users "zero|first"; result $? "select of an old answer: the session moved"
+typed second; [ $? = 1 ]; result $? "select of an old answer: the editor is empty" 20
+go three; see "way back: the branch left is drawn" "THREE: the third answer."
+users "zero|first|second again"; result $? "way back: the session moved"
+
+key 'run the slow tool' Enter; until_ok peer busy; result $? "the slow tool runs"
+key 'QUEUED TEXT' Enter; see "text queued" "Steering: QUEUED TEXT"
+go two; gone "select in a run: the run is not on the screen" "run the slow tool"
+users "zero|first"; result $? "select in a run: the session moved"
+hasnt "Working"; result $? "select in a run: idle" 20
+see "select in a run: the notice" '1 withdrawn messages of another branch: "QUEUED TEXT"'
+
+peer stray "a stray text"; see "text for another branch: the notice" 'another branch of this session: "a stray text"'
+key '/quit' Enter; see "quit" "EXIT 0"
+see "no model call" "local model calls = 0"
+tm kill-server
+
+start; see "attach again: the active branch" "TWO: the second answer."
+peer move; see "move by another client: the program ends" "EXIT 1"
+see "move by another client: it says why" "Another client moved the session. Start again."
 exit $fail
