@@ -183,6 +183,7 @@ test("a move to a branch in a tool call: no entry between the call and its resul
 	const q = await s.move(to, leaf);
 	assert.equal(q.to, to);
 	assert.deepEqual(await s.start(q), { done: false, why: "a run is active on the branch" });
+	assert.equal(s.roam.summaries().length, 0, "no call that can give nothing");
 	await until("the end", async () => (await s.said(to)).at(-1) === "AFTER");
 	const next = (await s.history(to)).filter(({ id }) => id >= leaf).slice(0, 2);
 	assert.deepEqual(next.map(({ kind }) => kind), ["pi.assistant", "pi.tool-result"]);
@@ -208,8 +209,8 @@ test("the worker stops in the call: no entry comes later, and no second call", a
 	process.kill(s.roam.summaries()[0].pid, "SIGKILL");
 	assert.equal(await lost, "lost");
 	const end = await until("the new worker", () => s.ended(q).catch(() => undefined));
-	assert.deepEqual(end, { done: false, why: "Roam does not know this question" });
-	assert.deepEqual(await s.start(q), { done: false, why: "Roam does not know this question" });
+	assert.deepEqual(end, { done: false, why: "Roam has no result of the call" });
+	assert.deepEqual(await s.start(q), { done: false, why: "Roam has no result of the call" });
 	await new Promise((resolve) => setTimeout(resolve, 2000));
 	assert.equal((await s.notes("1", q.to)).length, 0);
 	assert.equal(s.roam.summaries().length, 1);
@@ -229,7 +230,7 @@ test("an id that was asked for before its start is closed", async () => {
 	const s = await open();
 	const q = await s.move("1", s.one);
 	assert.equal((await s.ended(q)).done, false);
-	assert.deepEqual(await s.start(q), { done: false, why: "Roam does not know this question" });
+	assert.deepEqual(await s.start(q), { done: false, why: "Roam has no result of the call" });
 	assert.equal(s.roam.summaries().length, 0);
 });
 test("the limit of the call, with a provider that does not stop", async (t) => {

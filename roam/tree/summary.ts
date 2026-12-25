@@ -79,7 +79,7 @@ type Made = { summary?: string; why?: string; usage?: Usage; model?: string };
 type Runtime = TaskRuntime<{ id: string }, { phase: "call" }, End, object>;
 
 const refused = (why: string): End => ({ done: false, why });
-const UNKNOWN = refused("Roam does not know this question");
+const UNKNOWN = refused("Roam has no result of the call");
 
 /** A message as text, so that the model does not go on with the conversation. */
 function textOf(message: Message): string[] {
@@ -210,8 +210,14 @@ export class Summaries {
 			if (stop.aborted) why();
 		});
 		const failed = (error: Error): Made => ({ why: error.message });
-		const made = await Promise.race([stopped, make(now, runtime, stop, context).catch(failed)]);
-		const { summary, usage, model } = made;
+		// Before the call too: one that can add nothing must cost nothing.
+		let early: string | undefined;
+		await runtime.commit(async (tx) => {
+			early = await this.#refusal(now, tx);
+			return undefined;
+		}, context);
+		const made = early ? { why: early } : await Promise.race([stopped, make(now, runtime, stop, context).catch(failed)]);
+		const { summary, usage, model }: Made = made;
 		await runtime.commit(async (tx) => {
 			if (usage && model) await recordUsage(tx, question.to, "models", model, usage);
 			const why = made.why ?? (await this.#refusal(now, tx));
