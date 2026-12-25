@@ -8,7 +8,7 @@ import { type MachineProcess, MachineProcesses, type MachineProcessOptions, type
 import { SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { library } from "./user.ts";
 
-type Language = { extensions: string[]; fileNames?: string[]; languageId: string };
+type Language = { extensions: string[]; languageId: string };
 type Config = { command: string; args: string[]; languages: Language[]; rootMarkers: string[]; settings?: object };
 type Finding = { range: { start: { line: number; character: number } }; severity?: number; code?: number | string; message: string };
 type Answer = { result?: { kind?: string; items?: Finding[] } };
@@ -27,6 +27,8 @@ type Server = {
 
 /** Only these answer a direct question about 1 file. */
 const SERVERS = ["typescript", "basedpyright", "ruff"];
+/** The code that they look for by themselves. The settings have more endings: with them, a udev file gets errors of JavaScript. */
+const CODE = /\.([cm]?[jt]s|[jt]sx|pyi?)$/;
 const TAIL = " (view of other files can be old; the project's check decides)";
 const [LINES, CHARS, TRIES] = [20, 300, 3];
 
@@ -154,7 +156,7 @@ async function rootOf(path: string, markers: string[], env: ExecutionEnv, contex
 }
 
 const languageOf = ({ languages }: Config, file: string) =>
-	languages.find(({ extensions, fileNames = [] }) => fileNames.includes(file) || extensions.some((end) => file.endsWith(end)))?.languageId;
+	CODE.test(file) ? languages.find(({ extensions }) => extensions.some((end) => file.endsWith(end)))?.languageId : undefined;
 
 function textOf(server: string, file: string, { result }: Answer) {
 	if (result?.kind !== "full" || !Array.isArray(result.items)) throw new Error("invalid answer");
@@ -216,7 +218,7 @@ export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, 
 			return textOf(server, file, await within(work));
 		}
 		const checks = Object.entries(configs).flatMap((entry) => {
-			const language = languageOf(entry[1], basename(file));
+			const language = languageOf(entry[1], file);
 			return language ? [check(entry, language).catch((error) => `[lsp] ${entry[0]}: not checked (${messageOf(error)})`)] : [];
 		});
 		const blocks = await Promise.all(checks);

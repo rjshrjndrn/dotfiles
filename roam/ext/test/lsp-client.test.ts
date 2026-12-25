@@ -29,7 +29,7 @@ function bench(t: TestContext, { mode = "ok", more = {}, program = process.execP
 		args: [SERVER, join(root, "log")],
 		languages: [
 			{ extensions: [".ts"], languageId: "typescript" },
-			{ extensions: [".js"], fileNames: ["jakefile"], languageId: "javascript" },
+			{ extensions: [".js", ".rules", ".gs", "akefile", ".bak", "ats"], languageId: "javascript" },
 		],
 		rootMarkers: ["package.json", ".git"],
 		settings: { a: { b: 1 } },
@@ -140,18 +140,26 @@ test("lsp: a file without a server and a failed edit do not change; only the fir
 	assert.deepEqual([x.about("b.md"), x.about("c.ts"), x.about("d.ts")], [["notice 1"], [], []]);
 });
 
-test("lsp: the language of a file name, and a second server for the same file", async (t) => {
+test("lsp: a file that is not code of the language has no finding, whatever the settings say", async (t) => {
+	const x = bench(t);
+	for (const file of ["a.rules", "a.gs", "jakefile", "a.ts.bak", "ats"]) assert.equal((await x.write(file, "error: m")).text, undefined, file);
+	// An ending that the settings do not have is out too.
+	assert.equal((await x.write("a.py", "error: m")).text, undefined);
+	assert.equal(x.starts(), 0);
+});
+
+test("lsp: the language of a file, and a second server for the same file", async (t) => {
 	const second = { command: process.execPath, args: [SERVER, ""], languages: [{ extensions: [".ts"], languageId: "ts2" }], rootMarkers: [] };
 	const x = bench(t, { more: { second } });
 	second.args[1] = join(x.root, "log");
 	const { text } = await x.write("a.ts", "error: m");
 	assert.equal(text, ["typescript", "second"].map((name) => `[lsp] ${name}: a.ts: 1 errors, 0 warnings${TAIL}\n1:3 error m`).join("\n"));
-	assert.match((await x.write("sub/jakefile", "error: m")).text as string, /^\[lsp\] typescript: sub\/jakefile: 1 errors/);
+	assert.match((await x.write("sub/a.js", "error: m")).text as string, /^\[lsp\] typescript: sub\/a\.js: 1 errors/);
 	const languages = x.log().flatMap(({ language }) => language ?? []);
 	assert.deepEqual(languages.sort(), ["javascript", "ts2", "typescript"]);
 	assert.equal(x.starts(), 2);
 	// Each live server gets the notice, also for a file that is not its own.
-	assert.deepEqual(x.about("sub/jakefile").filter((line) => line.startsWith("notice")), ["notice 1", "notice 1"]);
+	assert.deepEqual(x.about("sub/a.js").filter((line) => line.startsWith("notice")), ["notice 1", "notice 1"]);
 });
 
 test("lsp: 1 server for each root and each machine", async (t) => {

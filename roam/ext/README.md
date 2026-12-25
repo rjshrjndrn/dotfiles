@@ -110,7 +110,8 @@ After a good `edit` or `write`, the result has what the language servers find in
 ```
 
 - **TypeScript, JavaScript and Python only**: `typescript`, `basedpyright` and `ruff` from `lsp.servers` in
-  `pi/.pi/agent/settings.json`.
+  `pi/.pi/agent/settings.json`. Of its endings, the port uses only the ones of code: `.ts` `.mts` `.cts` `.tsx` `.js`
+  `.mjs` `.cjs` `.jsx` `.py` `.pyi`. A `.rules` or `.pac` file has no line.
 - **It speaks of the edited file.** The servers know of a change by `edit` and `write`. They do not see a change by
   `bash`, by another program, or a delete. Then "no finding" can be wrong, and an error too. The check of your project
   decides.
