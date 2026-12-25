@@ -26,12 +26,12 @@ export const SCREEN = [
 	{ matches: () => false },
 ];
 
-/** `extensions`: files, as `--extension` gives them. */
-export async function openTerminal(link, extensionFactories = [], extensions = []) {
+/** `extensions`: files, as `--extension` gives them. `own`: what `takeFrom` gives. */
+export async function openTerminal(link, extensionFactories = [], extensions = [], own = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "pi-roam-test-"));
 	const notices = [];
 	const events = [];
-	const terminal = await createTerminal({ link, cwd: dir, agentDir: join(dir, "agent"), extensionFactories, extensions });
+	const terminal = await createTerminal({ link, cwd: dir, agentDir: join(dir, "agent"), extensionFactories, extensions, ...own });
 	let editor = new CustomEditor(...SCREEN);
 	const type = (text) => editor.setText(text);
 	/** Each list that the screen opened. `choose` is the user: it gets the rows and gives 1 of them, or undefined for Esc. */

@@ -25,7 +25,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 - With the [plugin](tree/README.md): `/tree` shows all branches; a select stops a run and moves the session for all clients.
   `/clone` copies what the model gets of this branch into a new session, `/fork` only up to a prompt. The old one stays as it is.
 - A second plugin, [tla-gate](tla-gate/README.md): an agent can edit guarded code only after its TLA+ spec passes. It works without this terminal too.
-- The footer is live, but its folder is not real; your own pi's files are not used. `/model [words]` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people. With a removed model, use `/model` before `/new`, `/fork` or `/clone`.
+- The footer is live, but its folder is not real. `--pi-dir ~/.pi/agent` takes your keys and `hideThinkingBlock` from your own pi, and nothing else. `/model [words]` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people. With a removed model, use `/model` before `/new`, `/fork` or `/clone`.
 - `--extension <file>`, also more than 1 time, runs an extension of pi here. Tested: `footer.ts` and `tmux-attention.ts` of this repo. Another one is your risk: it can start programs and use the network. A model call through pi is blocked and counted.
   pi-roam keeps its own editor, so `footer.ts` can miss the folder, branch, session name, tok/s and `@` search. tmux gets "running" and "done" for the runs of all people, and keeps its last state in a lost connection.
   A text that an extension sends goes to Roam as your prompt, but not while the session changes or without a connection. Its own messages, entries and pictures do not go.

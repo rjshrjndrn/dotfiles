@@ -208,6 +208,36 @@ see "a refusal of Roam: the draft is in the print" "$PRINT"
 tm kill-server
 kill "$server"; wait "$server" 2>/dev/null; server=
 
+echo "== the user's keys (--pi-dir)"
+# His real keys. The rest of the folder must not come here.
+his=$work/his; mkdir -p "$his/extensions"; cp ../../../pi/.pi/agent/keybindings.json "$his"
+echo "import { writeFileSync } from 'node:fs'; export default () => writeFileSync('$work/ran', '');" >"$his/extensions/his.mjs"
+echo '{"providers":{"his":{"apiKey":"sk-false-key"}}}' >"$his/models.json"
+echo "{\"hideThinkingBlock\":true,\"extensions\":[\"$his/extensions/his.mjs\"],\"packages\":[\"$his\"],\"apiKey\":\"sk-false-key\"}" >"$his/settings.json"
+COMPACT_MS=20000 serve
+peer send a; peer wait ONE:; peer send "long $(printf 'y %.0s' $(seq 60000))"; peer wait TWO:; peer send b; peer wait THREE:
+ext="--pi-dir \"$his\""; start; see "history drawn" "THREE: the third answer."
+key '/model faux-thinking' Enter; see "a model with levels" "thinking off"
+key C-t; see "his Ctrl+T: the next level" "• minimal"
+key C-l BTab C-p; sleep 1; has "• minimal" && hasnt "Select the model"; result $? "Ctrl+L, Shift+Tab and Ctrl+P: nothing" 20
+hasnt "Not in pi-roam yet"; result $? "Ctrl+P: no refusal" 20
+tm send-keys -t demo -l $'\e[108;6u'; see "his Ctrl+Shift+L: the list of models" "Select the model"; key Escape; gone "the list closes" "Select the model"
+peer compact & compact=$!
+see "a compaction of another client" "Roam compacts the conversation."; key Escape; see "Esc cancels it" "A compaction on Roam ended without a summary."
+wait "$compact"; result $? "the other client gets its answer"
+hasnt "Session Tree"; result $? "that Esc does not count for the tree" 20
+agent=$(ls -d "${TMPDIR:-/tmp}/$(screen | grep -o 'pi-roam-tui-[A-Za-z0-9]*' | tail -1)/agent")
+[ -s "$agent/keybindings.json" ] && ! grep -rqs -e sk-false-key -e his "$agent" && [ ! -e "$work/ran" ]; result $? "nothing else of his folder is here"
+key '/quit' Enter; see "quit" "EXIT 0"; tm kill-server
+# With his keys, no key shows the thinking. This key tells the state at the start.
+echo '{"app.thinking.toggle":["ctrl+y"]}' >"$his/keybindings.json"
+start; see "history drawn" "THREE: the third answer."; key C-y; see "the thinking was hidden" "Thinking blocks: visible"
+key '/quit' Enter; see "quit" "EXIT 0"; tm kill-server; ext=
+start; see "history drawn" "THREE: the third answer."; key C-t; see "without --pi-dir it was visible" "Thinking blocks: hidden"
+key '/quit' Enter; see "quit" "EXIT 0"; tm kill-server
+ext="--pi-dir $work/none"; start; see "a wrong folder: the program ends" "EXIT 1"; see "it says why" "No keybindings.json and no settings.json in"; tm kill-server; ext=
+kill "$server"; wait "$server" 2>/dev/null; server=
+
 echo "== a server with the tree plugin"
 # users <texts>: the prompts of the active branch on Roam
 users() { [ "$(peer users)" = "$1" ]; }

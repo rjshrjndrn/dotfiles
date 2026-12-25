@@ -9,16 +9,17 @@ import { parseArgs } from "node:util";
 import { stayConnected } from "../src/connection.mjs";
 import { attach, listSessions } from "../src/link.mjs";
 import { clean } from "../src/mirror.mjs";
+import { takeFrom } from "../src/pi-dir.mjs";
 
 function stop(text) {
 	console.error(text);
 	process.exit(1);
 }
-const USAGE = "Usage: PI_ROAM_TOKEN=<token> pi-roam-tui --url <ws-url> [--session <id>] [--extension <file>]...";
+const USAGE = "Usage: PI_ROAM_TOKEN=<token> pi-roam-tui --url <ws-url> [--session <id>] [--pi-dir <folder>] [--extension <file>]...";
 let args;
 try {
 	const extension = { type: "string", multiple: true, default: [] };
-	args = parseArgs({ options: { url: { type: "string" }, session: { type: "string" }, extension } }).values;
+	args = parseArgs({ options: { url: { type: "string" }, session: { type: "string" }, "pi-dir": { type: "string" }, extension } }).values;
 } catch (error) {
 	stop(`${error.message}\n${USAGE}`);
 }
@@ -31,6 +32,12 @@ const temp = mkdtempSync(join(tmpdir(), "pi-roam-tui-"));
 process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
 const [cwd, agentDir] = ["work", "agent"].map((name) => join(temp, name));
 for (const dir of [cwd, agentDir]) mkdirSync(dir);
+let own = {};
+try {
+	if (args["pi-dir"] !== undefined) own = takeFrom(resolve(args["pi-dir"]), agentDir);
+} catch (error) {
+	stop(error.message);
+}
 Object.assign(process.env, { PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1" });
 const { InteractiveMode } = await import("@earendil-works/pi-coding-agent");
 const { createTerminal } = await import("../src/runtime.mjs");
@@ -49,7 +56,7 @@ if (!args.session) {
 const connect = (session = args.session) => attach({ url: args.url, session, token });
 const link = await connect().catch((error) => stop(error.message));
 const extensions = args.extension.map((file) => resolve(file)); // pi's folder is another one
-const terminal = await createTerminal({ link, cwd, agentDir, extensions }).catch((error) => stop(error.message));
+const terminal = await createTerminal({ link, cwd, agentDir, extensions, ...own }).catch((error) => stop(error.message));
 process.on("exit", () => {
 	console.error(`Session: ${terminal.at()}`);
 	console.error(`local model calls = ${terminal.blockedCalls()}`);

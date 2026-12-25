@@ -45,8 +45,8 @@ function short(text) {
 	return all.length > 80 ? `${all.slice(0, 79).join("")}…` : all.join("");
 }
 
-/** `extensions`: files of extensions of pi. */
-export async function createTerminal({ link, cwd, agentDir, extensionFactories = [], extensions = [] }) {
+/** `extensions`: files of extensions of pi. `hideThinkingBlock`: see pi-dir.mjs. */
+export async function createTerminal({ link, cwd, agentDir, extensionFactories = [], extensions = [], hideThinkingBlock }) {
 	let ui;
 	const notice = (text) => void ui?.notify(clean(text), "warning");
 	const told = new Set();
@@ -158,7 +158,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		sessionManager.getSessionName = () => link.name() || undefined;
 		const settingsManager = pi.SettingsManager.inMemory({
 			...{ compaction: { enabled: false }, retry: { enabled: false } },
-			...{ branchSummary: { skipPrompt: true }, quietStartup: true },
+			...{ branchSummary: { skipPrompt: true }, quietStartup: true, hideThinkingBlock },
 		});
 		const services = await pi.createAgentSessionServices({
 			...{ cwd, agentDir, settingsManager },
