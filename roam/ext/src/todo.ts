@@ -5,7 +5,8 @@ import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import type * as Todo from "../../../pi/.pi/agent/omp-lib/todo.ts";
 import { library } from "./user.ts";
 
-const DESCRIPTION = `Your step list for THIS session. Shown to the user above the input bar.
+/** This and `parameters` are copies: omp-lib does not export them. A test compares them. */
+export const DESCRIPTION = `Your step list for THIS session. Shown to the user above the input bar.
 - init for work with 3+ steps or a list of user items: one task per user item, none left out.
 - Never send todo alone: put it in the same message as your next real tool call, or in your plan reply.
 - Mark a task done as soon as it is done. The first open task starts by itself.
@@ -15,7 +16,7 @@ Examples: {"op":"init","list":[{"phase":"Investigate","items":["Read config"]},{
 const text = { type: "string" };
 const texts = { type: "array", items: text };
 const phase = { type: "object", properties: { phase: text, items: texts }, required: ["phase", "items"] };
-const parameters = {
+export const parameters = {
 	type: "object",
 	properties: {
 		op: { type: "string", enum: ["init", "done", "drop", "append", "view"] },

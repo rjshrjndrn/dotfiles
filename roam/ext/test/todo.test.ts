@@ -1,9 +1,12 @@
 // todo: the list is the last `todo` result on the branch. No other memory.
 import assert from "node:assert/strict";
-import { renameSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { discoverAndLoadExtensions } from "@earendil-works/pi-coding-agent";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { DESCRIPTION, parameters } from "../src/todo.ts";
 import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
 import { TREE } from "../../tui/test/fixture.ts";
 
@@ -147,4 +150,21 @@ test("todo: without the user's library there is no tool, and the session works",
 	} finally {
 		await x.close();
 	}
+});
+
+test("todo: the model reads the words and the arguments of the pi extension", async (t) => {
+	const folder = mkdtempSync(join(tmpdir(), "roam-ext-todo-"));
+	t.after(() => rmSync(folder, { recursive: true }));
+	const file = join(folder, "todo.ts");
+	const module = join(EXT, "../../pi/.pi/agent/omp-lib/todo-module.ts");
+	writeFileSync(file, `import { todoModule } from "${module}";\nexport default (pi) => todoModule(pi, {}, {});`);
+	const { extensions, errors } = await discoverAndLoadExtensions([file], folder, folder);
+	assert.deepEqual(errors, []);
+	const theirs = extensions[0].tools.get("todo")?.definition;
+	// Not on Roam: the tool `dolly`. Only on Roam: a compaction takes the list from the model.
+	const words = (text = "") => text.replace(" (not dolly, which holds tasks across sessions)", "").replace(/\n- view gives the list again.*/, "");
+	assert.notEqual(words(theirs?.description), theirs?.description);
+	assert.notEqual(words(DESCRIPTION), DESCRIPTION);
+	assert.equal(words(DESCRIPTION), words(theirs?.description));
+	assert.deepEqual(parameters, JSON.parse(JSON.stringify(theirs?.parameters)));
 });
