@@ -45,6 +45,13 @@ const PAGES: Record<string, Page> = {
 	"/late": html(`<p>A</p><script>${"x".repeat(10 * KB * KB)}</script><p>B</p>`),
 	"/404": ["text/plain", "BODY", 404],
 	"/500": ["text/plain", "BODY", 500],
+	"/422": ["application/json", '{"error":"field q is required"}', 422],
+	"/long-404": ["text/html", `<style>p{}</style><p>${"no such page ".repeat(100)}</p>`, 404],
+	"/image-404": ["image/png", "BODY", 404],
+	"/octet": ["application/octet-stream", TEXT],
+	"/octet-image": ["application/octet-stream", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 1])],
+	"/bad-gzip": ["text/plain", "not gzip", 200, { "content-encoding": "gzip" }],
+	"/broken": ["text/plain", "START", 200, { "content-length": "1000" }],
 	"/image": ["image/png", "BODY"],
 	"/zip": ["application/zip", "BODY"],
 	"/false-type": ["text/html", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 1])],
@@ -70,9 +77,11 @@ const server = createServer((request, answer: ServerResponse) => {
 		answer.on("drain", more);
 		return more();
 	}
-	if (path === "/stalled") return void answer.writeHead(200, { "content-type": "text/plain" }).write("START");
+	if (path.startsWith("/stalled")) return void answer.writeHead(path.endsWith("404") ? 404 : 200, { "content-type": "text/plain" }).write("START");
 	const [type, body, status = 200, more = {}] = PAGES[path];
-	answer.writeHead(status, { ...(type && { "content-type": type }), ...more }).end(body);
+	answer.writeHead(status, { ...(type && { "content-type": type }), ...more });
+	if (path === "/broken") answer.write(body, () => request.socket.destroy());
+	else answer.end(body);
 });
 let site = "";
 before(async () => {
@@ -118,6 +127,7 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 		["/meta-bad", "café"],
 		["/meta-text", "charset=utf-16le\ncafé"],
 		["/meta-utf16", "café"],
+		["/octet", TEXT],
 		["/to-text", TEXT],
 	]) assert.equal(await get(path), text, path);
 	assert.match(at("/html")?.headers.accept ?? "", /^text\/markdown, \*\/\*/);
@@ -141,8 +151,14 @@ test("web_fetch: a hostile page of 10 MB does not block the worker", async () =>
 test("web_fetch: what it refuses, with the reason", async () => {
 	for (const url of ["file:///etc/hostname", "ftp://127.0.0.1/a", "data:text/plain,a", "blob:http://a/b"]) await refused(url, /only http and https/);
 	await refused("no address", /Invalid URL/);
-	await refused("/404", /^Error: HTTP 404$/);
-	await refused("/500", /^Error: HTTP 500$/);
+	await refused("/404", /^Error: HTTP 404, the start of the body: BODY$/);
+	await refused("/500", /^Error: HTTP 500, the start of the body: BODY$/);
+	await refused("/422", /^Error: HTTP 422, the start of the body: {"error":"field q is required"}$/);
+	await assert.rejects(get("/long-404"), { message: `HTTP 404, the start of the body: ${"no such page ".repeat(100).slice(0, 300)}` });
+	await refused("/image-404", /^Error: HTTP 404, the start of the body: $/);
+	await refused("/octet-image", /not text: application\/octet-stream/);
+	await refused("/broken", /^Error: the page broke off: UND_ERR_SOCKET$/);
+	await refused("/bad-gzip", /^Error: the page broke off: Z_DATA_ERROR$/);
 	await refused("/image", /not text: image\/png/);
 	await refused("/zip", /not text: application\/zip/);
 	await refused("/false-type", /not text: text\/html/);
@@ -167,6 +183,7 @@ test("web_fetch: the limit and a stop end the request", async () => {
 		await answer;
 		await until(`the stop of ${path}`, () => at(path)?.closed);
 	}
+	await refused("/stalled-404", /^Error: HTTP 404/, { timeout: 0.2 });
 });
 
 test("web_fetch: 30 seconds, if the model gives no limit", async (t) => {
