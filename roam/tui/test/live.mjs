@@ -27,7 +27,7 @@ export async function open(t, script, { role, opened = () => {}, factories, exte
 	const live = {};
 	const connect = async (session = roam.session) => {
 		if (over) throw Object.assign(new Error("the test is over"), { refused: true });
-		live.link = await attach({ url: proxy.url, token, session, heartbeat: { ping: 200, close: 600 }, timeout: 4000, limit });
+		live.link = await attach({ url: proxy.url, token, session, heartbeat: { ping: 200, close: 2000 }, limit });
 		await opened(live.link);
 		return live.link;
 	};

@@ -21,7 +21,7 @@ async function open(t, script, options) {
 			isServed: () => (isFree ? tree.isServed() : undefined),
 		};
 	};
-	const s = await openLive(t, script, { limit: 2000, ...options, opened });
+	const s = await openLive(t, script, { ...options, opened });
 	return Object.assign(s, { free: () => free((isFree = true)) });
 }
 const idOf = (s, words) => s.session.getUserMessagesForForking().find(({ text }) => text === words).entryId;
@@ -66,6 +66,7 @@ test("Roam never tells it: the notices say so, the run goes on, and nothing move
 	await s.session.prompt("first");
 	void s.session.prompt("slow");
 	await until("the tool", () => s.agent.state.pendingToolCalls.size > 0 && s.unsent().length === 0);
+	s.live.link.limit = 2000; // not sooner: a slow machine needs the time for the attach
 	assert.deepEqual(await select(s.session, idOf(s, "slow")), { cancelled: true });
 	assert.equal((await fork(s)).cancelled, true);
 	const why = "it did not tell if it has the plugin";
@@ -74,7 +75,7 @@ test("Roam never tells it: the notices say so, the run goes on, and nothing move
 	await s.peer.abort();
 });
 test("Esc while a select waits: it stops the run at once, and the select goes on", async (t) => {
-	const s = await open(t, ["ONE", slowTool], { plugins: [TREE], limit: 20_000 });
+	const s = await open(t, ["ONE", slowTool], { plugins: [TREE] });
 	await s.session.prompt("first");
 	void s.session.prompt("slow");
 	await until("the tool", () => s.agent.state.pendingToolCalls.size > 0 && s.unsent().length === 0);
@@ -107,7 +108,7 @@ test("a server without the plugin says so, before and after the answer", async (
 	assert.deepEqual(s.notices, [NO_TREE, NO_TREE]);
 });
 test("a loss in the wait: the select ends, and no notice tells of a missing plugin", async (t) => {
-	const s = await open(t, ["ONE"], { plugins: [TREE], limit: 20_000 });
+	const s = await open(t, ["ONE"], { plugins: [TREE] });
 	await s.session.prompt("first");
 	const moved = select(s.session, idOf(s, "first"));
 	await wait();

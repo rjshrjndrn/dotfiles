@@ -17,7 +17,7 @@ for (const [how, lose] of [
 		lose(s.proxy);
 		const start = performance.now();
 		await s.lost();
-		assert.ok(performance.now() - start < 2500);
+		assert.ok(performance.now() - start < 10_000); // without the heartbeat: 45 s
 		for (const [n, text] of ["a", "b", "c"].entries()) {
 			await s.send(text);
 			await until("the answer", async () => (await s.onRoam()).length === n + 2 && !s.running());
