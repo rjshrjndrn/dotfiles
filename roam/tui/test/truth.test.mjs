@@ -175,6 +175,13 @@ test("Shift+Tab: the next level; 2 fast presses go 2 levels; after the last one 
 		await sees(`faux-thinking • ${level}`);
 	}
 });
+test("Shift+Tab: 60 fast presses", async () => {
+	await Promise.all(Array.from({ length: 60 }, () => press("app.thinking.cycle"))); // 7 levels: 8 rounds and 4 more
+	await got("faux-thinking off");
+	await sees("faux-thinking • thinking off");
+	await command("/thinking medium");
+	await got("faux-thinking medium");
+});
 test("levels of a model that does not think: a notice, and Roam is unchanged", async () => {
 	await command("/model faux-1");
 	await got("faux-1 medium");
@@ -293,6 +300,33 @@ test("a branch without a model: /model takes the level medium", async () => {
 	assert.equal(await onRoam(), "faux-thinking medium");
 	await sees("faux-thinking • medium");
 });
+/** A branch whose first change of the model meets a faster client: the value of that client comes, and ours never. */
+test("Shift+Tab and a faster client: the next press starts from the value of that client, at once", async () => {
+	const tells = [];
+	const sent = [];
+	const branch = (key) => ({
+		...link.branch(key),
+		onModel: async (on) => {
+			tells.push(on);
+			on(model("faux-thinking", "off"));
+		},
+		setModel: async (value) => {
+			sent.push(value.thinking);
+			if (sent.length === 1) tells[0](model("faux-thinking", "high"));
+		},
+	});
+	const other = await openTerminal({ ...link, branch });
+	await until("the model", () => other.agent.state.model.id === "faux-thinking");
+	const start = Date.now();
+	press("app.thinking.cycle", other);
+	press("app.thinking.cycle", other);
+	await until("2 changes", () => sent.length === 2);
+	assert.deepEqual(sent, ["minimal", "xhigh"]);
+	assert.ok(Date.now() - start < 500, `${Date.now() - start} ms`);
+	await other.close();
+	mine();
+});
+
 test("/name: the footer shows Roam's name, live; /name alone tells it", async () => {
 	await sees("• Demo");
 	await command("/name  My\n new\x1b[2J name ");

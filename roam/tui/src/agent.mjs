@@ -165,17 +165,18 @@ export class RoamAgent {
 		await this.#queue;
 	}
 	/**
-	 * Sets what `next` makes of the model of now. Each one waits for the value of the one before: 2 fast presses of
+	 * Sets what `next` makes of the model of now. Each one waits for the value after the one before: 2 fast presses of
 	 * Shift+Tab go 2 levels.
 	 */
 	setModel(next) {
 		const work = this.#setting.then(async () => {
 			await this.modelKnown();
 			const key = this.#key;
-			const wanted = next(this.#models.get(key) ?? { thinking: "medium" }); // as Roam, for a session without a model
+			const now = this.#models.get(key);
+			const wanted = next(now ?? { thinking: "medium" }); // as Roam, for a session without a model
 			await this.#link.branch(key).setModel(wanted);
-			// The value can come after the answer, and never when another client is faster.
-			for (let n = 0; n < 50 && !isDeepStrictEqual(this.#models.get(key), wanted); n++) await sleep(20);
+			// The value can come after the answer. Each new value ends the wait: another client can be faster.
+			for (let n = 0; n < 50 && this.#models.get(key) === now && !isDeepStrictEqual(now, wanted); n++) await sleep(20);
 		});
 		this.#setting = work.catch(() => {});
 		return this.orFail(work);
