@@ -1,6 +1,6 @@
 // What `--pi-dir` takes from the user's own pi folder, and what it leaves there.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -74,4 +74,25 @@ test("--pi-dir: a wrong folder and a broken file are errors that name the path",
 	assert.throws(() => takeFrom(join(his, "none"), agent), /No keybindings\.json and no settings\.json in .*none$/);
 	writeFileSync(join(his, "settings.json"), "{");
 	assert.throws(() => takeFrom(his, agent), (error) => error.message.startsWith(`${join(his, "settings.json")}: `));
+});
+
+for (const [what, name, spoil, code] of [
+	["without the right to read", "keybindings.json", (path) => (writeFileSync(path, "{}"), chmodSync(path, 0)), "EACCES"],
+	["with a dead link", "keybindings.json", (path) => symlinkSync("/none", path), "ENOENT"],
+	["with a dead link", "settings.json", (path) => symlinkSync("/none", path), "ENOENT"],
+])
+	test(`--pi-dir ${what} as ${name}: an error with the path and the cause`, { skip: process.getuid() === 0 }, (t) => {
+		const good = name === "settings.json" ? "keybindings.json" : "settings.json";
+		const [his, agent] = folders(t, { [good]: "{}" });
+		spoil(join(his, name));
+		assert.throws(() => takeFrom(his, agent), (error) => error.message.startsWith(`${join(his, name)}: ${code}`));
+	});
+test("--pi-dir: a folder without the right to read is an error with the cause", { skip: process.getuid() === 0 }, (t) => {
+	const [his, agent] = folders(t, { "keybindings.json": "{}" });
+	chmodSync(his, 0);
+	try {
+		assert.throws(() => takeFrom(his, agent), (error) => error.message.startsWith(`${join(his, "keybindings.json")}: EACCES`));
+	} finally {
+		chmodSync(his, 0o700);
+	}
 });
