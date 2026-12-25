@@ -3,5 +3,5 @@
 	"name": "roamtui.ext",
 	"version": "0.1.0",
 	"title": "pi extensions",
-	"description": "The user's pi extensions as ports: why each call runs, a step list, a short skill list, short old results."
+	"description": "The user's pi extensions as ports: why each call runs, a step list, a short skill list, short old results, secrets for bash."
 }

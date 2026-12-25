@@ -9,8 +9,10 @@ A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 l
 | `compact-row` | 1 row for each call, in the terminal only | Nothing found |
 | `skill-filter` | A short skill list in the prompt; the agent finds the others with `skill_search` | Nothing |
 | `acm` | A large result costs 1000 characters in each request; the agent reads the rest with `acm_read` | Pins, notes, the clear at 40 %, search in other sessions |
+| `sec` | `/cc NAME` gives a secret to `bash` as `$SEC_NAME`; the model and all screens see `[sec:NAME]` | The value, at each stop of the worker |
 
-If a port has a fault, Roam works as without that port. The reason is 1 time in the log of the worker.
+If a port has a fault, Roam works as without that port. The reason is 1 time in the log of the worker. `sec` is stricter:
+if it does not start, a command with `$SEC_` does not run.
 
 ## `todo` and `compact-row`
 
@@ -42,6 +44,28 @@ plugin. The next request has the list.
   another session.
 - After a compaction, the model has only the summary. It does not know the ids of the old results.
 - Roam counts a new result at its full size. Thus 1 turn with many large results can still start a compaction.
+
+## `sec`
+
+Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
+
+- `/cc NAME` asks for the value, `/cc -d NAME` removes it, `/cc` shows the names. You need the right of an editor.
+- **Never write a value after the name,** and never type `/cc` on the web page or in a terminal without this extension.
+  There it is a message to the model.
+- The value is only in the memory of the worker. Roam stops an idle worker after 5 minutes. Then a command with the name
+  is blocked: "secret NAME lost: /cc NAME". Give the value again.
+- After `/cc -d NAME`, and in a copy of the session, such a command is blocked too.
+- Use the name in the command itself. In a script file, the name is empty.
+
+**What it does not hide:**
+
+- A changed value: cut, reversed, a hash. It hides the value itself, JSON, URL, hex and base64.
+- A file with the value, after a stop of the worker. Do not write a value to a file.
+- A file that you add with `@`, and a terminal pane. They do not go through `bash`.
+- The value from the command. A command can send it over the network.
+
+**What changes while a session has a secret:** the end of the live output can come late, and a large result has no file
+with the full output.
 
 ## Turn a port off
 
