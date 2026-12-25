@@ -92,7 +92,7 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 	} finally {
 		clearTimeout(timer);
 	}
-	for (const later of [lost, denied]) later.catch(() => {}); // the caller looks at `closed`
+	denied.catch(() => socket.close()); // Roam took the right away: the next attach ends with the reason
 
 	/** One conversation of the session. */
 	const conversationOf = (key) => {

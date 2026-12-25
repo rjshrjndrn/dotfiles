@@ -11,7 +11,7 @@ import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, ids, owner as machineOwner, person, TEST_MODEL_PROVIDER } from "@earendil-works/pi-roam/v1/testing";
-import { testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { testModelProvider, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { startProxy } from "./proxy.mjs";
 
 /** The tree plugin, as a user installs it. */
@@ -40,6 +40,13 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	const url = `ws://127.0.0.1:${server.port}/chord`;
 	const tokenOf = async (role: "viewer" | "participant" | "editor") =>
 		server.token(await person(server, { name: role, in: [session as never], role }, context));
+	/** A person who may write to the session, and `leave`: it takes the right away. */
+	const guest = async () => {
+		const who = await person(server, { name: "guest", in: [session as never], role: "participant" }, context);
+		const store = await thingsStore(server.host, context);
+		const leave = () => store.unsetRole({ workspace: session as never, party: { kind: "person", person: who.person } }, context);
+		return { token: server.token(who), leave };
+	};
 	/** The session on Roam's web page, and a token of the owner for a browser. */
 	const page = async () => {
 		const who = { person: owner.person, subject: owner.person, name: owner.name, provider: "test" };
@@ -49,7 +56,7 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 		return { origin: `http://127.0.0.1:${server.port}`, path, token: issued.token };
 	};
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, token: server.token(owner), tokenOf, page, session, requests, close };
+	return { url, token: server.token(owner), tokenOf, guest, page, session, requests, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */

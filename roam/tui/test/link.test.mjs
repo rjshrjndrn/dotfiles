@@ -82,6 +82,14 @@ test("a refusal: a wrong token, and a session that this person cannot see", asyn
 	});
 	assert.ok(performance.now() - start < 2000, "not only at the timeout");
 });
+test("a right that Roam takes away on an open link: the link closes, and the next attach is a refusal", async () => {
+	const { token, leave } = await roam.guest();
+	const link = await attach({ ...options, token });
+	await leave();
+	const late = new Promise((r) => setTimeout(r, 3000, "still open"));
+	assert.equal(await Promise.race([link.closed, late]), undefined);
+	await assert.rejects(attach({ ...options, token }), { message: /^Roam did not open the session/, refused: true });
+});
 test("no refusal: the server is down, a proxy gives 502, the network is frozen", async () => {
 	const notRefused = (error) => error.refused === false;
 	proxy.refuse = true;
