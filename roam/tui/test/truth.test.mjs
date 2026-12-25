@@ -112,3 +112,105 @@ test("footer: a new attach shows Roam's model again", async () => {
 	await sees("faux-thinking • high");
 	assert.match(footer(), /%\/128k /);
 });
+
+/** Enter with this text: the way of a command, through the editor. pi's own `onSubmit` must not get a command of Roam. */
+const command = async (text, who = terminal) => {
+	who.editor.onSubmit = (own) => assert.fail(`pi got ${own}`);
+	who.editor.onSubmit(text);
+};
+/** Shift+Tab, Ctrl+L: pi's own handler must not run. */
+const press = (key) => {
+	terminal.editor.onAction(key, () => assert.fail(`pi got ${key}`));
+	terminal.editor.actionHandlers.get(key)();
+};
+/** The model of the active branch on Roam, read again by the second client: "model level". */
+const onRoam = () => {
+	return new Promise((resolve) => peer.branch(link.main()).onModel((v) => resolve(v && `${v.model} ${v.thinking}`)));
+};
+const got = (text) => until(`Roam has ${text}`, async () => (await onRoam()) === text);
+
+test("/model: a list of Roam's models; a select sets it with the level of now", async () => {
+	terminal.lists.length = 0;
+	await command("/model");
+	await until("the list", () => terminal.lists.length === 1);
+	assert.deepEqual(terminal.lists[0].options, ["Faux: faux-1", "Faux: faux-thinking"]);
+	assert.equal(await onRoam(), "faux-thinking high");
+	terminal.user.choose = ([first]) => first;
+	press("app.model.select");
+	await got("faux-1 high");
+	await sees("faux-1");
+	assert.deepEqual(terminal.notices.filter((text) => /odel/.test(text)), []);
+});
+test("/model <words>: 1 row left is set without a list; no row gives a notice", async () => {
+	terminal.lists.length = 0;
+	await command("/model THINK faux");
+	await got("faux-thinking high");
+	await sees("faux-thinking • high");
+	await command("/model nothing like it");
+	await until("the notice", () => terminal.notices.at(-1) === 'No model has "nothing like it".');
+	assert.deepEqual([terminal.lists, await onRoam()], [[], "faux-thinking high"]);
+});
+test("/thinking: a list of the levels; a select sets it with the model of now", async () => {
+	terminal.lists.length = 0;
+	terminal.user.choose = (rows) => rows.at(-1);
+	await command("/thinking");
+	await got("faux-thinking max");
+	assert.deepEqual(terminal.lists.map((list) => list.options), [["off", "minimal", "low", "medium", "high", "xhigh", "max"]]);
+	await command("/thinking high"); // it is in 2 rows, but it is the whole of 1
+	await got("faux-thinking high");
+	assert.equal(terminal.lists.length, 1);
+	await sees("faux-thinking • high");
+});
+test("Shift+Tab: the next level; 2 fast presses go 2 levels; after the last one comes the first", async () => {
+	for (const level of ["max", "minimal", "medium"]) {
+		press("app.thinking.cycle");
+		press("app.thinking.cycle");
+		await got(`faux-thinking ${level}`);
+		await sees(`faux-thinking • ${level}`);
+	}
+});
+test("levels of a model that does not think: a notice, and Roam is unchanged", async () => {
+	await command("/model faux-1");
+	await got("faux-1 medium");
+	await sees("faux-1");
+	for (const does of [() => press("app.thinking.cycle"), () => command("/thinking")]) {
+		terminal.notices.length = 0;
+		await does();
+		await until("the notice", () => terminal.notices.length === 1);
+		assert.deepEqual(terminal.notices, ["This model has no thinking levels."]);
+	}
+	assert.equal(await onRoam(), "faux-1 medium");
+});
+test("a refusal of Roam: the reason, and the footer is unchanged", async () => {
+	const setModel = async () => Promise.reject(new Error("not offered"));
+	const other = await openTerminal({ ...link, branch: (key) => ({ ...link.branch(key), setModel }) });
+	await until("the model", () => other.agent.state.model.id === "faux-1");
+	await command("/model thinking", other);
+	await until("the notice", () => other.notices.length === 1);
+	assert.deepEqual(other.notices, ["Roam did not change the model: not offered"]);
+	assert.equal(other.agent.state.model.id, "faux-1");
+	await other.close();
+	link.onModels(() => terminal.agent.showModel());
+});
+test("a person without the right: /model, /thinking and Shift+Tab are refused, and Roam is unchanged", async () => {
+	const guest = await attach({ ...roam, token: (await roam.guest()).token });
+	const other = await openTerminal(guest);
+	const why = "you have no right to configure this session.";
+	await command("/model thinking", other);
+	await command("/thinking low", other);
+	other.editor.onAction("app.thinking.cycle", () => assert.fail());
+	other.editor.actionHandlers.get("app.thinking.cycle")();
+	await until("the notices", () => other.notices.length === 3);
+	const level = `You cannot change the thinking level: ${why}`;
+	assert.deepEqual(other.notices, [`You cannot change the model: ${why}`, level, level]);
+	assert.equal(await onRoam(), "faux-1 medium");
+	await other.close();
+	guest.close();
+});
+test("without a connection, a command says so", async () => {
+	const other = await openTerminal({ ...link, isOpen: () => false });
+	await command("/model", other);
+	assert.deepEqual(other.notices, ["No connection to Roam."]);
+	await other.close();
+	link.onModels(() => terminal.agent.showModel());
+});

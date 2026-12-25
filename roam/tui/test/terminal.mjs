@@ -33,8 +33,15 @@ export async function openTerminal(link, extensionFactories = []) {
 	const terminal = await createTerminal({ link, cwd: dir, agentDir: join(dir, "agent"), extensionFactories });
 	let editor = new CustomEditor(...SCREEN);
 	const type = (text) => editor.setText(text);
+	/** Each list that the screen opened. `choose` is the user: it gets the rows and gives 1 of them, or undefined for Esc. */
+	const lists = [];
+	const user = { choose: () => undefined };
 	const uiContext = {
 		...{ notify: (text) => notices.push(text), setStatus() {}, getEditorText: () => editor.getExpandedText() },
+		select: async (title, options) => {
+			lists.push({ title, options });
+			return user.choose(options);
+		},
 		setEditorComponent(factory) {
 			const draft = editor.getExpandedText();
 			editor = factory(...SCREEN);
@@ -60,7 +67,7 @@ export async function openTerminal(link, extensionFactories = []) {
 		rmSync(dir, { recursive: true, force: true });
 	};
 	return {
-		...{ ...terminal, notices, events, dir, type, typed, close },
+		...{ ...terminal, notices, events, lists, user, dir, type, typed, close },
 		get editor() {
 			return editor;
 		},

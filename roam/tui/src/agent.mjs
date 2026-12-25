@@ -1,6 +1,7 @@
 // The engine below pi's real AgentSession: the public shape of pi-agent-core's Agent, but Roam does the work.
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { apply, NO_LINK, SESSION } from "./deny.mjs";
 import { clean, messagesOf } from "./mirror.mjs";
 import { Pump } from "./pump.mjs";
@@ -44,6 +45,8 @@ export class RoamAgent {
 	#models = new Map();
 	/** pi's model of the registry. It gives the members that Roam does not have. */
 	#model;
+	/** Ends with the last change of the model from this terminal. */
+	#setting = Promise.resolve();
 	/** The last notice of withdrawn texts, by branch. A new screen has none, so this is not in `known`. */
 	#told = new Map();
 	#known;
@@ -152,6 +155,21 @@ export class RoamAgent {
 			this.state.thinkingLevel = choice?.thinking ?? "off";
 			return [{ type: "thinking_level_changed", level: this.state.thinkingLevel }]; // pi draws the footer again
 		});
+	}
+	/**
+	 * Sets what `next` makes of the model of now. Each one waits for the value of the one before: 2 fast presses of
+	 * Shift+Tab go 2 levels.
+	 */
+	setModel(next) {
+		const work = this.#setting.then(async () => {
+			const key = this.#key;
+			const wanted = next(this.#models.get(key) ?? { thinking: "medium" }); // as Roam, for a session without a model
+			await this.#link.branch(key).setModel(wanted);
+			// The value can come after the answer, and never when another client is faster.
+			for (let n = 0; n < 50 && !isDeepStrictEqual(this.#models.get(key), wanted); n++) await sleep(20);
+		});
+		this.#setting = work.catch(() => {});
+		return this.orOver(work);
 	}
 	/** Roam's model for pi. One that Roam does not list has no context window here. */
 	#shown({ provider, model }) {

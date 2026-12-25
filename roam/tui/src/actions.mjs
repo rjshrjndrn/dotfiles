@@ -1,0 +1,69 @@
+// What a command or a key of pi does on Roam: 1 call. The screen shows the new value only when Roam has it (agent.mjs).
+import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
+import { NO_LINK } from "./deny.mjs";
+import { line } from "./mirror.mjs";
+
+/** The rows of /model: [label, model]. pi gives the label of a select back, so no 2 are equal. */
+export function modelRows(models) {
+	const rows = new Map();
+	for (const info of models) {
+		const text = line(`${info.from}: ${info.name}`);
+		let label = text;
+		for (let n = 2; rows.has(label); n++) label = `${text} (${n})`;
+		rows.set(label, info);
+	}
+	return [...rows];
+}
+
+/** The rows with each of the words; only 1 row if the words are the whole of it. */
+export function find(rows, words) {
+	const text = words.toLowerCase();
+	const whole = rows.filter(([label]) => label.toLowerCase() === text);
+	if (whole.length > 0) return whole;
+	return rows.filter(([label]) => text.split(/\s+/).every((word) => label.toLowerCase().includes(word)));
+}
+
+/** The rows of deny.mjs with "roam", by command or key. Each gets the words after the command. `ui()`: pi's dialogs. */
+export function actions({ link, agent, notice, ui }) {
+	const configure = (what, does) => async (words = "") => {
+		if (!agent.connected) return notice(NO_LINK);
+		if (!link.mayConfigure()) return notice(`You cannot ${what}: you have no right to configure this session.`);
+		try {
+			await does(words);
+		} catch (error) {
+			if (!agent.over) notice(`Roam did not ${what}: ${error.message}`);
+		}
+	};
+	/** The value of the row that the user means; undefined after Esc or a notice. */
+	const choose = async (what, rows, words) => {
+		const found = find(rows, words);
+		if (found.length === 0) return notice(`No ${what} has "${words}".`);
+		if (words && found.length === 1) return found[0][1];
+		const label = await ui().select(`Select the ${what} of this session`, found.map(([text]) => text));
+		return found.find(([text]) => text === label)?.[1];
+	};
+	const changeLevel = (does) =>
+		configure("change the thinking level", async (words) => {
+			if (agent.state.model.reasoning) await does(words);
+			else notice("This model has no thinking levels.");
+		});
+
+	const selectModel = configure("change the model", async (words) => {
+		const rows = modelRows(link.models());
+		if (rows.length === 0) return notice("This Roam server does not show its models to you.");
+		const info = await choose("model", rows, words);
+		if (info) await agent.setModel(({ thinking }) => ({ provider: info.provider, model: info.model, thinking }));
+	});
+	const selectLevel = changeLevel(async (words) => {
+		const thinking = await choose("thinking level", THINKING_LEVELS.map((level) => [level, level]), words);
+		if (thinking) await agent.setModel((now) => ({ ...now, thinking }));
+	});
+	const nextLevel = changeLevel(async () => {
+		const after = (level) => THINKING_LEVELS[(THINKING_LEVELS.indexOf(level) + 1) % THINKING_LEVELS.length];
+		await agent.setModel((now) => ({ ...now, thinking: after(now.thinking) }));
+	});
+	return {
+		...{ "/model": selectModel, "app.model.select": () => selectModel() },
+		...{ "/thinking": selectLevel, "app.thinking.cycle": () => nextLevel() },
+	};
+}

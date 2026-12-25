@@ -1,9 +1,10 @@
 // pi's real services, session and runtime around the Roam engine. Nothing of the user's pi folder is read.
 import * as pi from "@earendil-works/pi-coding-agent";
+import { actions } from "./actions.mjs";
 import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
 import { apply, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
-import { clean, historyEnd, messagesOf } from "./mirror.mjs";
+import { clean, historyEnd, line, messagesOf } from "./mirror.mjs";
 
 /** For pi's model check, and for the footer until Roam gives its model. The address is a closed port. */
 const MODEL = {
@@ -36,13 +37,13 @@ async function read(link) {
 
 /** For a notice: 1 line, 80 characters at most. */
 function short(text) {
-	const all = Array.from(new Intl.Segmenter().segment(clean(text).replace(/\s+/g, " ").trim()), (part) => part.segment);
+	const all = Array.from(new Intl.Segmenter().segment(line(text)), (part) => part.segment);
 	return all.length > 80 ? `${all.slice(0, 79).join("")}…` : all.join("");
 }
 
 export async function createTerminal({ link, cwd, agentDir, extensionFactories = [] }) {
 	let ui;
-	const notice = (text) => ui?.notify(clean(text), "warning");
+	const notice = (text) => void ui?.notify(clean(text), "warning");
 	const unanswered = new Map();
 	const back = [];
 	/** The unconfirmed texts in the editor. An Enter that the user typed for a menu or a draft must not send them. */
@@ -69,7 +70,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const onStart = ({ reason }, ctx) => {
 		ui = ctx.ui;
 		ui.setEditorComponent((tui, theme, keybindings) => {
-			const editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, connected: () => agent.connected });
+			const editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, connected: () => agent.connected, does });
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())
@@ -86,6 +87,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const known = { runs: new Map(), entries: new Set(), tree: false };
 	const { promise: moved, resolve: move } = Promise.withResolvers();
 	let agent;
+	let does;
 	let calls = 0;
 	const blocked = () => {
 		calls++;
@@ -111,10 +113,12 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		});
 		const { modelRuntime, resourceLoader } = services;
 		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
+		modelRuntime.getAvailableSnapshot = () => []; // pi offers them after "/model "
 		const [model] = modelRuntime.getAllModels("roam");
 		const told = { notice, unanswered, giveBack, known, moved: move };
 		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...told });
 		agent.streamFunction = blocked;
+		does = actions({ link, agent, notice, ui: () => ui });
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },

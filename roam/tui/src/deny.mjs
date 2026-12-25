@@ -1,5 +1,5 @@
 // What pi's screen may do here. Each member, command and key that it uses has a rule; a test reads pi's code and fails
-// on a name without one. "roam": agent.mjs sends it to Roam. "read": it acts on this terminal only. Else: refused.
+// on a name without one. "roam": agent.mjs or actions.mjs sends it to Roam. "read": it acts on this terminal only. Else: refused.
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
 
 const nothing = () => undefined;
@@ -55,20 +55,20 @@ export const SESSION_MANAGER = {
 export const COMMANDS = {
 	...rules("read", ["/arminsayshi", "/changelog", "/copy", "/debug", "/dementedelves", "/hotkeys", "/quit", "/radius"]),
 	...rules("read", ["/session", "/tree"]),
-	...refused(["/bug", "/clone", "/compact", "/export", "/fork", "/import", "/login", "/logout", "/model", "/name", "/new"]),
-	...refused(["/reload", "/resume", "/scoped-models", "/settings", "/share", "/thinking", "/trust"]),
+	...rules("roam", ["/model", "/thinking"]),
+	...refused(["/bug", "/clone", "/compact", "/export", "/fork", "/import", "/login", "/logout", "/name", "/new"]),
+	...refused(["/reload", "/resume", "/scoped-models", "/settings", "/share", "/trust"]),
 };
 export const KEYS = {
 	...rules("read", ["app.clear", "app.editor.external", "app.message.copy", "app.message.followUp", "app.session.tree"]),
 	...rules("read", ["app.suspend", "app.thinking.toggle", "app.tools.expand"]),
+	...rules("roam", ["app.model.select", "app.thinking.cycle"]),
 	"app.message.dequeue": refuse("take back queued messages"),
 	"app.model.cycleBackward": refuse("model change"),
 	"app.model.cycleForward": refuse("model change"),
-	"app.model.select": refuse("model change"),
 	"app.session.fork": refuse("/fork"),
 	"app.session.new": refuse("/new"),
 	"app.session.resume": refuse("/resume"),
-	"app.thinking.cycle": refuse("thinking level"),
 };
 
 export const NO_LINK = "No connection to Roam.";
@@ -93,18 +93,24 @@ export function refusedInput(text) {
 /**
  * pi's editor with the refused commands and keys stopped before pi sees them. The members alone are not enough: pi
  * shows "Session name set" after a refused `setSessionName`. `back`: texts that go before the draft. `held`: how many
- * texts in the editor Roam did not confirm. `connected()`: there is a link to Roam.
+ * texts in the editor Roam did not confirm. `connected()`: there is a link to Roam. `does`: the actions of actions.mjs.
  */
 export class RoamEditor extends CustomEditor {
 	#back;
 	#held;
-	constructor(tui, theme, keybindings, { notice, back, held, connected }) {
+	constructor(tui, theme, keybindings, { notice, back, held, connected, does }) {
 		super(tui, theme, keybindings);
 		this.#back = back;
 		this.#held = held;
 		let submit;
+		const onSubmit = (text) => {
+			const why = refusedInput(text);
+			if (why) return notice(why);
+			const [, word, words] = text.trim().match(/^(\S*)\s*(.*)$/s);
+			return COMMANDS[word] === "roam" ? does[word](words) : submit(text);
+		};
 		Object.defineProperty(this, "onSubmit", {
-			get: () => submit && ((text) => (refusedInput(text) ? notice(refusedInput(text)) : submit(text))),
+			get: () => submit && onSubmit,
 			set: (handler) => (submit = handler),
 		});
 		let escape;
@@ -115,8 +121,10 @@ export class RoamEditor extends CustomEditor {
 		Object.defineProperty(this, "onEscape", { get: () => escape && onEscape, set: (handler) => (escape = handler) });
 		this.onPasteImage = () => notice(refuse("image paste").text);
 		const set = this.actionHandlers.set.bind(this.actionHandlers);
-		this.actionHandlers.set = (key, handler) =>
-			set(key, KEYS[key] === "read" ? handler : () => notice((KEYS[key] ?? refuse(key)).text));
+		this.actionHandlers.set = (key, handler) => {
+			const refusal = () => notice((KEYS[key] ?? refuse(key)).text);
+			set(key, { read: handler, roam: does[key] }[KEYS[key]] ?? refusal);
+		};
 	}
 	/** Not sooner: at the end of an external editor, pi sets its text in place of all that is here. */
 	render(width) {

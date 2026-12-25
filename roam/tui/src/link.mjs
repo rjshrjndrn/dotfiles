@@ -175,6 +175,7 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 		/** The models that this session may use, with the id and the name of their provider. */
 		models: () =>
 			providers.flatMap(({ provider, name }) => (modelsOf.get(provider) ?? []).map((info) => ({ ...info, provider, from: name }))),
+		mayConfigure: () => v1.withTicks(agent, "configure") !== undefined,
 		onModels: (on) => (offered = on),
 		/** Without the tree plugin on the server, `on` is never called: Roam gives no answer and no error. */
 		tree: {

@@ -10,6 +10,9 @@ const CSI = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g;
 const CONTROLS = /[\0-\x08\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g;
 export const clean = (text) => text.replace(STRINGS, "").replace(CSI, "").replace(CONTROLS, "");
 
+/** Clean text on 1 line. */
+export const line = (text) => clean(text).replace(/\s+/g, " ").trim();
+
 /** A copy of a JSON value with each string and key clean. */
 export function cleanDeep(value) {
 	if (typeof value === "string") return clean(value);

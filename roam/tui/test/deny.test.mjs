@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { actions } from "../src/actions.mjs";
 import * as deny from "../src/deny.mjs";
 
 // Not an export of pi, so by its path: this test must read the exact code that runs.
@@ -26,6 +27,10 @@ for (const [what, table, pattern] of SCANS)
 		for (const [name, rule] of Object.entries(table))
 			assert.ok(rule === "roam" || rule === "read" || typeof rule.text === "string", name);
 	});
+test("deny: the commands and keys of Roam have an action, and only they", () => {
+	const roam = (table) => Object.keys(table).filter((name) => table[name] === "roam");
+	assert.deepEqual([...roam(deny.COMMANDS), ...roam(deny.KEYS)].sort(), Object.keys(actions({})).sort());
+});
 test("deny: a refused member shows its name, gives its empty value and never throws", async () => {
 	for (const table of [deny.SESSION, deny.RUNTIME, deny.STATICS, deny.SESSION_MANAGER]) {
 		const said = [];
@@ -44,7 +49,7 @@ test("deny: a refused member shows its name, gives its empty value and never thr
 	assert.deepEqual(await deny.STATICS.list.answer(), []);
 });
 test("deny: typed commands", () => {
-	for (const text of ["/name Renamed", "/new", " /compact now ", "/resume", "/model x/y", "/settings"])
+	for (const text of ["/name Renamed", "/new", " /compact now ", "/resume", "/settings"])
 		assert.equal(deny.refusedInput(text), `Not in pi-roam yet: ${text.trim().split(" ")[0]}`);
 	assert.equal(deny.refusedInput("!ls /"), "Not in pi-roam yet: !command");
 	for (const text of ["hello", "/tree", "/quit", "/ping", "say /new", "", "/constructor", "/names"])
