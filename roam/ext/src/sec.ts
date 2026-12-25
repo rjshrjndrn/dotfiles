@@ -208,6 +208,12 @@ export function cleanResult(lib: Lib, result: ToolExecutionResult, entries: read
 	}
 }
 
+/** For a port that shortens text: after its cut, the hook of `sec` does not know the rest of a value. */
+export function withoutSecrets(text: string) {
+	const { lib, every } = memory();
+	return lib && every.length > 0 ? hiderOf(lib, every).redact(text) : text;
+}
+
 /** `exec` with the values that the command names, and with clean output. No file of the whole output: it is not clean. */
 const cleanExec = (lib: Lib, exec: Exec, held: Redact.Entry[]): Exec => async (command, options, context) => {
 	const { spill: _spill, window: _window, onOutput, ...rest } = options ?? {};

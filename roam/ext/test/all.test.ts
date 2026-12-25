@@ -11,6 +11,7 @@ import { PROVE, secretsOf, sha } from "./secrets.ts";
 
 const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read", sec: undefined, lsp: undefined };
 const LSP_SERVER = fileURLToPath(new URL("./lsp-server.mjs", import.meta.url));
+const CUT = 300; // The characters of 1 message of lsp.
 type Port = keyof typeof PORTS;
 const VALUE = "hunter2-FAKE-9f8e7d6c5b4a";
 
@@ -29,6 +30,8 @@ async function works(t: TestContext, more: string[], off: Port[] = []) {
 		{ tool: "bash", args: { i, command: `echo "$SEC_K"; ${PROVE}; printf '0123456789%.0s' $(seq 2000)` } },
 		{ tool: "spy_strict", args: { i, word: "a" } },
 		{ tool: "write", args: { i, path: file("a.ts"), content: "error: wrong" } },
+		// lsp shortens this message inside the value.
+		{ tool: "write", args: { i, path: file("b.ts"), content: `error: ${"x".repeat(CUT - 9)} ${VALUE}` } },
 		...(off.includes("skill-filter") ? [] : [{ tool: "skill_search", args: { i, query: "notes" } }]),
 	];
 	const x = await open([callsAnswer(calls), "one", "two"], [plugin, ...more], (home) => {
@@ -59,6 +62,8 @@ async function works(t: TestContext, more: string[], off: Port[] = []) {
 		assert.ok(text("bash").startsWith(has("sec") ? `[sec:K]\n${sha(VALUE)}` : `\n${sha("")}`));
 		assert.equal(text("spy_strict"), has("intent") ? 'GOT {"word":"a"}' : text("spy_strict"));
 		assert.equal(/\[lsp\] typescript: .*1 errors, .*\n1:3 error wrong$/m.test(text("write")), has("lsp"));
+		const cut = textOf(results.filter(({ toolName }) => toolName === "write")[1]);
+		assert.equal(/x (.*)$/.exec(cut)?.[1], has("lsp") ? (has("sec") ? "[sec:K]" : VALUE.slice(0, 8)) : undefined, "no part of a value");
 		if (has("skill-filter")) assert.match(text("skill_search"), /^memory \(score/);
 		assert.equal(x.log(), "");
 	} finally {

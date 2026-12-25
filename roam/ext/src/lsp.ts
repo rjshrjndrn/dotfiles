@@ -201,7 +201,7 @@ function textOf(server: string, file: string, { result }: Answer, line: (text: s
 	return [`[lsp] ${server}: ${line(file)}: ${count}${TAIL}`, ...lines.slice(0, LINES), ...more].join("\n");
 }
 
-export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, clean = (text: string) => text, configs: Record<string, Config> = userServers()): Extension {
+export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, clean: (text: string) => string, configs: Record<string, Config> = userServers()): Extension {
 	const harness = self.registry(SessionHarness);
 	const processes = self.registry(MachineProcesses);
 	const servers = pool();
