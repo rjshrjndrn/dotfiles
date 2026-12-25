@@ -3,7 +3,7 @@ import * as pi from "@earendil-works/pi-coding-agent";
 import { actions } from "./actions.mjs";
 import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
-import { apply, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
+import { apply, CHANGES, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
 import { clean, historyEnd, line, messagesOf } from "./mirror.mjs";
 import { queued } from "./pump.mjs";
 
@@ -54,6 +54,15 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		...{ count: 0, armed: false },
 		set: (count) => Object.assign(held, { count, armed: count > 0 }),
 	};
+	/** `changing`: from the Enter of a command for another session until its end. No text goes to Roam then. */
+	const gate = { changing: false };
+	/** The session of each Enter that pi has: pi can give it to the next session. */
+	const enters = [];
+	const typed = (text) => enters.push({ text, session: !gate.changing && now.link.session });
+	const isMeantFor = (session) => (text) => {
+		const at = enters.findIndex((enter) => enter.text === text);
+		return at < 0 || enters.splice(at, 1)[0].session === session; // else it is from an extension
+	};
 	const giveBack = (text, why, mayBeSent = false) => {
 		back.push(text);
 		if (mayBeSent) held.set(held.count + 1);
@@ -73,7 +82,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const onStart = ({ reason }, ctx) => {
 		ui = ctx.ui;
 		ui.setEditorComponent((tui, theme, keybindings) => {
-			const editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, connected: () => agent.connected, does });
+			const editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does });
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())
@@ -97,6 +106,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 				request = Promise.withResolvers();
 				settle(value);
 			};
+			notice(CHANGES);
 			request.resolve({ session, done: ending(resolve), failed: ending(reject) });
 		});
 	const unconfirmed = () => {
@@ -134,16 +144,16 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
 		modelRuntime.getAvailableSnapshot = () => []; // pi offers them after "/model "
 		const [model] = modelRuntime.getAllModels("roam");
-		const told = { notice, unanswered, giveBack, known, moved: move };
+		const told = { notice, unanswered, giveBack, known, moved: move, gate };
 		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...told });
 		agent.streamFunction = blocked;
 		const before = (id) => ({ ...branches.target(id), text: textOf(sessionManager.getEntry(id).message) });
-		does = actions({ link, agent, notice, ui: () => ui, later: (text) => late.push(text), unconfirmed, go, before });
+		does = actions({ link, agent, notice, ui: () => ui, later: (text) => late.push(text), unconfirmed, go, before, gate, back });
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
 		});
-		joinRoam({ session, agent, link, notice, holdsBack });
+		joinRoam({ session, agent, link, notice, holdsBack, isMeant: isMeantFor(link.session) });
 		return { session, services, extensionsResult: resourceLoader.getExtensions(), diagnostics: services.diagnostics };
 	};
 	const sessionManager = pi.SessionManager.inMemory(cwd);
@@ -186,17 +196,13 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		/** The refused model calls of all sessions. */
 		blockedCalls: () => calls,
 		/** The texts that Roam did not confirm and the editor did not show. */
-		unsent: () => [...unanswered.values(), ...back],
+		unsent: () => [...unanswered.values(), ...back].filter(Boolean),
 		draft: () => ui.getEditorText(),
 		/** Resolves when another client moved the session to another branch. */
 		moved,
 		/** The id of the session on the screen. */
 		at: () => now.link.session,
 		wanted: () => request.promise,
-		settled() {
-			const why = unconfirmed();
-			if (why) throw new Error(why);
-		},
 		/** The screen of another session, from what `read` gave. Only the editor text stays. */
 		async change(screen) {
 			agent.end();

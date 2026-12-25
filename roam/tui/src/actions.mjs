@@ -1,6 +1,6 @@
 // What a command or a key of pi does on Roam: 1 call. The screen shows the new value only when Roam has it (agent.mjs).
 import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
-import { NO_LINK } from "./deny.mjs";
+import { CHANGES, NO_LINK } from "./deny.mjs";
 import { line } from "./mirror.mjs";
 
 /** [label, value] for each value. pi gives the label of a select back, so no 2 are equal. */
@@ -39,8 +39,8 @@ export function find(rows, words) {
 }
 
 /** What deny.mjs has as "roam". A command or a key gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. `unconfirmed()`: a refusal while a text waits for Roam. `go(id)`: to another session. `before(id)`: where the branch ends before a prompt of pi, and its text. */
-export function actions({ link, agent, notice, ui, later, unconfirmed, go, before }) {
-	const configure = (what, does, may = () => link.mayConfigure()) => async (words = "") => {
+export function actions({ link, agent, notice, ui, later, unconfirmed, go, before, gate, back }) {
+	const attempt = (what, does, may) => async (words = "") => {
 		await agent.moving; // a command typed during a move is for the new branch
 		if (!agent.connected) return notice(NO_LINK);
 		if (!may()) return notice(`You cannot ${what}: you have no right to configure this session.`);
@@ -51,12 +51,16 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 			else later(`The connection ended before Roam answered. Look if it did ${what}.`);
 		}
 	};
+	const configure = (what, does, may = () => link.mayConfigure()) => {
+		const act = attempt(what, does, may);
+		return async (words) => (gate.changing ? notice(CHANGES) : act(words));
+	};
 	/** The value of the row that the user means; undefined after Esc or a notice. */
 	const choose = async (what, rows, words) => {
 		const found = find(rows, words);
 		if (found.length === 0) return notice(`No ${what} has "${words}".`);
 		if (words && found.length === 1) return found[0][1];
-		const label = await ui().select(`Select the ${what}`, found.map(([text]) => text));
+		const label = await agent.orOver(ui().select(`Select the ${what}`, found.map(([text]) => text))); // pi drops it at a loss
 		return found.find(([text]) => text === label)?.[1];
 	};
 	const changeLevel = (does) =>
@@ -82,16 +86,20 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 	});
 	const compact = configure("compact the conversation", (words) => agent.compact(words || undefined));
 	const rename = configure("rename this session", (words) => agent.orFail(link.rename(line(words))), () => link.mayRename());
-	let leaving = false;
 	/** For a call that goes to another session. The run here goes on. */
-	const leave = (does) =>
-		configure("open another session", async (words) => {
-			if (leaving) return notice("The session changes now.");
+	const leave = (does) => {
+		const act = attempt("open another session", async (words) => {
 			const why = unconfirmed();
 			if (why) return notice(why);
-			leaving = true;
-			await does(words).finally(() => (leaving = false));
+			await does(words);
 		}, () => true);
+		// The gate closes in the step of the Enter. A text sent before that has no answer yet, so `unconfirmed` knows it.
+		return async (words) => {
+			if (gate.changing) return notice(CHANGES);
+			gate.changing = true;
+			await act(words).finally(() => (gate.changing = false));
+		};
+	};
 	const resume = leave(async (words) => {
 		const others = (await agent.orFail(link.sessions())).filter(({ workspace }) => workspace !== link.session);
 		if (others.length === 0) return notice("There is no other session.");
@@ -131,9 +139,9 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 			// Before the first prompt there is nothing to copy.
 			const make = place.at ? (...own) => link.fork(place, ...own) : link.makeSession;
 			if (!(await goToNew(command, make, unknown))) return;
-			// pi puts it in place of the editor text, also of a draft from the time of the change.
-			const selectedText = [place.text, ui().getEditorText()].filter(Boolean).join("\n\n");
-			Object.assign(result, { cancelled: false, selectedText });
+			// Not in the result: pi sets the editor after this, and takes no text from /clone.
+			back.unshift(place.text, ui().getEditorText());
+			result.cancelled = false;
 		})();
 		return result;
 	};

@@ -84,9 +84,6 @@ async function change(answer, then = () => {}) {
 			if (answer === "cut in the read" && link.session === "B") throw new Error("cut");
 			return link;
 		},
-		settled() {
-			if (answer === "a text waits") throw new Error("a text waits");
-		},
 		change: async ({ session }) => log.push(`change ${session}`),
 	};
 	const connect = async (session) => {
@@ -106,7 +103,7 @@ test("a change: the new screen first, then the old link closes; its close is no 
 	assert.deepEqual(await change("good"), steps);
 	assert.deepEqual(await change("good", (old) => old.cut()), steps);
 });
-for (const [answer, end] of [["refused", ["failed: no right"]], ["cut in the read", ["close B", "failed: cut"]], ["a text waits", ["close B", "failed: a text waits"]]])
+for (const [answer, end] of [["refused", ["failed: no right"]], ["cut in the read", ["close B", "failed: cut"]]])
 	test(`a change, ${answer}: the program stays on the old session, and a later loss attaches to it`, async () => {
 		assert.deepEqual(await change(answer), ["connect B", ...end]);
 		assert.deepEqual(await change(answer, (old) => old.cut()), ["connect B", ...end, "lose", "connect A", "show A"]);

@@ -4,7 +4,7 @@ import diagnostics from "node:diagnostics_channel";
 import { test } from "node:test";
 import { noFolder } from "./chat.mjs";
 import { slowTool } from "./fixture.ts";
-import { AGAIN, open } from "./live.mjs";
+import { AGAIN, CHANGES, open } from "./live.mjs";
 import { until } from "./terminal.mjs";
 
 const words = (label) => label.replace(/ · .*/, "");
@@ -28,9 +28,9 @@ test("/resume: the list has the other sessions, also of a project. A select goes
 	await s.enter("/resume project");
 	assert.equal(s.at(), inProject);
 	await s.enter("/resume Demo");
-	assert.deepEqual([s.shown(), s.at(), s.lists.length, s.notices], [["in A"], s.roam.session, 2, []]);
+	assert.deepEqual([s.shown(), s.at(), s.lists.length, s.notices], [["in A"], s.roam.session, 2, [CHANGES, CHANGES, CHANGES]]);
 	await s.enter("/resume nothing of this");
-	assert.deepEqual([s.at(), s.notices], [s.roam.session, ['No session has "nothing of this".']]);
+	assert.deepEqual([s.at(), s.notices.at(-1)], [s.roam.session, 'No session has "nothing of this".']);
 });
 test("/resume with no other session: a notice", async (t) => {
 	const s = await open(t, ["ONE"]);
@@ -45,7 +45,7 @@ test("/resume in a run: the run goes on, the new screen is idle, and the way bac
 	await s.enter("/resume B");
 	assert.deepEqual([s.session.isStreaming, s.running(), s.shown()], [false, true, []]);
 	await new Promise((r) => setTimeout(r, 200));
-	assert.deepEqual([s.session.isStreaming, s.running(), s.notices], [false, true, []]);
+	assert.deepEqual([s.session.isStreaming, s.running(), s.notices], [false, true, [CHANGES]]);
 	await s.enter("/resume Demo");
 	await until("the run is shown again", () => s.session.isStreaming);
 	assert.deepEqual(s.shown(), ["slow"]);
@@ -67,7 +67,7 @@ test("/new: a session beside this one, with its model and folder. 2 fast ones ma
 	assert.deepEqual([await s.saidIn(made), await s.saidIn(s.roam.session)], [["y"], ["in A"]]);
 	assert.equal(s.session.messages.at(-1).content[0].text, "ONE");
 	await until("Roam names it", () => s.sessionManager.getSessionName() === "y");
-	assert.deepEqual(s.notices, ["The session changes now."]);
+	assert.deepEqual(s.notices, [CHANGES, CHANGES]);
 });
 test("/new in a session without a folder: a new empty folder, and a notice", async (t) => {
 	const s = await open(t, ["ONE"]);
@@ -75,7 +75,7 @@ test("/new in a session without a folder: a new empty folder, and a notice", asy
 	await until("no folder", async () => (await s.live.link.folder()) === null);
 	await s.enter("/new");
 	assert.match((await s.live.link.folder()).folder, new RegExp(`${s.at()}$`));
-	assert.deepEqual(s.notices, ["The old session has no folder. This one works in a new empty folder."]);
+	assert.deepEqual(s.notices, [CHANGES, "The old session has no folder. This one works in a new empty folder."]);
 });
 test("/new in a session without a model: refused, and Roam has no new session", async (t) => {
 	const s = await open(t, ["ONE"]);
@@ -160,5 +160,5 @@ test("leak: each connection of 2 changes goes to Roam, 1 stays open, and no mode
 	assert.deepEqual([first, second, s.live.link].map((link) => link.isOpen()), [false, false, true]);
 	const roam = [s.roam.url, s.proxy.url].map((url) => new URL(url).host);
 	assert.deepEqual([...places].sort(), roam.sort());
-	assert.deepEqual([s.blockedCalls(), s.notices], [0, []]);
+	assert.deepEqual([s.blockedCalls(), s.notices], [0, [CHANGES, CHANGES]]);
 });

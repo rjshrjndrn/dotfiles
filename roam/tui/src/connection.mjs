@@ -11,7 +11,6 @@ export async function stayConnected({ link, connect, terminal, pause = sleep }) 
 			try {
 				next = await connect(wanted.session);
 				screen = await terminal.read(next);
-				terminal.settled(); // the user can send a text in the meantime
 			} catch (error) {
 				next?.close();
 				wanted.failed(error);

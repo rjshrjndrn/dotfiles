@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { requestsOf, slowTool, TREE } from "./fixture.ts";
-import { open as openLive } from "./live.mjs";
+import { CHANGES, open as openLive } from "./live.mjs";
 import { fork, select, until } from "./terminal.mjs";
 
 const NO_FORK = "This server has no fork. Use /tree for a branch in this session.";
@@ -27,7 +27,7 @@ test("/fork: the copy ends before the message, which is in the editor. The first
 	for (const text of ["first", "use the tool", "third"]) await s.session.prompt(text);
 	const before = await s.peer.history();
 	assert.equal((await fork(s, idOf(s, "third"))).cancelled, false);
-	assert.deepEqual([s.shown(), s.typed(), s.notices], [["first", "use the tool"], "third", []]);
+	assert.deepEqual([s.shown(), s.typed(), s.notices], [["first", "use the tool"], "third", [CHANGES]]);
 	assert.notEqual(s.at(), s.roam.session);
 	await until("the name", () => s.sessionManager.getSessionName() === "Demo (fork)");
 	assert.deepEqual(await s.live.link.folder(), await s.peer.folder());
@@ -141,7 +141,7 @@ test("a lost answer: a notice after the new attach, the old session with the dra
 	await new Promise((r) => setTimeout(r, 300));
 	assert.deepEqual(await sessions(s), ["Demo", "Demo (fork)"]);
 	const { workspace } = (await s.peer.sessions()).find(({ name }) => name === "Demo (fork)");
-	assert.deepEqual(await s.saidIn(workspace), ["first"]);
+	await until("the whole copy", async () => (await s.saidIn(workspace)).join() === "first");
 });
 for (const [what, code, notice] of [
 	["an error after the make", "roamtui.tree.unknown", UNKNOWN],
@@ -169,7 +169,7 @@ test("the copy is there and its attach fails: the notice, and the old session go
 		throw Object.assign(new Error("no attach"), { code: "forbidden" });
 	};
 	assert.equal((await fork(s)).cancelled, true);
-	assert.deepEqual([s.notices, s.at()], [[UNKNOWN], s.roam.session]);
+	assert.deepEqual([s.notices, s.at()], [[CHANGES, UNKNOWN], s.roam.session]);
 	await s.session.prompt("still here");
 	assert.deepEqual(s.shown(), ["first", "still here"]);
 });

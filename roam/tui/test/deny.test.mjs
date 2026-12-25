@@ -63,7 +63,7 @@ function typed(text, key, connected = true) {
 	const does = Object.fromEntries(Object.keys(actions({})).map((name) => [name, (words) => got.push([name, words])]));
 	const back = [];
 	const held = { count: 0, set() {} };
-	const editor = new deny.RoamEditor(...SCREEN, { notice: (why) => got.push(["notice", why]), back, held, connected: () => connected, does });
+	const editor = new deny.RoamEditor(...SCREEN, { notice: (why) => got.push(["notice", why]), back, held, shut: () => (connected ? undefined : deny.NO_LINK), typed() {}, does });
 	editor.onSubmit = (own) => got.push(["pi's Enter", own]);
 	editor.onAction("app.message.followUp", () => got.push(["queue", editor.getText()]));
 	editor.setText(text);

@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { apply, NO_LINK, SESSION } from "./deny.mjs";
+import { apply, CHANGES, NO_LINK, SESSION } from "./deny.mjs";
 import { clean, messagesOf } from "./mirror.mjs";
 import { Pump } from "./pump.mjs";
 
@@ -50,6 +50,7 @@ export class RoamAgent {
 	/** The last notice of withdrawn texts, by branch. A new screen has none, so this is not in `known`. */
 	#told = new Map();
 	#known;
+	#gate;
 	/** Stops and moves of this terminal that go on. */
 	#open = 0;
 	#queue = Promise.resolve();
@@ -59,13 +60,14 @@ export class RoamAgent {
 	/**
 	 * `unanswered`: texts without an answer from Roam, by request id. `giveBack(text, why, mayBeSent)`: to the editor. `known`: what
 	 * the user knows of the branches, also from before a loss: the last run, the entries. `moved()`:
-	 * another client moved the session to another branch.
+	 * another client moved the session to another branch. `gate.changing`: a change of the session goes on.
 	 */
-	constructor({ link, key, branches, model, sessionManager, notice, unanswered, giveBack, known, moved }) {
+	constructor({ link, key, branches, model, sessionManager, notice, unanswered, giveBack, known, moved, gate }) {
 		this.#link = link;
 		this.#notice = (text) => this.over || notice(text);
 		this.#known = known;
 		this.#moved = moved;
+		this.#gate = gate;
 		this.#unanswered = unanswered;
 		this.#giveBack = giveBack;
 		this.#key = key;
@@ -86,8 +88,9 @@ export class RoamAgent {
 		return () => this.#listeners.delete(listener);
 	}
 	async prompt(messages) {
+		const { shut } = this;
 		const sent = this.#send(textOf(messages), "followUp");
-		if (this.connected) this.#show(() => this.#pump.start());
+		if (!shut) this.#show(() => this.#pump.start());
 		await this.orOver(sent);
 		await this.waitForIdle();
 	}
@@ -118,8 +121,13 @@ export class RoamAgent {
 	get connected() {
 		return !this.over && this.#link.isOpen();
 	}
-	/** Enter without a connection. */
-	refuse = (text) => this.#giveBack(text, NO_LINK);
+	/** Why nothing can go to Roam now; undefined if it can. */
+	get shut() {
+		if (this.#gate.changing) return CHANGES;
+		if (!this.connected) return NO_LINK;
+	}
+	/** An Enter that cannot go to Roam. */
+	refuse = (text) => this.#giveBack(text, this.shut ?? "Not sent: the session changed after its Enter.");
 	/** Esc goes through `session.abort`; pi calls this one only when it throws the session away. */
 	abort() {}
 	async continue() {}
@@ -321,7 +329,7 @@ export class RoamAgent {
 
 	/** Sends a text 1 time. It never fails: a text without an answer goes to the editor, or waits in `unanswered`. */
 	async #send(text, whenBusy) {
-		if (!this.connected) return this.refuse(text);
+		if (this.shut) return this.refuse(text);
 		const id = randomUUID();
 		// The end of this send belongs to the branch that it went to.
 		const [key, pump] = [this.#key, this.#pump];
@@ -382,7 +390,7 @@ export class RoamAgent {
 }
 
 /** Joins a real AgentSession to its RoamAgent: the "roam" members of deny.mjs, and the refusals. */
-export function joinRoam({ session, agent, link, notice, holdsBack }) {
+export function joinRoam({ session, agent, link, notice, holdsBack, isMeant }) {
 	const own = {
 		prompt: session.prompt.bind(session),
 		waitForIdle: session.waitForIdle.bind(session),
@@ -396,9 +404,10 @@ export function joinRoam({ session, agent, link, notice, holdsBack }) {
 	}
 	// Such a run can start just before a prompt: then the prompt steers, and does not fail.
 	session.prompt = async (text, options) => {
-		if (agent.connected && holdsBack(text)) return;
+		const meant = isMeant(text);
+		if (meant && !agent.shut && holdsBack(text)) return;
 		await agent.moving; // a text typed during a move goes to the new branch
-		if (!agent.connected) return agent.refuse(text);
+		if (!meant || agent.shut) return agent.refuse(text);
 		return own.prompt(text, { streamingBehavior: "steer", ...options });
 	};
 	session.waitForIdle = async () => {
@@ -410,7 +419,7 @@ export function joinRoam({ session, agent, link, notice, holdsBack }) {
 	session.clearQueue = () => ({ steering: [], followUp: [] });
 
 	const cannotMove = () => {
-		if (!agent.connected) return NO_LINK;
+		if (agent.shut) return agent.shut;
 		if (!agent.hasTree) return "This Roam server has no tree plugin.";
 		if (!link.tree.mayMove()) return "You cannot move this session: you have no right to configure it.";
 	};

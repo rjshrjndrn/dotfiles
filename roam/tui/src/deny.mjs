@@ -70,6 +70,7 @@ export const KEYS = {
 };
 
 export const NO_LINK = "No connection to Roam.";
+export const CHANGES = "The session changes now.";
 
 /** Puts the refusals of `table` in place of the members of `target`. */
 export function apply(target, table, notice) {
@@ -93,12 +94,12 @@ export function refusedInput(text) {
 /**
  * pi's editor with the refused commands and keys stopped before pi sees them. The members alone are not enough: pi
  * shows "Session name set" after a refused `setSessionName`. `back`: texts that go before the draft. `held`: how many
- * texts in the editor Roam did not confirm. `connected()`: there is a link to Roam. `does`: the actions of actions.mjs.
+ * texts in the editor Roam did not confirm. `shut()`: why nothing can go to Roam now. `typed`: takes each text that goes to pi. `does`: the actions of actions.mjs.
  */
 export class RoamEditor extends CustomEditor {
 	#back;
 	#held;
-	constructor(tui, theme, keybindings, { notice, back, held, connected, does }) {
+	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does }) {
 		super(tui, theme, keybindings);
 		this.#back = back;
 		this.#held = held;
@@ -108,10 +109,13 @@ export class RoamEditor extends CustomEditor {
 			if (why) return notice(why);
 			const [, word, words] = text.trim().match(/^(\S*)\s*(.*)$/s);
 			if (COMMANDS[word] === "roam") {
-				if (words && !connected()) back.push(text);
+				if (words && shut()) back.push(text);
 				return does[word](words);
 			}
-			if (COMMANDS[word] !== "read" || !words) return submit(text);
+			if (COMMANDS[word] !== "read" || !words) {
+				if (word && !COMMANDS[word]) typed(text.trim());
+				return submit(text);
+			}
 			back.push(text); // pi sends such a text to the model
 			notice(`${word} takes no words.`);
 		};
@@ -121,7 +125,7 @@ export class RoamEditor extends CustomEditor {
 		});
 		let escape;
 		const onEscape = () => {
-			if (!connected()) notice(NO_LINK);
+			if (shut() === NO_LINK) notice(NO_LINK);
 			escape();
 		};
 		Object.defineProperty(this, "onEscape", { get: () => escape && onEscape, set: (handler) => (escape = handler) });

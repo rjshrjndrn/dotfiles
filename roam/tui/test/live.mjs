@@ -8,6 +8,7 @@ import { openTerminal, said, until } from "./terminal.mjs";
 
 const LOST = "The connection to Roam is lost. Trying again.";
 export const AGAIN = "Connected again.";
+export const CHANGES = "The session changes now.";
 export const UNCONFIRMED =
 	"Roam did not confirm 1 messages. They can still come. Look in the session before you send them again.";
 
