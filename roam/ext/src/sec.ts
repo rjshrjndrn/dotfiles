@@ -39,6 +39,19 @@ const Stored = defineDoc<{ names: string[] }>({
 	checkpointWhen: () => true,
 });
 
+const NOTE = extPlugin.id("secret");
+/** The names of the session, and those in a note on this branch: a copy of a session has only the notes. */
+async function namesOf(api: ToolExecutionApi, context: Context) {
+	const names = new Set((await api.snapshot(Stored, context))?.names);
+	let cursor: object | undefined;
+	do {
+		const page = await api.commit((tx) => tx.scanEntries({ conversationId: api.conversationId }, 100, cursor as never), context);
+		for (const { kind, data } of page.items) if (kind === NOTE) names.add((data as { name: string }).name);
+		cursor = page.next;
+	} while (cursor);
+	return names;
+}
+
 /** What Roam does with the output of a command: its `sanitizeOutput` has no public name. A test compares them. */
 const ESCAPES = /\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\x1b[\x20-\x2f]*[\x30-\x7e]/g;
 export const plain = (text: string) => text.replace(ESCAPES, "").replace(/[\x00-\x08\x0b-\x1f\ufff9-\ufffb]/g, "");
@@ -112,7 +125,7 @@ export function sec(name: string): Extension {
 	const bash = wrapTool({ name: "bash" } as Tool, (base) => ({
 		...base,
 		execute: async (args: { command: string }, api: ToolExecutionApi, context: Context) => {
-			const names = args.command.includes("SEC_") ? ((await api.snapshot(Stored, context))?.names ?? []) : [];
+			const names = args.command.includes("SEC_") ? await namesOf(api, context) : [];
 			const { held, every } = memory();
 			const [lost] = lib.referencedNames(args.command, names).filter((used) => !held.has(used));
 			if (lost) throw new Error(`secret ${lost} lost: /cc ${lost}`);
@@ -178,7 +191,7 @@ export function secrets(harness: Registry<OpenHarness | undefined>, settings: Re
 			}, context);
 			held.set(name, value); // after its name is stored: a stop here loses the value, not the name
 			const model = [{ role: "user" as const, content: [{ type: "text" as const, text: note(name) }], timestamp: Date.now() }];
-			await (await durable.conversation(main, context))?.submit({ type: "write", entry: { kind: extPlugin.id("secret"), data: { name }, model } }, context);
+			await (await durable.conversation(main, context))?.submit({ type: "write", entry: { kind: NOTE, data: { name }, model } }, context);
 			return null;
 		},
 		remove: async ({ name }: { name: string }, context: Context) => {

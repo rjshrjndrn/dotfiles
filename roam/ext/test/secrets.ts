@@ -6,11 +6,17 @@ import { Secrets } from "../contract.ts";
 import { until } from "./open.ts";
 
 // biome-ignore-start lint/suspicious/noExplicitAny: a test client that reads Roam's values as plain data
-export async function secretsOf(roam: { url: string; session: string; token: string }, token = roam.token) {
+type Roam = { url: string; session: string; token: string };
+export async function hostOf(roam: Roam, token = roam.token) {
 	const host = createHost({ onError: () => {} });
 	await host.load([], context);
 	const socket = new WebSocket(roam.url, { headers: { authorization: `Bearer ${token}` } });
 	host.connect(webSocketLink(socket as any), { principal: { kind: "server" } } as any, context);
+	return { host, socket };
+}
+
+export async function secretsOf(roam: Roam, token = roam.token) {
+	const { host, socket } = await hostOf(roam, token);
 	const held: any = host.hold(Secrets, { session: roam.session } as any, context);
 	await until("the secrets", () => held.state.value.kind === "live");
 	return {

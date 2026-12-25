@@ -4,14 +4,17 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { sanitizeOutput } from "@earendil-works/chord/output";
 import * as names from "../../../pi/.pi/agent/sec-lib/names.ts";
 import * as redact from "../../../pi/.pi/agent/sec-lib/redact.ts";
 import * as spawn from "../../../pi/.pi/agent/sec-lib/spawn.ts";
 import { cleaner, cleanResult as cleanOf, type Lib, memory, plain } from "../src/sec.ts";
+import { Fill, Fork } from "../../tree/contract.ts";
+import { TREE } from "../../tui/test/fixture.ts";
 import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
-import { PROVE, secretsOf, sha } from "./secrets.ts";
+import { hostOf, PROVE, secretsOf, sha } from "./secrets.ts";
 
 const V = "hunter2-FAKE-9f8e7d6c5b4a";
 const INNER = "FAKE-9f8e7d6c";
@@ -125,7 +128,7 @@ test("a value that is replaced or removed during a slow print stays hidden", asy
 	const W = "second-FAKE-value-77";
 	const slow = `echo "$SEC_K"; echo go > ready; until [ -e next ]; do sleep 0.05; done; echo "$SEC_K"`;
 	const where = bash("pwd");
-	const x = await withSecret(t, [where, "0", bash(slow), "1", bash(`rm next ready; echo "$SEC_K" > old; ${PROVE}`), "2", bash(slow), "3", bash(`cat old; sleep 0.5; ${PROVE}`), "4"]);
+	const x = await withSecret(t, [where, "0", bash(slow), "1", bash(`rm next ready; echo "$SEC_K" > old; ${PROVE}`), "2", bash(slow), "3", bash("cat old; sleep 0.5"), "4", bash(PROVE), "5"]);
 	await x.say("where");
 	const folder = (await last(x)).trim();
 	const during = async (text: string, act: () => Promise<unknown>) => {
@@ -146,8 +149,10 @@ test("a value that is replaced or removed during a slow print stays hidden", asy
 	const live: string[] = [];
 	await (await x.on(x.roam.session)).link.onView((view: unknown) => live.push(JSON.stringify(view)));
 	await x.say("after the removal");
-	assert.equal((await last(x)).trim(), `[sec:K]\n${sha("")}`);
+	assert.equal((await last(x)).trim(), "[sec:K]");
 	assert.ok(live.some((view) => view.includes("sleep 0.5")) && !live.some((view) => view.includes(W)), "also in the live output");
+	await x.say("the removed name");
+	assert.match(await last(x), /secret K lost: \/cc K/, "the model still reads the note with the name");
 });
 
 test("after a stop of the worker, a command with a lost name does not start", async (t) => {
@@ -169,13 +174,49 @@ test("after a stop of the worker, a command with a lost name does not start", as
 	assert.match(await last(x), new RegExp(sha(V)));
 });
 
-test("a subagent gets the value, and its output is clean", async (t) => {
-	const spawn = callAnswer("codemode", { code: `try { ${SPAWN} } catch { return "a subagent starts no other one" }` });
-	const x = await withSecret(t, [bash(`${PROVE}; echo "$SEC_K"`), spawn, "end"]);
+test("in a copy of the session, a command with the name does not start", async (t) => {
+	const many = bash("true");
+	const x = await withSecret(t, [many, "1", bash("touch started; echo $SEC_K"), "2", bash("ls started; echo plain"), "3"], [EXT, TREE]);
 	await x.secrets.put("K", V);
-	await x.say("start");
-	const child = x.requests().find(({ conversation }) => conversation !== x.link.main())?.conversation;
-	assert.equal(textOf((await x.results(child))[0]).trim(), `${sha(V)}\n[sec:K]`);
+	await x.say("one");
+	const { host, socket } = await hostOf(x.roam);
+	t.after(() => socket.close());
+	const { fork } = (await host.get(Fork, {}, context)) as unknown as { fork(copy: object, ctx: unknown): Promise<{ session: string }> };
+	const input = { model: x.roam.model, location: undefined, nameFromFirstMessage: true, shared: false };
+	const at = await x.link.newest();
+	const { session } = await fork({ session: x.roam.session, conversation: x.link.main(), at, name: "copy", input }, context);
+	const copy = await x.on(session);
+	await copy.say("two");
+	assert.match(await last(copy), /secret K lost: \/cc K/);
+	await copy.say("three");
+	assert.match(await last(copy), /cannot access[^]*plain/);
+
+	const long = await x.roam.make("long copy");
+	const note = { kind: "roamtui.ext.secret", data: { name: "K" } };
+	const entries = [note, ...Array.from({ length: 250 }, (_, n) => ({ kind: "test.entry", data: n }))];
+	await x.roam.asServer(async (ctx) => ((await ctx.get(Fill, { session: long } as never)) as unknown as { fill(copy: object, ctx: unknown): Promise<void> }).fill({ entries }, ctx));
+	const other = await x.on(long);
+	await other.say("one");
+	await other.say("two");
+	assert.match(await last(other), /secret K lost: \/cc K/);
+});
+
+test("a subagent gets the value, its output is clean, and it does not start with a lost name", async (t) => {
+	const spawn = callAnswer("codemode", { code: SPAWN });
+	const x = await withSecret(t, [bash(`${PROVE}; echo "$SEC_K"`), "1", spawn, "2", spawn, "3"]); // a subagent has the same answers from the start
+	await x.secrets.put("K", V);
+	const child = async () => {
+		const id = x.requests().findLast(({ conversation }) => conversation !== x.link.main())?.conversation;
+		return textOf((await x.results(id))[0]).trim();
+	};
+	await x.say("one");
+	await x.say("two");
+	assert.equal(await child(), `${sha(V)}\n[sec:K]`);
+	const worker = x.worker();
+	process.kill(worker);
+	await until("the end of the worker", () => !x.alive(worker));
+	await x.say("three");
+	assert.match(await child(), /secret K lost: \/cc K/);
 });
 
 test("a viewer and a participant cannot give, remove or list", async (t) => {
