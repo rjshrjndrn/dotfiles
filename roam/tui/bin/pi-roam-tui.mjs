@@ -30,6 +30,9 @@ if (!args.url || !token || !(args.session || process.stdin.isTTY)) stop(USAGE);
 // pi reads its folder when it loads, so this comes before its import. The user's own pi folder stays out.
 const temp = mkdtempSync(join(tmpdir(), "pi-roam-tui-"));
 process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
+// Without these, a signal ends the program and leaves the folder. From its screen on, pi has its own.
+const early = Object.entries({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }).map(([signal, code]) => [signal, () => process.exit(code)]);
+for (const [signal, quit] of early) process.on(signal, quit);
 const [cwd, agentDir] = ["roam", "agent"].map((name) => join(temp, name));
 for (const dir of [cwd, agentDir]) mkdirSync(dir);
 let own = {};
@@ -64,6 +67,7 @@ process.on("exit", () => {
 		console.error(`Roam did not confirm this message. Look in the session before you send it again:\n${clean(text)}`);
 });
 const mode = new InteractiveMode(terminal.runtime);
+for (const [signal, quit] of early) process.off(signal, quit);
 await mode.init();
 /** The program ends by itself. The user did not choose it, so the text in the editor must not go. */
 const end = async (text) => {

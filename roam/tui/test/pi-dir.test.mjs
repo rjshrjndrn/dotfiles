@@ -1,8 +1,12 @@
 // What `--pi-dir` takes from the user's own pi folder, and what it leaves there.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { takeFrom } from "../src/pi-dir.mjs";
 import { BARE, openTerminal } from "./terminal.mjs";
@@ -96,3 +100,25 @@ test("--pi-dir: a folder without the right to read is an error with the cause", 
 		chmodSync(his, 0o700);
 	}
 });
+
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]])
+	test(`${signal} while Roam is silent at the start: exit ${code}, and the copy of his keys is gone`, async (t) => {
+		const [his, , root] = folders(t, { "keybindings.json": KEYS });
+		const silent = createServer(() => {}).listen(0, "127.0.0.1");
+		t.after(() => silent.close());
+		await once(silent, "listening");
+		const temp = join(root, "temp");
+		mkdirSync(temp);
+		const bin = fileURLToPath(new URL("../bin/pi-roam-tui.mjs", import.meta.url));
+		const args = [bin, "--url", `ws://127.0.0.1:${silent.address().port}/chord`, "--session", "x", "--pi-dir", his];
+		const connected = once(silent, "connection");
+		const child = spawn(process.execPath, args, { env: { ...process.env, TMPDIR: temp, PI_ROAM_TOKEN: "x" }, stdio: "ignore" });
+		const ended = once(child, "exit");
+		const [socket] = await connected;
+		t.after(() => socket.destroy());
+		const copy = () => readdirSync(temp, { recursive: true }).some((name) => name.endsWith("keybindings.json"));
+		assert.ok(copy());
+		child.kill(signal);
+		assert.deepEqual(await ended, [code, null]);
+		assert.deepEqual(readdirSync(temp).filter((name) => name.startsWith("pi-roam-tui-")), []);
+	});
