@@ -33,15 +33,22 @@ function checkAddress(url) {
 		throw new Error(`${protocol}//${hostname} sends the token without encryption. Use wss:// for another machine.`);
 }
 
-/** Connects and finds the main conversation. */
-export async function attach({ url, token, session, timeout = 15_000 }) {
+/** Trying again helps, but not after a refusal: the token or the right is not good. */
+const attachError = (text, refused) => Object.assign(new Error(text), { refused });
+
+/**
+ * Connects and finds the main conversation. An error has `refused`. `heartbeat`: how long a silent link is good; after
+ * `ping` ms (15 s) this side asks, and after `close` ms (30 s) the link is lost.
+ */
+export async function attach({ url, token, session, timeout = 15_000, heartbeat }) {
 	checkAddress(url);
 	let lastError;
 	const onError = (error) => (lastError = error?.error ?? error);
-	const host = v1.createHost({ onError });
+	const host = v1.createHost({ onError, heartbeat });
 	await host.load([], ctx);
 	const headers = { authorization: `Bearer ${token}` };
-	const socket = new WebSocket(url, v1.LINK_PROTOCOL, { headers });
+	// On a dead network no close frame comes back, so do not wait long for it.
+	const socket = new WebSocket(url, v1.LINK_PROTOCOL, { headers, closeTimeout: 1000 });
 	socket.addEventListener("error", onError);
 	const closed = new Promise((resolve) => socket.addEventListener("close", () => resolve()));
 	host.connect(v1.webSocketLink(socket), { principal: { kind: "server" } }, ctx);
@@ -50,10 +57,18 @@ export async function attach({ url, token, session, timeout = 15_000 }) {
 		new Promise((resolve, reject) => follow(member, (v) => ready(v) && resolve(v), onError).catch(reject));
 	let main;
 	let changed = () => {};
+	const { promise: denied, reject: deny } = Promise.withResolvers();
+	const hold = (type, params) => {
+		const ref = host.hold(type, params, ctx);
+		const look = ({ cause }) =>
+			cause?.kind === "denied" && deny(attachError(`Roam did not open the session ${session}: ${cause.error.message}`, true));
+		follow(ref.state, look, onError).catch(onError);
+		return ref;
+	};
 	const open = async () => {
-		const things = host.hold(v1.ThingsList, { workspace: session, kind: AgentKind.name, from: "" }, ctx);
+		const things = hold(v1.ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 		const { rows } = await first(things.list, (list) => list.rows.length > 0);
-		const agent = host.hold(AgentKind.contract, { workspace: session, thing: v1.idOf(AgentKind, rows[0]) }, ctx);
+		const agent = hold(AgentKind.contract, { workspace: session, thing: v1.idOf(AgentKind, rows[0]) });
 		await first(agent.main, (key) => {
 			main = key;
 			changed();
@@ -63,20 +78,21 @@ export async function attach({ url, token, session, timeout = 15_000 }) {
 	let timer;
 	const late = new Promise((_, reject) => {
 		const why = () => (lastError ? `: ${lastError.message ?? lastError}` : "");
-		timer = setTimeout(() => reject(new Error(`Roam did not open the session ${session}${why()}`)), timeout);
+		timer = setTimeout(() => reject(attachError(`Roam did not open the session ${session}${why()}`, false)), timeout);
 	});
 	const lost = closed.then(() => {
-		throw new Error("Roam closed the connection. Check --url and PI_ROAM_TOKEN.");
+		const wrongToken = lastError?.message === "Unexpected server response: 401";
+		throw attachError("Roam closed the connection. Check --url and PI_ROAM_TOKEN.", wrongToken);
 	});
 	try {
-		await Promise.race([open(), late, lost]);
+		await Promise.race([open(), denied, late, lost]);
 	} catch (error) {
 		socket.close();
 		throw error;
 	} finally {
 		clearTimeout(timer);
 	}
-	lost.catch(() => {}); // later, the caller looks at `closed`
+	for (const later of [lost, denied]) later.catch(() => {}); // the caller looks at `closed`
 
 	/** One conversation of the session. */
 	const conversationOf = (key) => {
