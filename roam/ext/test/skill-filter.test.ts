@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { discoverAndLoadExtensions } from "@earendil-works/pi-coding-agent";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import * as filter from "../../../pi/.pi/agent/skill-filter-lib/filter.ts";
-import { shortList } from "../src/skill-filter.ts";
-import { copyOfExt, open, SPAWN, textOf, until } from "./open.ts";
+import { DESCRIPTION, parameters, shortList } from "../src/skill-filter.ts";
+import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
 
 const SKILLS = {
 	memory: "Search old sessions & notes",
@@ -155,4 +156,14 @@ test("skill-filter: a section with a new form passes whole, with 1 line in the l
 	];
 	for (const text of odd) assert.deepEqual(list(text, "/"), { text, hidden: [] }, text);
 	assert.equal(log.mock.callCount(), 1);
+});
+
+test("skill-filter: the model reads the words and the arguments of the pi extension", async (t) => {
+	process.env.SKILL_FILTER_CONFIG = join(EXT, "no such file");
+	t.after(() => delete process.env.SKILL_FILTER_CONFIG);
+	const { extensions, errors } = await discoverAndLoadExtensions([join(EXT, "../../pi/.pi/agent/extensions/skill-filter.ts")], EXT, EXT);
+	assert.deepEqual(errors, []);
+	const theirs = extensions[0].tools.get("skill_search")?.definition;
+	assert.equal(DESCRIPTION, theirs?.description);
+	assert.deepEqual(parameters, JSON.parse(JSON.stringify(theirs?.parameters)));
 });

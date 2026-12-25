@@ -34,6 +34,19 @@ export function shortList({ alwaysLoadFor, pointerLine, selectSkills, unknownNam
 	};
 }
 
+/** This and `parameters` are copies: the pi extension does not export them. A test compares them. */
+export const DESCRIPTION =
+	"Search the skills that are hidden in this project by plain words about the task. " +
+	"Returns the best matches with name, score, SKILL.md path and description. Read the SKILL.md to use a skill.";
+export const parameters = {
+	type: "object",
+	properties: {
+		query: { type: "string", description: "Plain words about the task, e.g. 'youtube transcript' or 'swing breakout scan'" },
+		limit: { type: "integer", minimum: 1, maximum: 20, description: "Most results (default 5)" },
+	},
+	required: ["query"],
+};
+
 export function skillFilter(name: string): Extension {
 	const { loadStrictConfig } = library("skill-filter-lib/config.ts") as typeof Config;
 	const filter = library("skill-filter-lib/filter.ts") as typeof Filter;
@@ -43,18 +56,9 @@ export function skillFilter(name: string): Extension {
 
 	const search = defineTool({
 		name: "skill_search",
-		description:
-			"Search the skills that are hidden in this project by plain words about the task. " +
-			"Returns the best matches with name, score, SKILL.md path and description. Read the SKILL.md to use a skill.",
+		description: DESCRIPTION,
 		direct: true,
-		parameters: {
-			type: "object",
-			properties: {
-				query: { type: "string", description: "Plain words about the task, e.g. 'youtube transcript' or 'swing breakout scan'" },
-				limit: { type: "integer", minimum: 1, maximum: 20, description: "Most results (default 5)" },
-			},
-			required: ["query"],
-		},
+		parameters,
 		execute: async ({ query, limit }: { query: string; limit?: number }, api: ToolExecutionApi, context: Context) => {
 			// Roam's list as it is now: it survives a stop of the worker, and it has only what this conversation may use.
 			const text = await roams?.render({ conversationId: api.conversationId, env: api.env } as never, context);
