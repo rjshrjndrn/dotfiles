@@ -106,11 +106,11 @@ after(() => {
 
 type Fetch = typeof fetch;
 /** Calls the tool without Roam. `env` is where the agent works; `send` stands for the machine there. */
-async function get(url: string, { timeout, signal, send = fetch }: { timeout?: number; signal?: AbortSignal; send?: Fetch } = {}) {
+async function get(url: string, { timeout, signal, send = fetch, clean = (text) => text }: { timeout?: number; signal?: AbortSignal; send?: Fetch; clean?: (text: string) => string } = {}) {
 	const env = {};
 	const asked: unknown[] = [];
 	const machine = { fetch: (from: unknown, context: unknown) => (asked.push(from, context), send) };
-	const [tool] = webFetch("test", { value: machine } as never).tools as unknown as { execute: (args: object, api: object, context: object) => Promise<{ output: { text: string }[] }> }[];
+	const [tool] = webFetch("test", { value: machine } as never, clean).tools as unknown as { execute: (args: object, api: object, context: object) => Promise<{ output: { text: string }[] }> }[];
 	const context = { abortSignal: signal };
 	const { output } = await tool.execute({ url: url.startsWith("/") ? site + url : url, timeout }, { env }, context);
 	assert.deepEqual(asked, [env, context]);
@@ -184,6 +184,13 @@ test("web_fetch: at most 50 KB of text, and it says so", async () => {
 	const endless = await get("/endless");
 	assert.equal(endless, `${"0123456789abcdef".repeat((50 * KB) / 16)}\n${CUT}`);
 	await until("the end of the request", () => at("/endless")?.closed);
+});
+
+test("web_fetch: a secret value is cleaned before each cut", async () => {
+	const clean = (text: string) => text.replaceAll("hunter2-FAKE", "***");
+	const send = (status: number, before: number) => (async () => new Response(`${"a".repeat(before)}hunter2-FAKE`, { status, headers: { "content-type": "text/plain" } })) as Fetch;
+	assert.equal(await get("/", { clean, send: send(200, 50 * KB - 3) }), `${"a".repeat(50 * KB - 3)}***`);
+	await assert.rejects(get("/", { clean, send: send(404, 297) }), { message: `HTTP 404, the start of the body: ${"a".repeat(297)}***` });
 });
 
 test("web_fetch: a hostile page of 10 MB does not block the worker", async () => {

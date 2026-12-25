@@ -24,7 +24,7 @@ export default defineFacet((host) => {
 			acm: (name) => acm(name),
 			sec,
 			lsp: (name) => lsp(name, self, withoutSecrets),
-			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches)),
+			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches), withoutSecrets),
 		};
 		const made = Object.entries(ports).flatMap(([port, make]) => safe(port, () => [make(extPlugin.id(port))], port === "sec" ? [secIsOff(extPlugin.id(port))] : []));
 		self.contribute(HarnessPlugins, made);

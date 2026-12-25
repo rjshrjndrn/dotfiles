@@ -31,7 +31,8 @@ function plain(html: string) {
 		.split("\n").map((line) => line.trimEnd()).filter(Boolean).join("\n");
 }
 
-async function read(answer: Response) {
+/** `clean` takes the secrets out before a cut: after it, nobody knows the rest of one. */
+async function read(answer: Response, clean: (text: string) => string) {
 	const type = answer.headers.get("content-type") ?? "";
 	if (!TEXT_TYPE.test(type)) {
 		await answer.body?.cancel();
@@ -45,7 +46,7 @@ async function read(answer: Response) {
 	const label = /charset=["']?([\w-]+)/i.exec(type) ?? (html && META_CHARSET.exec(page.toString("latin1", 0, 1024)));
 	const text = (await (async () => new TextDecoder(label ? label[1] : "utf-8"))().catch(() => new TextDecoder())).decode(page);
 	if (text.includes("\0")) throw new Error(`not text: ${type}`);
-	const bytes = Buffer.from(html ? plain(text) : text);
+	const bytes = Buffer.from(clean(html ? plain(text) : text));
 	return new TextDecoder().decode(bytes.subarray(0, MAX_TEXT), { stream: true }) + (size > MAX_PAGE || bytes.length > MAX_TEXT ? CUT : "");
 }
 
@@ -53,14 +54,14 @@ async function read(answer: Response) {
 const explain = (what: string) => (error?: { cause?: { code?: string; message?: string } }) =>
 	Promise.reject(error?.cause ? new Error(`${what}: ${error.cause.code ?? error.cause.message}`) : error);
 
-export function webFetch(name: string, machine: { readonly value: MachineFetcher }): Extension {
+export function webFetch(name: string, machine: { readonly value: MachineFetcher }, clean: (text: string) => string): Extension {
 	const execute = async ({ url, timeout = 30 }: { url: string; timeout?: number }, { env }: ToolExecutionApi, context: Context) => {
 		if (!/^https?:$/.test(new URL(url).protocol)) throw new Error("only http and https");
 		const signal = AbortSignal.any([AbortSignal.timeout(timeout * 1000), context.abortSignal ?? []].flat());
 		const answer = await machine.value.fetch(env as never, context)(url, { signal, headers: { accept: "text/markdown, */*;q=0.9" } })
 			.catch(explain("fetch failed"));
-		if (!answer.ok) throw new Error(`HTTP ${answer.status}, the start of the body: ${(await read(answer).catch(() => "")).slice(0, 300)}`);
-		return { output: [{ type: "text" as const, text: await read(answer).catch(explain("the page broke off")) }] };
+		if (!answer.ok) throw new Error(`HTTP ${answer.status}, the start of the body: ${(await read(answer, clean).catch(() => "")).slice(0, 300)}`);
+		return { output: [{ type: "text" as const, text: await read(answer, clean).catch(explain("the page broke off")) }] };
 	};
 	const parameters = { type: "object", properties: { url: { type: "string" }, timeout: { type: "number", maximum: 120 } }, required: ["url"] };
 	const description = "Read a web page or text file by its http or https address: at most 50 KB, HTML without tags. timeout: seconds, default 30.";
