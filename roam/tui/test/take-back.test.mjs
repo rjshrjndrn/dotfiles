@@ -194,8 +194,10 @@ test("a call that Roam never answers ends after the limit; the text comes when R
 	const s = await open(t, [["one"], ["two"]]);
 	const { withdraw } = s.main();
 	const [first] = s.queue();
-	s.live.link.limit = 1000;
-	s.main().withdraw = (item) => (item === first.id ? new Promise(() => {}) : withdraw(item));
+	s.main().withdraw = (item) => {
+		s.live.link.limit = item === first.id ? 1000 : undefined; // a good call can take longer
+		return item === first.id ? new Promise(() => {}) : withdraw(item);
+	};
 	await s.up();
 	assert.deepEqual([s.typed(), s.unsent(), s.count(UNKNOWN(1)), s.count(BACK(1))], ["two\n\ndraft", ["one"], 1, 1]);
 	assert.deepEqual(s.inQueue(), ["one"]);
@@ -207,11 +209,11 @@ test("a call that Roam never answers ends after the limit; the text comes when R
 test('the second Alt+Up after a call without an answer: "gone" is no proof that the agent has the text', async (t) => {
 	const s = await open(t, [["one"]]);
 	const { withdraw } = s.main();
-	s.live.link.limit = 500;
-	s.main().withdraw = () => new Promise(() => {});
+	s.main().withdraw = () => ((s.live.link.limit = 500), new Promise(() => {}));
 	await s.up();
 	s.one(UNKNOWN(1));
 	s.main().withdraw = async (item) => {
+		s.live.link.limit = undefined;
 		await withdraw(item); // the late call
 		return "gone";
 	};

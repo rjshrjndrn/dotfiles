@@ -43,7 +43,6 @@ export class Images {
 		this.#all.set(label, image);
 		try {
 			const mention = await send(name, bytes, label, signal);
-			if (signal.aborted) return;
 			labels.add(mention);
 			if (image.told) notice(`Roam has @${label} now.`);
 			image.told = false;

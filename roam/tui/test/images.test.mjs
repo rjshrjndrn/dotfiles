@@ -1,7 +1,7 @@
 // An image from Ctrl+V (../../model/Paste.tla). pi writes it to a file and gives the path to the editor.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -172,6 +172,25 @@ for (const when of ["in the upload", "after it"])
 		assert.deepEqual(s.notices.filter((text) => /did not go/.test(text)), []);
 	});
 
+test("the label comes again without its image, after /new or after another text: the first Enter tells it again", async (t) => {
+	const s = await open(t);
+	const free = s.hold();
+	s.paste();
+	await s.press();
+	free();
+	await s.ready(1);
+	s.type("/name x");
+	s.editor.onSubmit = () => {};
+	s.editor.onSubmit(s.typed()); // the names go away with the text of the editor
+	s.type("one @image 1");
+	await s.press();
+	assert.equal(s.count(notYet("@image 1")), 2);
+	await s.enter("/new");
+	s.type("two @image 1");
+	await s.press();
+	assert.deepEqual([s.count(notYet("@image 1")), await s.saidIn(s.at())], [3, []]);
+});
+
 test("a text that comes back from a change has its image", async (t) => {
 	const s = await open(t);
 	s.live.link.makeSession = () => Promise.reject(new Error("no"));
@@ -210,9 +229,9 @@ for (const call of ["the address", "the upload"])
 		const opened = (link) => {
 			const { newFile } = link;
 			link.newFile = async (name) => {
-				link.limit = 2000;
-				if (call === "the address") return new Promise(() => {});
-				return { ...(await newFile(name)), put: (_bytes, signal) => ((silent = signal), new Promise(() => {})) };
+				const never = () => ((link.limit = 2000), new Promise(() => {})); // a good call can take longer
+				if (call === "the address") return never();
+				return { ...(await newFile(name)), put: (_bytes, signal) => ((silent = signal), never()) };
 			};
 		};
 		const s = await openLive(t, ["ONE"], { signedIn: true, files: { "a.md": "A" }, opened });
@@ -271,11 +290,14 @@ test("no image goes in the text: too large, a fifth one, no connection, a change
 
 test("other texts of pi at the cursor stay as they are", async (t) => {
 	const s = await open(t);
-	const gone = join(tmpdir(), `pi-clipboard-${randomUUID()}.png`);
-	for (const text of ["words", "/etc/hosts", gone]) {
+	const name = `pi-clipboard-${randomUUID()}.png`;
+	const files = [join(s.roam.dataDir, name), join(tmpdir(), `of-the-user-${name}`)];
+	for (const path of files) writeFileSync(path, PNG);
+	t.after(() => files.forEach((path) => rmSync(path, { force: true })));
+	for (const text of ["words", "/etc/hosts", join(tmpdir(), name), ...files]) {
 		s.type("");
 		s.editor.insertTextAtCursor(text);
 		assert.equal(s.typed(), text);
 	}
-	assert.equal(existsSync("/etc/hosts"), true);
+	assert.deepEqual(files.map(existsSync), [true, true]);
 });
