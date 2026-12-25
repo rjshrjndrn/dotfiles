@@ -78,6 +78,13 @@ _gwr() {
 compdef _gwa gwa
 compdef _gwr gwr
 
+# Tab completion for kk and sk: names in gopass (no PIN needed)
+_gopass_names() { reply=(${${(f)"$(gopass ls --flat $1 2>/dev/null)"}#$1/}) }
+_kk() { local -a reply expl; _gopass_names kube; _wanted names expl kubeconfig compadd -a reply }
+_sk() { local -a reply expl; _gopass_names ssh; reply+=(${(u)reply:h}); _wanted names expl 'ssh key' compadd -a reply }
+compdef _kk kk
+compdef _sk sk
+
 # TAB = normal completion. TAB TAB = inline picker over zsh's own matches:
 # TAB/Shift-TAB cycle, typing fuzzy-filters, Enter/Space insert, Esc cancels.
 # Bound here because `fzf --zsh` in .zshrc rebinds ^I before this file loads.

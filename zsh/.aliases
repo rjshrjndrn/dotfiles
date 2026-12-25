@@ -350,6 +350,29 @@ function k3g() {
   export KUBECONFIG=~/.k3d/kube/$1
 }
 
+# kk: load kubeconfig kube/<name> from gopass, for this shell only. No name: list them.
+# kubectl reads the file many times, so a pipe does not work.
+autoload -Uz add-zsh-hook
+function kk() {
+  local name=$1 tmp=${TMPDIR:-/tmp} old
+  if [[ -z $name ]]; then
+    gopass ls --flat kube | sed 's|^kube/||'
+    return
+  fi
+  for old in $tmp/kk.(|new.)<->(N); do # left by a shell that was killed
+    kill -0 ${old:e} 2>/dev/null || rm -f $old
+  done
+  # /dev/tty: gopass asks for the PIN there, and piped input would overwrite the entry
+  if ! (umask 077; gopass cat "kube/$name" </dev/tty >|$tmp/kk.new.$$); then
+    rm -f $tmp/kk.new.$$
+    return 1
+  fi
+  mv -f $tmp/kk.new.$$ $tmp/kk.$$
+  export KUBECONFIG=$tmp/kk.$$
+}
+function _kk_clean() { rm -f ${TMPDIR:-/tmp}/kk.(|new.)$$(N) }
+add-zsh-hook zshexit _kk_clean
+
 alias ek='export KUBECONFIG='
 alias k='kubectl'
 alias kg='kubectl get'

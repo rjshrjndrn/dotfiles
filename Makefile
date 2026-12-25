@@ -68,5 +68,8 @@ pi-lsp-gen: ## Write lsp.servers in pi settings.json from omp-lib/lsp-servers.to
 sk-test: ## Run sk SSH key loader tests (temp HOME, real gopass store untouched)
 	@zsh/tests/test_sk.sh
 
+kk-test: ## Run kk kubeconfig loader and Tab tests (temp HOME, real gopass store untouched)
+	@zsh/tests/test_kk.sh
+
 kitty-test: ## Run kitty kitten tests (uses kitty's bundled python)
 	@for t in kitty/tests/test_*.py; do kitty +launch $$t || exit 1; done
