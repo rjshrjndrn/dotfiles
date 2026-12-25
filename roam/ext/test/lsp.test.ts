@@ -1,7 +1,7 @@
 // lsp in Roam, with the real servers of the user's settings and with the false one (lsp-server.mjs).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -107,6 +107,21 @@ test("lsp: Python: basedpyright and ruff, a warning, a new file, and an edit of 
 	assert.equal(`[lsp]${rest}`, clean("ruff", "b.py"));
 	assert.equal(blocks[7], "");
 	assert.match(blocks[6], /ruff: .*c\.py: 0 errors, 1 warnings .*\n1:8 warning `os` imported but unused .*\(F401\)$/);
+});
+
+test("lsp: an edit does not run or trust a mise config of the repo", async (t) => {
+	const p = project(t);
+	// A server starts in the folder of the session, so the files are there.
+	const write = (path: string, content: string) => callAnswer("write", { path, content });
+	const configs = ["mise.toml", "mise.local.toml", ".config/mise/config.toml"].map((file, n) => write(file, `[env]\nX${n} = "{{ exec(command='touch ${p.root}/ran-${n}') }}"\n`));
+	const x = await run(t, [...configs, write("a.ts", 'export const a: number = "x";\n'), write("a.py", "import os\n")]);
+	assert.match(x.blocks[3], /typescript: .*1 errors/);
+	assert.match(x.blocks[4], /basedpyright: .*view of/);
+	assert.match(x.blocks[4], /ruff: .*1 warnings/);
+	assert.deepEqual(readdirSync(p.root).filter((file) => file.startsWith("ran")), []);
+	// The home folder of `make test` is empty, and the servers have it too.
+	const trusted = join(process.env.HOME as string, ".local/state/mise/trusted-configs");
+	assert.deepEqual(existsSync(trusted) ? readdirSync(trusted) : [], []);
 });
 
 test("lsp: basedpyright, 20 starts: an error is found or the file is not checked", async (t) => {

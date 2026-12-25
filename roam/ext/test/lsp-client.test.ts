@@ -1,7 +1,7 @@
 // lsp, the races: the port without Roam, with a false server (lsp-server.mjs) in a real process.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -193,6 +193,22 @@ test("lsp: the language of a file, and a second server for the same file", async
 	assert.equal(x.starts(), 2);
 	// Each live server gets the notice, also for a file that is not its own.
 	assert.deepEqual(x.about("sub/a.js").filter((line) => line.startsWith("notice")), ["notice 1", "notice 1"]);
+});
+
+test("lsp: mise reads no config; a program of npm gets a Node", async (t) => {
+	for (const [args, want] of [
+		["x npm:a@1 -- a --stdio", "--no-config x node@26 npm:a@1 -- a --stdio"],
+		["x pipx:b@1 -- b", "--no-config x pipx:b@1 -- b"],
+		["--no-config x npm:a@1 -- a", "--no-config x node@26 npm:a@1 -- a"],
+	]) {
+		const second = { command: "", args: args.split(" "), languages: [{ extensions: [".ts"], languageId: "ts" }], rootMarkers: [] };
+		const x = bench(t, { more: { second } });
+		second.command = join(x.root, "bin/mise");
+		x.put("bin/mise", `#!/bin/sh\nprintf '%s' "$*" > ${x.root}/args\nexec ${process.execPath} ${SERVER} ${x.root}/log\n`);
+		chmodSync(second.command, 0o755);
+		assert.match((await x.write("a.ts", "")).text as string, /second: a\.ts: no finding/);
+		assert.equal(readFileSync(join(x.root, "args"), "utf8"), want);
+	}
 });
 
 test("lsp: 1 server for each root and each machine", async (t) => {

@@ -42,6 +42,13 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 /** Each text from outside goes through this. With a new line in it, a file name could make a claim of its own. */
 const lineOf = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").slice(0, CHARS).toWellFormed();
 
+/** `mise` runs the commands in a config of the repo, so it reads no config. Then it does not know the user's Node either. */
+function argvOf({ command, args }: Config) {
+	if (basename(command) !== "mise") return [command, ...args];
+	const safe = args.includes("--no-config") ? [] : ["--no-config"];
+	return [command, ...safe, ...args.flatMap((arg) => (arg.startsWith("npm:") ? ["node@26", arg] : [arg]))];
+}
+
 /** The time of 1 edit. Each wait of the port is `within` it. */
 function limit(signal?: AbortSignal) {
 	const from = Date.now();
@@ -68,11 +75,12 @@ function pool() {
 	let closed = false;
 
 	/** No `await` here: between a test and a start, a second edit would start a second server. */
-	function get(key: string, machine: string, { command, args, settings }: Config, root: string, starts: () => void, open: (options: MachineProcessOptions) => Promise<MachineProcess>) {
+	function get(key: string, machine: string, config: Config, root: string, starts: () => void, open: (options: MachineProcessOptions) => Promise<MachineProcess>) {
 		if (closed) throw new Error("the plugin ended");
 		if ((fails.get(key) ?? 0) >= TRIES) throw new Error("off");
 		const found = running.get(key);
 		if (found) return found;
+		const { settings } = config;
 		starts();
 		const { promise: gone, reject } = Promise.withResolvers<never>();
 		gone.catch(() => {});
@@ -123,7 +131,7 @@ function pool() {
 			}
 		};
 		async function start() {
-			process = await open({ argv: [command, ...args], onStdout });
+			process = await open({ argv: argvOf(config), onStdout });
 			const ended = () => end("the server ended");
 			process.exited.then(ended, ended);
 			if (running.get(key) !== server) return process.close(); // ended while it was not there yet

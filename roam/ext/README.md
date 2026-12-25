@@ -118,16 +118,22 @@ After a good `edit` or `write`, the result has what the language servers find in
 - **`not checked (<reason>)`** means that no server answered. No `[lsp]` line means that the file has no server.
 - An edit waits 2 seconds at most, or 5 seconds if it starts the server. A server that never ends its start costs
   2 seconds for each edit.
+- **`mise` starts the servers without its config files** (`--no-config`). A `mise.toml` of a repo can run a command, and
+  an edit must not do that. A server thus does not get the `[env]` of the repo: it does not find a virtual environment
+  that only `mise` sets.
+- The `lsp` of your pi does read it: it runs the `mise.toml` of a repo at the first edit. To stop that, put
+  `"--no-config"` before `"x"`, and `"node@26"` before `"npm:typescript@7.0.2"`, in the `args` of `settings.json`.
+  This is not tested in pi.
 - After 3 failed starts in a row, the port says `not checked (off)` until the worker starts again.
 
 Do this on each machine where the agent works:
 
 1. Install `mise`. It must be in the `PATH` of an SSH command: `ssh <machine> mise --version`.
 2. Install `uv` or `pipx`. basedpyright needs one of them.
-3. Run this command (328 MB):
+3. Run this command (328 MB, and Node if `mise` does not have it). `tsc` needs Node, and the port uses the one of `mise`:
 
 ```sh
-mise install npm:typescript@7.0.2 pipx:basedpyright@1.40.2 aqua:astral-sh/ruff@0.17.7
+mise install node@26 npm:typescript@7.0.2 pipx:basedpyright@1.40.2 aqua:astral-sh/ruff@0.17.7
 ```
 
 `mise` then warns that the tools are "not activated". That is correct: the port starts them by name.
