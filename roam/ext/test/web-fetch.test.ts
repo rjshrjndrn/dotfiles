@@ -33,7 +33,7 @@ const PAGES: Record<string, Page> = {
 	"/attribute": html('<p>A</p><a title="<script>">B</a><input value=\'<style> <!--\'><p>C</p><i data-x = "a > b">D</i><p title=it\'s>E</p><a href="/a" class=\'b\' title="a > b" rel=c>F</a>'),
 	"/custom": html("<p>A</p><script-loader src=a>B</script-loader><style-guide>C</style-guide>"),
 	"/links": html('<nav><a href="/">Home</a><a href="/a"><b>About</b></a><A>Blog</A></nav><abbr>x</abbr><abbr>y</abbr>'),
-	"/words": html("H<sub>2</sub>O <i>H</i><sub>2</sub>O <b>un</b><i>believable</i> <span>10</span><span>px</span> <span>日本</span><span>語</span> <ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby> <dfn>a</dfn><samp>b</samp>"),
+	"/words": html("H<sub>2</sub>O <i>H</i><sub>2</sub>O <b>un</b><i>believable</i> <span>10</span><span>px</span> <span>日本</span><span>語</span> <ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby> <dfn>a</dfn><samp>b</samp> x<sup>2</sup>"),
 	"/pre": html('<pre class="a"><a href="#1">10</a><a href="#2">px</a>\n<a>x</a><a>y</a></pre><a>B</a><a>C</a>'),
 	"/entities": html("don&#8217;t &#x2014; &#X41; &#0; &#x110000; &#99999999999; &#60;b&#62; &#65"),
 	"/latin": ["text/html; charset=ISO-8859-1", Buffer.from("<p>caf\xe9</p>", "latin1")],
@@ -154,7 +154,7 @@ const CODE = {
 	html: '<a href="x">link</a><b>bold</b>',
 };
 test("web_fetch: no character inside a word or in code", async () => {
-	assert.equal(await get("/words"), "H2O H2O unbelievable 10px 日本語 漢(kan) ab");
+	assert.equal(await get("/words"), "H2O H2O unbelievable 10px 日本語 漢(kan) ab x2");
 	assert.equal(await get("/pre"), "10px\nxy\nB C");
 	assert.equal(await get("/links"), "Home About Blog\nxy");
 	for (const [lang, code] of Object.entries(CODE)) {
