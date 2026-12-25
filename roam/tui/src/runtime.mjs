@@ -136,6 +136,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		blockedCalls: () => calls,
 		/** The texts that Roam did not confirm and the editor did not show. */
 		unsent: () => [...unanswered.values(), ...back],
+		draft: () => ui.getEditorText(),
 		/** Resolves when another client moved the session to another branch. */
 		moved,
 		lose() {

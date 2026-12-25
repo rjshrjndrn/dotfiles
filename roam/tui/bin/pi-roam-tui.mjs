@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { stayConnected } from "../src/connection.mjs";
 import { attach } from "../src/link.mjs";
 import { clean } from "../src/mirror.mjs";
 
@@ -31,8 +32,9 @@ Object.assign(process.env, { PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", PI_
 const { InteractiveMode } = await import("@earendil-works/pi-coding-agent");
 const { createTerminal } = await import("../src/runtime.mjs");
 
-const link = await attach({ ...args, token }).catch((error) => stop(error.message));
-const terminal = await createTerminal({ link, cwd, agentDir });
+const connect = () => attach({ ...args, token });
+const link = await connect().catch((error) => stop(error.message));
+const terminal = await createTerminal({ link, cwd, agentDir }).catch((error) => stop(error.message));
 process.on("exit", () => {
 	console.error(`local model calls = ${terminal.blockedCalls()}`);
 	for (const text of terminal.unsent())
@@ -40,11 +42,13 @@ process.on("exit", () => {
 });
 const mode = new InteractiveMode(terminal.runtime);
 await mode.init();
+/** The program ends by itself. The user did not choose it, so the text in the editor must not go. */
 const end = (text) => {
+	const draft = terminal.draft();
 	mode.stop();
-	stop(text);
+	stop(draft ? `${text}\nThis text was in the editor:\n${clean(draft)}` : text);
 };
-link.closed.then(() => end("The connection to Roam is lost."));
 terminal.moved.then(() => end("Another client moved the session. Start again."));
-await terminal.start();
+stayConnected({ link, connect, terminal }).catch((error) => end(error.message));
+void terminal.start();
 await mode.run();

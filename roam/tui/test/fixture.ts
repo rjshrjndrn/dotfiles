@@ -1,5 +1,6 @@
 // Roam's real server (test build, its own temp data) with a faux model and one session. No network.
 // As a program, for demo.sh: `fixture.ts [tree]` starts it without or with the tree plugin, writes the address and the tokens to the file CONN (mode 0600) and ends on SIGTERM.
+// The terminal gets the address of a proxy: SIGUSR2 takes its network away and gives it back; after SIGHUP, its token is wrong.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, ids, owner as machineOwner, person, TEST_MODEL_PROVIDER } from "@earendil-works/pi-roam/v1/testing";
 import { testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { startProxy } from "./proxy.mjs";
 
 /** The tree plugin, as a user installs it. */
 export const TREE = fileURLToPath(new URL("../../tree/", import.meta.url));
@@ -61,6 +63,12 @@ if (import.meta.main) {
 	const roam = await startRoam(script, { plugins });
 	const { url, token, session } = roam;
 	const reader = await roam.tokenOf("viewer");
-	writeFileSync(process.env.CONN!, `URL=${url}\nSESSION=${session}\nPI_ROAM_TOKEN=${token}\nREADER_TOKEN=${reader}\n`, { mode: 0o600 });
+	const proxy = await startProxy(url);
+	writeFileSync(process.env.CONN!, `URL=${proxy.url}\nROAM_URL=${url}\nSESSION=${session}\nPI_ROAM_TOKEN=${token}\nREADER_TOKEN=${reader}\n`, { mode: 0o600 });
+	process.on("SIGUSR2", () => (proxy.refuse = !proxy.refuse) && proxy.cut());
+	process.on("SIGHUP", () => {
+		proxy.expired = true;
+		proxy.cut();
+	});
 	process.on("SIGTERM", () => void roam.close().then(() => process.exit(0)));
 }

@@ -7,6 +7,7 @@ export CONN="$work/conn" TERM=xterm-256color
 unset ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY TMUX
 node=(node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register)
 fail=0 server=
+PRINT="This text was in the editor:"
 # Not a mise shim: with this empty home, each call of a shim takes much time.
 tmux=$(type -ap tmux | grep -v /mise/shims/ | head -1)
 tm() { "$tmux" -L piroam-test -f /dev/null "$@"; }
@@ -19,6 +20,8 @@ has() { screen | grep -qF -- "$1"; }
 hasnt() { ! has "$1"; }
 see() { until_ok has "$2"; result $? "$1" 20; }
 gone() { until_ok hasnt "$2"; result $? "$1" 20; }
+# typed <text>: the text is in the editor. The transcript has a space before the text, the editor has none.
+typed() { screen | grep -q "^$1"; }
 peer() { "${node[@]}" peer.mjs "$@"; }
 # refused <name> <text on the screen>: the action is refused, and Roam's state is the same as before
 refused() { see "$1: refused" "$2"; [ "$(peer state)" = "$state" ]; result $? "$1: Roam unchanged"; }
@@ -94,19 +97,55 @@ key '/quit' Enter; see "quit" "EXIT 0"
 calls=$(screen | grep -o 'local model calls = [0-9]*')
 tm kill-server
 
-start; see "attach again" "FIVE: an answer after the stop."
-kill "$server"; wait "$server" 2>/dev/null; server=
-see "socket loss: the program ends" "EXIT 1"
-see "socket loss: it says why" "The connection to Roam is lost."
 [ "$calls" = "local model calls = 0" ]; result $? "no model call"
 echo "$calls"
+
+echo "== a lost connection"
+# network: takes the network of the terminal away, or gives it back
+network() { kill -USR2 "$server"; }
+# The editor that Ctrl+G opens. It is open during a full cut and the new attach.
+printf '#!/bin/sh\nprintf " from outside" >>"$1"\nsleep 3\n' >"$work/editor"; chmod +x "$work/editor"
+export VISUAL="$work/editor"
+start; see "start again" "FIVE: an answer after the stop."
+key 'my draft'; until_ok typed 'my draft'
+network; see "a cut: the notice" "The connection to Roam is lost. Trying again."
+key ' grows' Enter; see "Enter in the cut: refused" "No connection to Roam."
+until_ok typed 'my draft grows'; result $? "Enter in the cut: the text is in the editor" 20
+peer send "sent in the cut"; until_ok peer idle
+network; see "a new attach: the notice" "Connected again."
+see "a new attach: the prompt of the cut is there" " sent in the cut"
+until_ok typed 'my draft grows'; result $? "a new attach: the draft is in the editor" 20
+gone "a new attach: idle" "Working"
+for text in "ONE: the first answer." " sent in the cut"; do
+	[ "$(tm capture-pane -p -S - -t demo | grep -cF "$text")" = 1 ]; result $? "a new attach: '$text' is there 1 time" 60
+done
+key Enter; until_ok peer said 'my draft grows'; result $? "a new attach: the next Enter comes to Roam" 20
+until_ok peer idle; gone "idle after the answer" "Working"
+network; see "the 2nd cut" "The connection to Roam is lost. Trying again."
+network; gone "the 2nd new attach" "Trying again." # the notice of the 1st attach can still be there
+see "the 2nd new attach: the notice" "Connected again."
+key Up; until_ok typed 'my draft grows'; result $? "Up shows a prompt from before the cut" 20
+key C-g; sleep 0.5; network; sleep 0.5; network # the editor is open for 3 s
+until_ok typed 'my draft grows from outside'; result $? "a cut in the external editor: its text comes back" 20
+key Enter; until_ok peer said 'my draft grows from outside'; result $? "a cut in the external editor: the next Enter comes to Roam" 20
+network; see "the last cut" "The connection to Roam is lost. Trying again."
+key '/quit' Enter; see "/quit in the cut" "EXIT 0"
+see "no model call in all these sessions" "local model calls = 0"
 tm kill-server
+network
+
+start; see "start again" "FIVE: an answer after the stop."
+key 'not sent yet'; until_ok typed 'not sent yet'
+kill -HUP "$server"
+see "a refusal of Roam: the program ends" "EXIT 1"
+see "a refusal of Roam: it says why" "Roam closed the connection. Check --url and PI_ROAM_TOKEN."
+see "a refusal of Roam: the draft is in the print" "$PRINT"
+tm kill-server
+kill "$server"; wait "$server" 2>/dev/null; server=
 
 echo "== a server with the tree plugin"
 # users <texts>: the prompts of the active branch on Roam
 users() { [ "$(peer users)" = "$1" ]; }
-# typed <text>: the text is in the editor. The transcript has a space before the text, the editor has none.
-typed() { screen | grep -q "^$1"; }
 serve tree
 for text in "zero:ONE:" "first:TWO:" "second:THREE:"; do peer send "${text%%:*}"; peer wait "${text#*:}"; done
 start; see "history drawn" "THREE: the third answer."
@@ -144,6 +183,8 @@ state=$(peer state); key 'not allowed' Enter; refused "a reader sends" "you may 
 tm kill-server
 
 start; see "attach again: the active branch" "TWO: the second answer."
+key 'not sent yet'; until_ok typed 'not sent yet'
 peer move; see "move by another client: the program ends" "EXIT 1"
 see "move by another client: it says why" "Another client moved the session. Start again."
+see "move by another client: the draft is in the print" "$PRINT"
 exit $fail

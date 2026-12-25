@@ -5,7 +5,7 @@ import { messagesOf } from "../src/mirror.mjs";
 import { said, until } from "./terminal.mjs";
 
 const conn = Object.fromEntries(readFileSync(process.env.CONN, "utf8").trim().split("\n").map((line) => line.split(/=(.*)/s)));
-const link = await attach({ url: conn.URL, token: conn.PI_ROAM_TOKEN, session: conn.SESSION });
+const link = await attach({ url: conn.ROAM_URL, token: conn.PI_ROAM_TOKEN, session: conn.SESSION });
 let view;
 let returned;
 await link.onView((v) => (view = v));
@@ -28,6 +28,8 @@ const does = {
 		return link.tree.move({ from, at: await link.branch(from).newest() });
 	},
 	wait: () => until(arg, async () => JSON.stringify(await link.history()).includes(arg)),
+	said: async () => said((await link.history()).flatMap(messagesOf)).includes(arg),
+	idle: () => view.docs["pi.live"]?.run === undefined && inbox.length === 0,
 	busy: () => view.docs["pi.live"]?.tools?.length > 0,
 	inbox: () => inbox.length === Number(arg),
 	returned: () => until("returned", () => returned.length === Number(arg)),
