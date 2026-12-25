@@ -104,6 +104,7 @@ export class RoamAgent {
 	async follow(key, start) {
 		if (this.#returned.has(key)) return;
 		this.#returned.set(key, []);
+		if (this.hasTree) this.#runs.set(key, undefined); // a branch made after the first list: all in it is new
 		this.#branches.start(key, start);
 		const branch = this.#link.branch(key);
 		await branch.onReturned((items) => {

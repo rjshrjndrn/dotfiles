@@ -124,3 +124,18 @@ test("a move by another client ends this terminal", async () => {
 	await until("the end", () => ended);
 	assert.equal(terminal.blockedCalls(), 0, "no move asked a model for a summary");
 });
+test("another person makes a branch: a run and withdrawn messages there give a notice here", async () => {
+	const editor = await attach({ ...roam, token: await roam.tokenOf("editor") });
+	const three = (await peer.branch("1").history()).find((e) => text(messagesOf(e)[0] ?? { content: "" }) === "THREE");
+	const key = await editor.tree.move({ from: "1", at: three.id });
+	terminal.notices.length = 0;
+	await send(key, "slow there");
+	const activity = 'There is activity on another branch of this session: "slow there". Go to it with /tree.';
+	await until("the notice of the run", () => terminal.notices.includes(activity));
+	await until("the slow tool", () => views.get(key)?.docs["pi.live"]?.tools?.length);
+	await send(key, "in the queue there");
+	await peer.branch(key).abort();
+	const withdrawn = /1 withdrawn messages of another branch: "in the queue there"/;
+	await until("the notice of the text", () => terminal.notices.some((n) => withdrawn.test(n)));
+	editor.close();
+});

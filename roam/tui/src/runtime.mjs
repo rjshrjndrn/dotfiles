@@ -86,9 +86,10 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			link.onMain(() => agent.checkMain());
 			agent.checkMain();
 			link.tree?.onBranches((list) => {
-				agent.hasTree = true;
+				if (list.length === 0) return; // the plugin starts, and did not read the session yet
 				for (const { conversation, parent } of list)
 					agent.follow(conversation, parent?.at).catch((error) => notice(`Roam does not send a branch: ${error.message}`));
+				agent.hasTree = true;
 			});
 		},
 	};

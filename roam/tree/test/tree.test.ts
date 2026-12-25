@@ -199,6 +199,15 @@ test("branches of one session", async (t) => {
 			editor.close();
 			assert.equal(client.now.main, main);
 		});
+		await t.test("a new branch of one person comes to the open client of another", async () => {
+			const editor = await connect(roam, await roam.tokenOf("editor"));
+			const made = await editor.move("1", client.entry("1", "first question"));
+			await until("the list of the owner", () => client.now.branches.length === 5);
+			assert.equal(client.now.branches[4].conversation, made);
+			await client.move("1");
+			assert.deepEqual(editor.now.branches, client.now.branches);
+			editor.close();
+		});
 	} finally {
 		await stop();
 	}

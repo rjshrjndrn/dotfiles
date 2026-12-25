@@ -6,13 +6,14 @@ import {
 	defineFacet,
 	invalid,
 	PluginError,
+	type Static,
 	until,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { type ConversationKey, conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { admitBySessionAccess, InboxDoc, LiveDoc } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
-import { Tree } from "./contract.ts";
+import { BranchList, Move, Tree } from "./contract.ts";
 import { treePlugin } from "./plugin.ts";
 
 const LIVE = ["pending", "running", "sleeping", "waiting", "completing"] as const;
@@ -34,79 +35,83 @@ async function all<T>(scan: (cursor: never) => Promise<Page<T>>): Promise<T[]> {
 
 const busy = (what: string) => new PluginError(treePlugin.id("busy"), `The session is busy: ${what}.`);
 
+/** Exists 1 time in the session. Roam makes the object of `Tree` for each person, and all persons need the same list. */
+const Branches = treePlugin.local("branches", { version: 1, params: {}, members: { list: BranchList, move: Move } });
+
 export default defineFacet((host) => {
+	host.serve(Branches, (_params, self) => {
+		const harness = self.registry(SessionHarness);
+		const settings = self.registry(SessionSettings);
+		const branches = self.writable<Static<typeof BranchList>>([]);
+		const open = async (ctx: Context) => {
+			const found = await until(harness, (value) => value !== undefined, ctx);
+			if (found === undefined) throw busy("it starts");
+			return found;
+		};
+		/** Only `move` makes a conversation without an owner, so the list is read at the start and after each move. */
+		const refresh = async (ctx: Context) => {
+			const { durable } = await open(ctx);
+			const found = await durable.commit((tx) => all((cursor) => tx.scanConversations({}, 1000, cursor)), ctx);
+			branches.set(
+				found
+					.filter(({ owner }) => owner === undefined)
+					.map(({ id, parent }) => ({
+						conversation: conversationKey(id),
+						...(parent && { parent: { conversation: conversationKey(parent.conversationId), at: parent.at } }),
+					})),
+			);
+		};
+		// Without the catch, an error here ends the worker of the session. The next move reads the list again.
+		refresh(BACKGROUND_CONTEXT).catch((error) => console.error(treePlugin.id("branches"), error));
+
+		return {
+			list: self.derive([branches], ([list]) => list),
+			move: async ({ from, at }, ctx) => {
+				const { durable, objects } = await open(ctx);
+				// The check and the fork are 1 commit: no run can start between them.
+				const conversation = await durable.commit(async (tx) => {
+					if (!settings.value?.known) throw busy("it starts or ends");
+					const main = conversationId(settings.value.main);
+					if ((await tx.doc(LiveDoc, main)).run !== undefined) throw busy("a run is active");
+					if ((await tx.doc(InboxDoc, main)).items.length > 0) throw busy("a message is in the queue");
+					const known = await all((cursor) => tx.scanConversations({}, 1000, cursor));
+					const owned = new Set(known.filter(({ owner }) => owner !== undefined).map(({ id }) => id));
+					// A subagent has its own conversation, and its report (a task of the parent) goes to the `main` of that moment.
+					for (const status of LIVE)
+						for (const { conversationId: at, kind } of await all((cursor) =>
+							tx.scanTasks({ status }, 200, cursor),
+						))
+							if (owned.has(at) || kind.startsWith("pi.subagents.")) throw busy("a subagent works");
+
+					const top = known.filter(({ id }) => !owned.has(id)).map(({ id }) => id);
+					const source = conversationId(from);
+					if (!top.includes(source)) throw invalid("args", `tree: no conversation ${from} here`);
+					const bounds = { conversationId: source, minEntryId: at as never, maxEntryId: at as never };
+					if (at !== undefined && (await tx.scanEntries(bounds, 1)).items.length === 0)
+						throw invalid("args", `tree: no entry ${at} in conversation ${from}`);
+
+					// Ids are unique in a session, so 2 branches with the same newest entry have the same history.
+					for (const id of [source, ...top]) if ((await tx.latestEntryId(id)) === at) return conversationKey(id);
+					const made =
+						at === undefined
+							? await tx.createConversation(OWNERLESS)
+							: await tx.forkConversation(source, at as never, OWNERLESS);
+					return conversationKey(made.id);
+				}, ctx);
+				await refresh(ctx);
+				const agent = withTicks(objects?.agent, "configure");
+				if (agent === undefined) throw busy("its agent is not ready");
+				await agent.setMain({ conversation }, ctx);
+				// No wait until `main` is this key: another client can move the session again, and the wait would not end.
+				return conversation;
+			},
+		};
+	});
 	host.serve(
 		Tree,
 		(_params, _principal, _admitted, self) => {
-			const harness = self.registry(SessionHarness);
-			const settings = self.registry(SessionSettings);
-			const branches = self.writable<
-				{ conversation: ConversationKey; parent?: { conversation: ConversationKey; at: number } }[]
-			>([]);
-			const open = async (ctx: Context) => {
-				const found = await until(harness, (value) => value !== undefined, ctx);
-				if (found === undefined) throw busy("it starts");
-				return found;
-			};
-			/** Only `move` makes a conversation without an owner, so the list is read at the start and after each move. */
-			const refresh = async (ctx: Context) => {
-				const { durable } = await open(ctx);
-				const found = await durable.commit((tx) => all((cursor) => tx.scanConversations({}, 1000, cursor)), ctx);
-				branches.set(
-					found
-						.filter(({ owner }) => owner === undefined)
-						.map(({ id, parent }) => ({
-							conversation: conversationKey(id),
-							...(parent && { parent: { conversation: conversationKey(parent.conversationId), at: parent.at } }),
-						})),
-				);
-			};
-			// Without the catch, an error here ends the worker of the session. The next move reads the list again.
-			refresh(BACKGROUND_CONTEXT).catch((error) => console.error(treePlugin.id("branches"), error));
-
-			return {
-				branches: () => self.derive([branches], ([list]) => list),
-				move: async ({ from, at }, ctx) => {
-					const { durable, objects } = await open(ctx);
-					// The check and the fork are 1 commit: no run can start between them.
-					const conversation = await durable.commit(async (tx) => {
-						if (!settings.value?.known) throw busy("it starts or ends");
-						const main = conversationId(settings.value.main);
-						if ((await tx.doc(LiveDoc, main)).run !== undefined) throw busy("a run is active");
-						if ((await tx.doc(InboxDoc, main)).items.length > 0) throw busy("a message is in the queue");
-						const known = await all((cursor) => tx.scanConversations({}, 1000, cursor));
-						const owned = new Set(known.filter(({ owner }) => owner !== undefined).map(({ id }) => id));
-						// A subagent has its own conversation, and its report (a task of the parent) goes to the `main` of that moment.
-						for (const status of LIVE)
-							for (const { conversationId: at, kind } of await all((cursor) =>
-								tx.scanTasks({ status }, 200, cursor),
-							))
-								if (owned.has(at) || kind.startsWith("pi.subagents.")) throw busy("a subagent works");
-
-						const top = known.filter(({ id }) => !owned.has(id)).map(({ id }) => id);
-						const source = conversationId(from);
-						if (!top.includes(source)) throw invalid("args", `tree: no conversation ${from} here`);
-						const bounds = { conversationId: source, minEntryId: at as never, maxEntryId: at as never };
-						if (at !== undefined && (await tx.scanEntries(bounds, 1)).items.length === 0)
-							throw invalid("args", `tree: no entry ${at} in conversation ${from}`);
-
-						// Ids are unique in a session, so 2 branches with the same newest entry have the same history.
-						for (const id of [source, ...top])
-							if ((await tx.latestEntryId(id)) === at) return conversationKey(id);
-						const made =
-							at === undefined
-								? await tx.createConversation(OWNERLESS)
-								: await tx.forkConversation(source, at as never, OWNERLESS);
-						return conversationKey(made.id);
-					}, ctx);
-					await refresh(ctx);
-					const agent = withTicks(objects?.agent, "configure");
-					if (agent === undefined) throw busy("its agent is not ready");
-					await agent.setMain({ conversation }, ctx);
-					// No wait until `main` is this key: another client can move the session again, and the wait would not end.
-					return conversation;
-				},
-			};
+			const { list, move } = self.get(Branches, {});
+			return { branches: () => self.derive([list], ([value]) => value), move: (target, ctx) => move(target, ctx) };
 		},
 		{ admit: admitBySessionAccess(Tree) },
 	);
