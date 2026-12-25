@@ -4,7 +4,7 @@ NODE := mise x node@26 --
 CLEAN := home=$$(mktemp -d) && trap 'rm -rf "$$home"' EXIT && $(NODE) env HOME="$$home" PI_CODING_AGENT_DIR="$$home/agent"
 TEST := node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000
 
-.PHONY: help install test demo
+.PHONY: help install test demo model
 
 help: ## Show the commands
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
@@ -17,3 +17,6 @@ test: ## Run all tests (test server and faux model, no network)
 
 demo: ## Run the terminal in a private tmux and check the screen
 	@$(CLEAN) bash tui/test/demo.sh
+
+model: ## Check each cfg of the branch move model (5 minutes, 16 cores)
+	@model/check.sh
