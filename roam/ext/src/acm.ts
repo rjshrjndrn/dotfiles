@@ -37,8 +37,9 @@ function find(text: string, pattern: string) {
 
 export function acm(name: string, limits?: Limits): Extension {
 	const { cacheTools, cacheMinChars, previewChars } = limits ?? (library("extensions/acm.json") as Limits);
-	if (!Array.isArray(cacheTools) || !(cacheMinChars > 0) || !(previewChars >= 0))
-		throw new Error("acm.json needs cacheTools, cacheMinChars and previewChars");
+	const whole = Number.isInteger(cacheMinChars) && Number.isInteger(previewChars);
+	if (!Array.isArray(cacheTools) || !whole || previewChars < 0 || previewChars >= cacheMinChars)
+		throw new Error("acm.json needs the list cacheTools and the whole numbers previewChars < cacheMinChars");
 	/** The entry of each large result, which never changes. */
 	const ids = new Map<string, number>();
 
@@ -61,8 +62,9 @@ export function acm(name: string, limits?: Limits): Extension {
 			if (id === undefined) return result;
 			const more = [{ id, offset: previewChars }, { id, pattern: "plain text" }].map((args) => `acm_read(${JSON.stringify(args)})`);
 			const note = `[acm: the first ${previewChars} of ${text.length} characters. The rest: ${more.join(" or ")}]`;
-			const start = text.slice(0, previewChars).toWellFormed();
-			return { ...result, content: [{ type: "text" as const, text: `${start}\n${note}` }, ...result.content.slice(1)] };
+			const short = `${text.slice(0, previewChars).toWellFormed()}\n${note}`;
+			if (short.length >= text.length) return result;
+			return { ...result, content: [{ type: "text" as const, text: short }, ...result.content.slice(1)] };
 		};
 		return { messages: messages.map((message) => (large.includes(message as Result) ? cut(message as Result) : message)) };
 	}

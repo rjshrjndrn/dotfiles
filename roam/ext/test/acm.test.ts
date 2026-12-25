@@ -209,6 +209,28 @@ test("acm: the user's limits; a file with a fault leaves the results whole", asy
 	}
 });
 
+test("acm: the limits are whole numbers, and a cut result is shorter than its original", async (t) => {
+	const limits = { cacheTools: ["read"], cacheMinChars: 10, previewChars: 9 };
+	const wrong = [
+		...[null, "", "4", true, 0.5, [3], -1, 10, undefined].map((previewChars) => ({ previewChars })),
+		...[null, "10", true, 10.5, [10], undefined].map((cacheMinChars) => ({ cacheMinChars })),
+		...[null, "read", undefined].map((cacheTools) => ({ cacheTools })),
+	];
+	for (const more of wrong) assert.throws(() => acm("test", { ...limits, ...more } as never), /^Error: acm\.json needs/, JSON.stringify(more));
+	acm("test", { ...limits, previewChars: 0 });
+
+	const sizes = Array.from({ length: 300 }, (_, more) => 10 + more);
+	const messages = sizes.map((size) => ({ role: "toolResult", toolName: "read", toolCallId: `${size}`, timestamp: 1, content: [{ type: "text", text: long(size) }] }));
+	const api = {
+		agent: async () => ({ tools: [{ name: "acm_read" }] }),
+		entries: async () => ({ items: messages.map((message, id) => ({ id: 1000 + id, model: [message] })) }),
+	};
+	const { beforeRequest } = acm("test", limits).hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<{ messages: object[] }> };
+	const sent = (await beforeRequest({ messages }, api, {})).messages.map((message) => textOf(message as never).length);
+	for (const [at, size] of sizes.entries()) assert.ok(sent[at] <= size, `${size} became ${sent[at]}`);
+	assert.ok((sent.at(-1) as number) < 200, "a large result is cut");
+});
+
 test("acm: a request stays whole if something is not as expected", async (t) => {
 	const log = t.mock.method(console, "error", () => {});
 	const { hooks } = acm("test", { cacheTools: ["read"], cacheMinChars: 10, previewChars: 4 });
@@ -217,7 +239,7 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 		...{ role: "toolResult", toolName: "read", toolCallId, timestamp: 1, content: texts.map((text) => ({ type: "text", text })) },
 	});
 	const harness = "<harness>\n[error] exit 3\n</harness>";
-	const messages = [{ role: "user", content: "a text" }, result("a", "abc\u{1f600}efghijk", harness), result("b", "0123456789", "more"), result("c", "0123456789", harness, "x"), { ...result("d", "0123456789"), toolName: "codemode" }];
+	const messages = [{ role: "user", content: "a text" }, result("a", `abc\u{1f600}${long(400)}`, harness), result("b", long(400), "more"), result("c", long(400), harness, "x"), { ...result("d", long(400)), toolName: "codemode" }];
 	const pages = [{ items: [{ id: 9 }, { id: 8, model: [result("z", "")] }], next: {} }, { items: [{ id: 7, model: [messages[1]] }] }];
 	let reads = 0;
 	const agent = (...tools: string[]) => ({ agent: async () => ({ tools: tools.map((name) => ({ name })) }) });
@@ -229,10 +251,10 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 	for (const _ of [1, 2]) assert.equal(await ask(messages, broken), undefined);
 	assert.equal(log.mock.callCount(), 1);
 
-	const lost = result("lost", "0123456789");
+	const lost = result("lost", long(400));
 	const [user, cut, two, three, other, whole] = (await ask([...messages, lost], { ...agent("acm_read"), entries })) as ReturnType<typeof result>[];
 	assert.deepEqual([user, two, three, other, whole], [messages[0], ...messages.slice(2), lost]);
-	const note = '[acm: the first 4 of 12 characters. The rest: acm_read({"id":7,"offset":4}) or acm_read({"id":7,"pattern":"plain text"})]';
+	const note = '[acm: the first 4 of 405 characters. The rest: acm_read({"id":7,"offset":4}) or acm_read({"id":7,"pattern":"plain text"})]';
 	assert.deepEqual(cut, { ...messages[1], content: [{ type: "text", text: `abc\ufffd\n${note}` }, { type: "text", text: harness }] });
 	assert.equal(reads, 2);
 	await ask(messages, { ...agent("acm_read"), entries });
