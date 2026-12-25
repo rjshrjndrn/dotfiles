@@ -8,6 +8,8 @@ const COMPACTED = "Roam compacted the conversation. The model now gets a summary
 /** The messages that wait in Roam's queue. A write is not one: it is a summary that waits for the next step of a run. */
 export const queued = ({ docs }) => (docs["pi.inbox"]?.items ?? []).filter(({ mode }) => mode !== "write");
 
+const isAside = ({ role }) => role === "custom" || role === "branchSummary";
+
 export class Pump {
 	running = false;
 	/** Submits of this terminal that have no answer yet, or whose newest entry id is not read yet. */
@@ -41,7 +43,7 @@ export class Pump {
 
 	/**
 	 * What is new in `view`. The same view again gives only the end, when it settles now. "roam_entry" is not for pi:
-	 * it tells that all messages of this entry went out. "roam_chat" is a message between people: it is not a part of a run.
+	 * it tells that all messages of this entry went out. "roam_chat" is a message between people, or the summary of a branch: it is not a part of a run.
 	 * "roam_notice" tells of a compaction, or of a name that Roam could not read.
 	 */
 	read(view) {
@@ -50,7 +52,7 @@ export class Pump {
 		for (const entry of fresh) this.#known.add(entry.id);
 		const messages = fresh.map(messagesOf);
 		const events = this.#compacts(view, fresh);
-		if (live.run !== undefined || messages.flat().some((m) => m.role !== "custom")) events.push(...this.start());
+		if (live.run !== undefined || !messages.flat().every(isAside)) events.push(...this.start());
 		for (const [i, entry] of fresh.entries()) {
 			for (const message of messages[i]) events.push(...this.#whole(message));
 			events.push({ type: "roam_entry", id: entry.id });
@@ -120,7 +122,7 @@ export class Pump {
 	}
 
 	#whole(message) {
-		if (message.role === "custom") return [{ type: "roam_chat", message }];
+		if (isAside(message)) return [{ type: "roam_chat", message }];
 		const ends = [{ type: "message_start", message }, { type: "message_end", message }];
 		if (message.role === "user") return ends;
 		if (message.role === "toolResult") {

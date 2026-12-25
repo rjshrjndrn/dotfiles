@@ -1,0 +1,233 @@
+// "Summarize branch?" after /tree, on the real server with the plugin. ../../tree/model/Summary.tla has the rules.
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { attach } from "../src/link.mjs";
+import { requestsOf, TREE, treeCopy } from "./fixture.ts";
+import { open as openLive } from "./live.mjs";
+import { openTerminal, select, until } from "./terminal.mjs";
+
+const GOES = "Roam summarizes the branch that you left. It does not come if you send a message first. Esc cancels it.";
+const none = (why) => `No summary of the branch that you left: ${why}.`;
+const QUESTION = { title: "Summarize branch?", options: ["No summary", "Summarize", "Summarize with custom prompt"] };
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A terminal with "first" -> ONE -> "second" -> TWO. `go()`: a select of ONE in /tree; the user answers `answer`. */
+async function open(t, { plugin = TREE, script = ["ONE", "TWO", "THREE"], ...options } = {}) {
+	const s = await openLive(t, script, { plugins: [plugin], ...options });
+	await until("the plugin", () => s.agent.hasTree);
+	for (const text of ["first", "second"]) await s.session.prompt(text);
+	const idOf = (words) => s.sessionManager.getEntries().find((e) => JSON.stringify(e.message?.content ?? "").includes(words)).id;
+	Object.assign(s, {
+		answer: "Summarize",
+		go: async (words = '"ONE"') => assert.equal((await select(s.session, idOf(words))).cancelled, false),
+		asked: (n = 1) => until("the question", () => s.lists.filter(({ title }) => title === QUESTION.title).length === n),
+		calls: (n = 1) => until("the call", () => s.roam.summaries().length === n),
+		summaries: () => s.sessionManager.buildSessionContext().messages.filter(({ role }) => role === "branchSummary"),
+		comes: () => until("the summary", () => s.summaries().length === 1),
+	});
+	s.user.choose = () => s.answer;
+	s.notices.length = s.events.length = 0;
+	return s;
+}
+
+test("yes: pi's question after the move, 1 summary on the screen, and its cost in the footer", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ text: "TWO things" });
+	await s.go();
+	await s.comes();
+	assert.deepEqual(s.lists, [QUESTION]);
+	assert.match(s.summaries()[0].summary, /^The user explored a different conversation branch.*TWO things$/s);
+	const drawn = s.events.filter(({ type }) => type === "message_start" || type === "agent_start");
+	assert.deepEqual(drawn.map(({ message }) => [message?.role, message?.customType, message?.display]), [["custom", "branch", true]]);
+	initTheme("dark");
+	const lines = s.session.extensionRunner.getMessageRenderer("branch")(drawn[0].message, { expanded: true }, undefined).render(80).join("\n");
+	assert.match(lines, /\[branch\].*Branch Summary.*TWO things/s);
+	const { usage } = s.sessionManager.getEntries().find(({ type }) => type === "branch_summary");
+	assert.ok(usage.input > 0);
+	assert.deepEqual([s.notices, s.session.isStreaming], [[GOES], false]);
+	await s.session.prompt("go on");
+	assert.match(requestsOf(s.roam).at(-1), /TWO things.*go on/);
+});
+test("no and Esc: no call and no notice", async (t) => {
+	const s = await open(t);
+	for (const [n, answer] of ["No summary", undefined].entries()) {
+		s.answer = answer;
+		await s.go();
+		await s.asked(2 * n + 1);
+		s.answer = undefined;
+		await s.go('"TWO"');
+		await s.asked(2 * n + 2);
+	}
+	await pause(300);
+	assert.deepEqual([s.roam.summaries(), s.notices], [[], []]);
+});
+test("an own prompt; Esc in it goes back to the question", async (t) => {
+	const s = await open(t);
+	const texts = [undefined, "only the names"];
+	s.answer = "Summarize with custom prompt";
+	s.user.write = () => texts.shift();
+	await s.go();
+	await s.comes();
+	const box = { title: "Custom summarization instructions" };
+	assert.deepEqual(s.lists, [QUESTION, box, QUESTION, box]);
+	assert.match(s.roam.summaries()[0].text, /Additional focus: only the names$/);
+});
+test("a prompt in the call goes at once, and the summary does not come", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ ms: 3000 });
+	await s.go();
+	await s.calls();
+	await s.session.prompt("during");
+	assert.deepEqual([s.shown(), s.notices], [["first", "during"], [GOES]]);
+	await until("the notice", () => s.notices.length === 2);
+	assert.equal(s.notices[1], none("the branch has a new message"));
+	assert.equal(s.summaries().length, 0);
+});
+test("a call that fails: 1 notice with the reason, clean", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ error: "the key\x1b[2J is\nnot good" });
+	await s.go();
+	await until("the notice", () => s.notices.length === 2);
+	assert.deepEqual(s.notices, [GOES, none("the key is not good")]);
+});
+test("Esc cancels the call; in a run, it is pi's own Esc", async (t) => {
+	const s = await open(t);
+	let own = 0;
+	s.editor.onEscape = () => own++;
+	const esc = () => s.editor.onEscape();
+	s.roam.summary({ hang: true });
+	esc();
+	assert.equal(own, 1, "no call: pi's own");
+	await s.go();
+	await s.calls();
+	s.agent.state.isStreaming = true;
+	esc();
+	s.agent.state.isStreaming = false;
+	assert.equal(own, 2, "in a run");
+	esc();
+	await until("the notice", () => s.notices.length === 2);
+	assert.deepEqual([own, s.notices[1]], [2, none("it was cancelled")]);
+	esc();
+	assert.equal(own, 3, "after the end");
+});
+test("a second /tree in the call: 1 notice for the first question, and the second one gets its summary", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ ms: 1500 });
+	await s.go();
+	await s.calls();
+	s.answer = "No summary";
+	await s.go('"TWO"');
+	await until("the notice", () => s.notices.includes(none("the session moved again")));
+	s.answer = "Summarize";
+	await s.go();
+	await s.comes();
+	await pause(300);
+	assert.deepEqual(s.notices, [GOES, none("the session moved again"), GOES]);
+});
+test("the connection is lost in the call: the summary comes after the attach, with 1 call", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ ms: 1500 });
+	await s.go();
+	await s.calls();
+	s.proxy.cut();
+	await s.again();
+	await s.comes();
+	await pause(300);
+	assert.equal(s.roam.summaries().length, 1);
+	assert.deepEqual(s.notices.filter((text) => text.startsWith("No summary")), []);
+});
+test("the connection is lost, and the call fails in that time: 1 notice after the attach", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ ms: 500, error: "no key" });
+	await s.go();
+	await s.calls();
+	s.proxy.refuse = true;
+	s.proxy.cut();
+	await s.lost();
+	await pause(1000);
+	assert.equal(s.count(none("no key")), 0);
+	s.proxy.refuse = false;
+	await s.again();
+	await until("the notice", () => s.count(none("no key")) === 1);
+	assert.equal(s.notices.at(-1), none("no key"));
+});
+test("the connection is lost before the request: Roam closes the question", async (t) => {
+	const s = await open(t);
+	s.live.link.summary.start = () => Promise.reject(new Error("lost"));
+	await s.go();
+	await until("the notice", () => s.notices.length === 2);
+	assert.deepEqual([s.notices[1], s.roam.summaries().length], [none("Roam has no result of the call"), 0]);
+});
+test("the worker stops in the call: 1 notice, and no summary comes later", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ ms: 1000 });
+	await s.go();
+	await s.calls();
+	process.kill(s.roam.summaries()[0].pid, "SIGKILL");
+	const why = none("Roam has no result of the call");
+	await until("the notice", () => s.count(why) === 1, 30_000);
+	await pause(1500);
+	assert.deepEqual([s.count(why), s.summaries().length, s.roam.summaries().length], [1, 0, 1]);
+});
+test("no answer in the limit: the result is unknown", async (t) => {
+	const s = await open(t, { limit: 3000 });
+	s.live.link.summary.start = () => new Promise(() => {});
+	await s.go();
+	await until("the notice", () => s.notices.length === 2);
+	assert.equal(s.notices[1], "Result of the summary unknown: Roam gave no answer in 3 s. It can still come.");
+});
+test("/new in the call: the new session gets no notice of its end, and the old one gets it at the return", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ ms: 8000, error: "no key" });
+	await s.go();
+	await s.calls();
+	await s.enter("/new");
+	assert.equal(s.at() === s.roam.session, false);
+	assert.equal(s.count("The summary of the branch goes on in the old session."), 1);
+	await pause(9000);
+	assert.equal(s.count(none("no key")), 0);
+	await s.enter("/resume Demo");
+	await until("the notice", () => s.count(none("no key")) === 1);
+	assert.equal(s.at(), s.roam.session);
+});
+test("a server with an older plugin: no question, and /tree works", async (t) => {
+	const old = treeCopy(t);
+	const file = join(old, "contract.ts");
+	const code = readFileSync(file, "utf8");
+	assert.match(code, /remote\("summary"/);
+	writeFileSync(file, code.replace('remote("summary"', 'remote("other"'));
+	const s = await open(t, { plugin: old });
+	await s.go();
+	await pause(300);
+	assert.deepEqual([s.shown(), s.lists, s.notices], [["first"], [], []]);
+});
+test("a move of an extension has no question", async (t) => {
+	const s = await open(t);
+	const { id } = s.sessionManager.getEntries()[1];
+	assert.equal((await s.session.navigateTree(id)).cancelled, false);
+	await pause(300);
+	assert.deepEqual([s.shown(), s.lists], [["first"], []]);
+});
+test("other clients: one that is there sees the summary come, and one that comes later has it", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ ms: 3000 });
+	await s.go();
+	await s.calls();
+	const roles = (o) => o.sessionManager.buildSessionContext().messages.map(({ role }) => role);
+	const with3 = ["user", "assistant", "branchSummary"];
+	for (const role of ["viewer", "editor"]) {
+		const link = await attach({ ...s.roam, token: await s.roam.tokenOf(role) });
+		const other = await openTerminal(link);
+		if (role === "viewer") {
+			assert.deepEqual(roles(other), with3.slice(0, 2));
+			await s.comes();
+			await until("the summary", () => roles(other).length === 3);
+		}
+		assert.deepEqual([roles(other), other.lists, other.notices], [with3, [], []]);
+		await other.close();
+		link.close();
+	}
+});

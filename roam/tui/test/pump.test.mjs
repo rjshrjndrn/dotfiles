@@ -42,6 +42,15 @@ test("pump: a chat message starts no run, and does not end one", () => {
 	assert.deepEqual(words(pump.read(view([chat(1), user(2, "q"), chat(3)], RUN))), ["roam_chat custom"]);
 	assert.equal(pump.running, true);
 });
+test("pump: the summary of a branch starts no run, and does not end one", () => {
+	const summary = (id) => ({ id, kind: "roamtui.tree.summary", data: { id: "q", summary: "S" }, model: user(id, "for the model").model });
+	const pump = new Pump([]);
+	assert.deepEqual(words(pump.read(view([summary(1)]))), ["roam_chat branchSummary"]);
+	assert.equal(pump.running, false);
+	pump.read(view([summary(1), user(2, "q")], RUN));
+	assert.deepEqual(words(pump.read(view([summary(1), user(2, "q"), summary(3)], RUN))), ["roam_chat branchSummary"]);
+	assert.equal(pump.running, true);
+});
 test("pump: partial text, then the final text, is one message", () => {
 	const pump = new Pump([1]);
 	const events = [says("he"), says("hel")].flatMap((live) => pump.read(view([user(1, "q")], live)));

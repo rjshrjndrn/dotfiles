@@ -91,3 +91,16 @@ test("target: a message that ends no Roam entry is an error, not an empty branch
 	assert.throws(() => t.branches.target(t.pi.appendMessage(answer(3).model[0])), /no branch can end there/);
 	assert.deepEqual(t.branches.target(t.find("a2")), { from: "1", at: 1 });
 });
+test("branches: the summary of a branch is pi's own entry, with its cost, and a select of it goes after it", () => {
+	const t = open();
+	const usage = { input: 5, output: 1 };
+	const model = [{ role: "user", content: [{ type: "text", text: "for the model" }], timestamp: 9 }];
+	const summary = { id: 8, kind: "roamtui.tree.summary", data: { id: "q", summary: "S", usage }, model };
+	t.branches.add("1", root);
+	t.branches.add("7", [...root.slice(0, 3), summary, user(9)]);
+	const entry = t.pi.getEntries().find(({ type }) => type === "branch_summary");
+	assert.deepEqual([entry.summary, entry.usage, entry.parentId], ["S", usage, t.pi.getEntries()[1].id]);
+	assert.deepEqual(t.branches.target(entry.id), { from: "7", at: 8 });
+	t.branches.show("7");
+	assert.deepEqual(t.pi.buildSessionContext().messages.map(({ role }) => role), ["user", "assistant", "branchSummary", "user"]);
+});

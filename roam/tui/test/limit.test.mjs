@@ -89,13 +89,14 @@ test("no answer to a move in the tree: it ends, then a text goes and a command c
 	const s = await open(t, ["ONE", "TWO", "THREE"], { plugins: [TREE] });
 	for (const text of ["first", "second"]) await s.session.prompt(text);
 	await until("the tree", () => s.agent.hasTree);
-	s.live.link.tree.move = () => {
+	const { tree, summary } = s.live.link;
+	tree.move = summary.move = () => {
 		shorten(s.live.link, 5000);
 		return new Promise(() => {});
 	};
 	const moved = select(s.session, secondPrompt(s));
 	const text = s.session.prompt("typed in the move");
-	assert.deepEqual(await moved, { cancelled: true });
+	assert.deepEqual([await moved, s.lists], [{ cancelled: true }, []], "no question after it");
 	assert.equal(s.count("Result of the move unknown: Roam gave no answer in 5 s. If the session moves late, this terminal ends."), 1);
 	await text;
 	assert.deepEqual(await s.onRoam(), ["first", "second", "typed in the move"]);

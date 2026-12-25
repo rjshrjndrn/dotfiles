@@ -393,9 +393,9 @@ export class RoamAgent {
 	}
 	/**
 	 * Moves the session to the branch for an entry of pi's tree. `navigate` is pi's own move, for the screen. The views
-	 * wait until pi drew the history of the branch.
+	 * wait until pi drew the history of the branch. `question`: for a summary; it gets the branch and its end after the move.
 	 */
-	async move(piId, navigate) {
+	async move(piId, navigate, question) {
 		const { promise, resolve } = Promise.withResolvers();
 		this.#show(async () => {
 			const failed = ({ message, late }) => {
@@ -403,20 +403,21 @@ export class RoamAgent {
 				else this.#notice(`Roam did not move the session: ${message}`);
 				return { cancelled: true };
 			};
-			resolve(await this.#during(() => this.#move(piId, navigate)).catch(failed));
+			resolve(await this.#during(() => this.#move(piId, navigate, question)).catch(failed));
 			await new Promise(setImmediate); // pi draws in the same turn as the answer
 			for (const key of this.#returned.keys()) this.#tellReturned(key);
 			return [];
 		});
 		return (await this.orOver(promise)) ?? { cancelled: true };
 	}
-	async #move(piId, navigate) {
+	async #move(piId, navigate, question) {
 		const old = this.#key;
 		if (this.#link.main() !== old) throw new Error("another client moved it");
 		const target = this.#branches.target(piId);
 		this.#tried = true;
 		// 1 call only. After an error the move can be done, and then `main` ends this terminal.
-		const key = await inTime(this.#link.tree.move(target), this.#link.limit);
+		const { tree, summary } = this.#link;
+		const key = await inTime(question ? summary.move({ ...question, ...target }) : tree.move(target), this.#link.limit);
 		for (let n = 0; n < 250 && key !== old && this.#link.main() === old; n++) await sleep(20); // it can come after the answer
 		if (this.#link.main() !== key) throw new Error("its new branch is not active");
 		const result = await navigate();
@@ -428,6 +429,7 @@ export class RoamAgent {
 		this.follow(key, target.at).catch((error) => this.#notice(`Roam does not send the branch: ${error.message}`));
 		this.#look(key);
 		this.showModel();
+		if (question) Object.assign(question, { to: key, at: target.at });
 		return result;
 	}
 
@@ -475,8 +477,12 @@ export class RoamAgent {
 		if (event.type === "roam_entry") return this.#branches.note(this.#key, event.id);
 		if (event.type === "roam_notice") return this.#notice(event.text);
 		if (event.type === "roam_chat") {
-			for (const listener of this.#listeners) await listener({ type: "message_start", message: event.message });
-			return this.#branches.chat(event.message);
+			const { summary, timestamp } = event.message;
+			// pi draws a "branchSummary" only from the history. runtime.mjs has the same look for this one.
+			const live = { role: "custom", customType: "branch", content: summary, display: true, timestamp };
+			const message = summary === undefined ? event.message : live;
+			for (const listener of this.#listeners) await listener({ type: "message_start", message });
+			return this.#branches.put(event.message);
 		}
 		if (event.type === "agent_start") {
 			state.isStreaming = true;
@@ -501,7 +507,7 @@ export class RoamAgent {
 }
 
 /** Joins a real AgentSession to its RoamAgent: the "roam" members of deny.mjs, and the refusals. */
-export function joinRoam({ session, agent, link, notice, once, holdsBack, images, enterOf, giveBack }) {
+export function joinRoam({ session, agent, link, summary, notice, once, holdsBack, images, enterOf, giveBack }) {
 	const own = {
 		prompt: session.prompt.bind(session),
 		waitForIdle: session.waitForIdle.bind(session),
@@ -599,10 +605,15 @@ export function joinRoam({ session, agent, link, notice, once, holdsBack, images
 		await work;
 	};
 	const navigate = async (id) => {
+		const question = refusal && link.summary?.isServed() ? { id: randomUUID() } : undefined;
 		const asked = refusal ?? cannotMove(); // an extension moves without the question
 		refusal = undefined;
 		const why = (await asked) ?? (session.isStreaming ? "The run did not stop, so the session did not move." : undefined);
-		if (why === undefined) return agent.move(id, () => own.navigateTree(id)); // no summary: that is a model call
+		if (why === undefined) {
+			const result = await agent.move(id, () => own.navigateTree(id), question);
+			if (question?.to) setImmediate(() => void summary.ask(question)); // pi draws in the turn of the answer
+			return result;
+		}
 		notice(why);
 		return { cancelled: true };
 	};

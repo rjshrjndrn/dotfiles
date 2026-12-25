@@ -38,8 +38,8 @@ export function find(rows, words) {
 	return rows.filter(([label]) => text.split(/\s+/).every((word) => label.toLowerCase().includes(word)));
 }
 
-/** What deny.mjs has as "roam". A command or a key gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. `unconfirmed()`: a refusal while a text waits for Roam. `go(id)`: to another session. `before(id)`: where the branch ends before a prompt of pi, and its text. `gate.changing`: a change to another session goes on. `back`: texts for the editor. */
-export function actions({ link, agent, notice, ui, later, unconfirmed, go, before, gate, back }) {
+/** What deny.mjs has as "roam". A command or a key gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. `unconfirmed()`: a refusal while a text waits for Roam. `go(id)`: to another session. `before(id)`: where the branch ends before a prompt of pi, and its text. `gate.changing`: a change to another session goes on. `back`: texts for the editor. `summary`: see summary.mjs. */
+export function actions({ link, agent, notice, ui, later, unconfirmed, go, before, gate, back, summary }) {
 	const attempt = (what, does, may) => async (words = "") => {
 		await agent.moving; // a command typed during a move is for the new branch
 		if (!agent.connected) return notice(NO_LINK);
@@ -86,11 +86,14 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 	});
 	const compact = configure("compact the conversation", (words) => agent.compact(words || undefined));
 	const cancel = attempt("cancel the compaction", (task) => agent.cancelCompaction(task), () => true);
-	/** Esc: true if it was for a compaction. */
-	const cancelCompaction = () => {
+	const cancelSummary = attempt("cancel the summary", () => agent.orFail(summary.cancel()), () => true);
+	/** Esc: true if it was for a compaction or a summary. */
+	const interrupt = () => {
 		const task = agent.compaction;
-		if (task !== undefined) void cancel(task);
-		return task !== undefined;
+		const isSummary = task === undefined && !agent.state.isStreaming && summary.open;
+		if (isSummary) void cancelSummary();
+		else if (task !== undefined) void cancel(task);
+		return isSummary || task !== undefined;
 	};
 	const rename = configure("rename this session", (words) => agent.orFail(link.rename(line(words))), () => link.mayRename());
 	/** For a call that goes to another session. The run here goes on. */
@@ -158,7 +161,7 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 	};
 	return {
 		...{ "/new": makeNew, "app.session.new": () => makeNew(), "/resume": resume, "app.session.resume": () => resume() },
-		...{ fork, "app.interrupt": cancelCompaction, "app.message.dequeue": configure("take back messages", () => agent.takeBack(), () => true) },
+		...{ fork, "app.interrupt": interrupt, "app.message.dequeue": configure("take back messages", () => agent.takeBack(), () => true) },
 		...{ "/compact": compact, "/name": (words) => (words ? rename(words) : notice(`Session name: ${link.name()}`)) },
 		...{ "/model": selectModel, "app.model.select": () => selectModel() },
 		...{ "/thinking": selectLevel, "app.thinking.cycle": () => nextLevel() },

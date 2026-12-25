@@ -9,6 +9,7 @@ import { Images } from "./images.mjs";
 import { Labels, roamNames } from "./mentions.mjs";
 import { clean, historyEnd, messagesOf, short } from "./mirror.mjs";
 import { queued } from "./pump.mjs";
+import { BranchSummary } from "./summary.mjs";
 import { TakeBack } from "./take-back.mjs";
 
 /** For pi's model check, and for the footer until Roam gives its model. The address is a closed port. */
@@ -145,6 +146,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			return file.mention(label);
 		},
 	});
+	const summary = new BranchSummary({ ui: () => ui, notice });
 	const paste = (path, draft) => images.paste(path, draft);
 	let editor;
 	const onStart = ({ reason }, ctx) => {
@@ -162,6 +164,11 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		api.registerProvider("roam", { ...PROVIDER, streamSimple: noModel });
 		api.on("session_start", onStart);
 		api.events.on("pi-roam:hold", (give) => give(now.link.hold)); // all that a terminal part gets
+		api.registerMessageRenderer("branch", ({ content }, { expanded }) => {
+			const row = new pi.BranchSummaryMessageComponent({ summary: content });
+			row.setExpanded(expanded);
+			return row;
+		});
 	};
 
 	let now = await read(link);
@@ -223,12 +230,12 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...user });
 		agent.streamFunction = blocked;
 		const before = (id) => ({ ...branches.target(id), text: textOf(sessionManager.getEntry(id).message) });
-		does = actions({ link, agent, notice, ui: () => ui, later, unconfirmed, go, before, gate, back });
+		does = actions({ link, agent, notice, ui: () => ui, later, unconfirmed, go, before, gate, back, summary });
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
 		});
-		joinRoam({ session, agent, link, notice, once, holdsBack, images, enterOf: enterFor(link.session), giveBack: user.giveBack });
+		joinRoam({ session, agent, link, summary, notice, once, holdsBack, images, enterOf: enterFor(link.session), giveBack: user.giveBack });
 		keepEditor(session);
 		return { session, services, extensionsResult: resourceLoader.getExtensions(), diagnostics: services.diagnostics };
 	};
@@ -248,6 +255,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	/** Follows Roam. Only after pi drew the history, or the first changes show 2 times. */
 	const start = async () => {
 		const [{ link, key, queue }, mine] = [now, agent];
+		summary.screen = { link, agent };
 		const texts = queue.map((text) => `"${short(text)}"`).join(", ");
 		if (texts) notice(`Roam has ${queue.length} messages in its queue: ${texts}. Do not send them again.`);
 		const failed = (error) => mine.over || notice(`Roam does not send a branch: ${error.message}`);
@@ -289,6 +297,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			images.drop();
 			await newSession();
 			if (names > 0) notice("The names after @ in the editor are plain words now: they are of the other session.");
+			if (summary.open) notice("The summary of the branch goes on in the old session.");
 			late.length = 0; // a call to the old session goes on there
 			// The new session cleared the notice of each text.
 			if (gate.returned > 0)

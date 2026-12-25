@@ -98,3 +98,9 @@ test("clean: user, assistant, thinking, tool call and tool result text", () => {
 	assert.equal(out.match(/xy/g).length, 8);
 	assert.deepEqual(entries, before);
 });
+test("mirror: the summary of a branch is pi's own kind of message, clean, with its cost", () => {
+	const usage = { input: 5, output: 1 };
+	const model = [{ role: "user", content: [{ type: "text", text: "for the model" }], timestamp: 9 }];
+	const entry = { id: 7, kind: "roamtui.tree.summary", data: { id: "q", summary: "a\x1b[2Jb\nc", usage }, model };
+	assert.deepEqual(messagesOf(entry), [{ role: "branchSummary", summary: "ab\nc", usage, timestamp: 9 }]);
+});

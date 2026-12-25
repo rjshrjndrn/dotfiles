@@ -6,7 +6,7 @@ import { AgentConversation, AgentKind, ConversationChoice, SessionWorkspace } fr
 import { WebSocket } from "ws";
 import { Files } from "@earendil-works/pi-roam/v1/files";
 import { mentionPart, rankLabel } from "@earendil-works/pi-roam/v1/mentions";
-import { Fork, Tree } from "../../tree/contract.ts";
+import { Fork, Summary, Tree } from "../../tree/contract.ts";
 import { inTime } from "./connection.mjs";
 import { line } from "./mirror.mjs";
 import { NAMES } from "./names.mjs";
@@ -207,6 +207,7 @@ export async function attach({ session, limit, ...server }) {
 	};
 	const tree = host.hold(Tree, { session }, ctx);
 	const forks = host.hold(Fork, {}, ctx);
+	const summary = host.hold(Summary, { session }, ctx);
 
 	const workspace = host.hold(v1.Workspace, { workspace: session }, ctx);
 	let name = "";
@@ -350,6 +351,14 @@ export async function attach({ session, limit, ...server }) {
 			onBranches: (on) => void follow(tree.branches, on, onError).catch(onError),
 			mayMove: () => v1.withTicks(tree, "configure") !== undefined,
 			move: (target) => tree.move(target, ctx),
+		},
+		/** A part of the plugin that an older server does not have (summary.mjs). */
+		summary: {
+			isServed: servedBy(summary),
+			move: async (target) => summary.move(target, ctx),
+			start: async (question) => summary.start(question, ctx),
+			ended: async (question) => summary.ended(question, ctx),
+			cancel: async (question) => summary.cancel(question, ctx),
 		},
 		/** The branch that was active at the start. */
 		...branch(main),

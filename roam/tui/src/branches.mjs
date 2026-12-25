@@ -34,8 +34,11 @@ export class Branches {
 		if ((this.#places.get(leaf)?.from ?? key) === key) this.#places.set(leaf, { from: key, at: id });
 	}
 
-	/** Puts a chat message at pi's leaf. As a "message", a select in /tree goes after it: pi gives no text to the editor. */
-	chat = (message) => this.#pi.appendMessage(message);
+	/** Puts a message at pi's leaf. A select in /tree of a chat, as a "message", goes after it: pi gives no text to the editor. */
+	put(message) {
+		if (message.role !== "branchSummary") return this.#pi.appendMessage(message);
+		return this.#pi.branchWithSummary(this.#pi.getLeafId(), message.summary, undefined, undefined, message.usage);
+	}
 
 	/** Puts entries of `key` in the tree, after its entry `after`. pi stays at its place. */
 	add(key, entries, after) {
@@ -44,7 +47,7 @@ export class Branches {
 		for (const entry of entries) {
 			if (this.#leaves.has(entry.id)) this.#go(this.#leaves.get(entry.id));
 			else {
-				for (const message of messagesOf(entry)) this.#pi.appendMessage(message);
+				for (const message of messagesOf(entry)) this.put(message);
 				this.note(key, entry.id);
 			}
 		}
@@ -61,7 +64,7 @@ export class Branches {
 	/** Where a select of a pi entry goes: a user message comes back to the editor, so the branch ends before it. */
 	target(piId) {
 		const { message, parentId } = this.#pi.getEntry(piId);
-		const leaf = message.role === "user" ? parentId : piId;
+		const leaf = message?.role === "user" ? parentId : piId;
 		const place = this.#places.get(leaf);
 		if (place === undefined && leaf !== null) throw new Error("no branch can end there");
 		return place ?? { from: this.#newest.keys().next().value };

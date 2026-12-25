@@ -36,9 +36,9 @@ export async function openTerminal(link, extensionFactories = [], extensions = [
 	let editor = new CustomEditor(...SCREEN);
 	let names;
 	const type = (text) => editor.setText(text);
-	/** Each list that the screen opened. `choose` is the user: it gets the rows and gives 1 of them, or undefined for Esc. */
+	/** Each list and text box that the screen opened. The user: `choose` gets the rows and gives 1 of them, `write` gives a text; undefined is Esc. */
 	const lists = [];
-	const user = { choose: () => undefined };
+	const user = { choose: () => undefined, write: () => undefined };
 	/** The footer of an extension, on a machine whose folder has a git branch. */
 	let footer;
 	const footerData = { getGitBranch: () => "local-branch", onBranchChange: () => () => {}, getAvailableProviderCount: () => 1, getExtensionStatuses: () => new Map() };
@@ -47,6 +47,10 @@ export async function openTerminal(link, extensionFactories = [], extensions = [
 		select: async (title, options) => {
 			lists.push({ title, options });
 			return user.choose(options);
+		},
+		editor: async (title) => {
+			lists.push({ title });
+			return user.write();
 		},
 		// As pi: its own source has the commands and the files of this machine.
 		addAutocompleteProvider: (factory) => (names = factory(new CombinedAutocompleteProvider([{ name: "model" }], dir))),
