@@ -55,13 +55,26 @@ Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
 - The value is only in the memory of the worker. Roam stops an idle worker after 5 minutes. Then a command with the name
   is blocked: "secret NAME lost: /cc NAME". Give the value again.
 - After `/cc -d NAME`, and in a copy of the session, such a command is blocked too.
-- A value has 6 characters to 10000 bytes. The prompt removes the ends of lines from a paste, so it cannot take a key of
+- A value has 6 characters to 5000 bytes. The prompt removes the ends of lines from a paste, so it cannot take a key of
   more than 1 line.
 - Use the name in the command itself. In a script file, the name is empty.
 
+**What it hides, as `[sec:NAME]`:**
+
+- The exact value.
+- Its JSON, URL, hex and base64 form, in 1 piece.
+- Each part of 8 or more characters from `A-Z a-z 0-9 . _ ~ + / = -`, with the same forms. A value with only these
+  characters is 1 such part.
+
+Such a part is hidden everywhere. Thus, while a PEM key is a secret, `-----BEGIN`, `-----END` and `KEY-----` of other PEM
+text show as `[sec:NAME]` too. If a secret has the word `password`, this word is hidden.
+
 **What it does not hide:**
 
-- A changed value: cut, reversed, a hash. It hides the value itself, JSON, URL, hex and base64.
+- A changed value: cut, reversed, a hash.
+- A shorter part in another form. `set -x` or `printf %q` shows `pa ss"word` almost as it is. `/cc` then tells how many
+  characters this is.
+- Hex or base64 that a program breaks into lines: `xxd -p` above 30 bytes, `base64` above 57.
 - A file with the value, after a stop of the worker. Do not write a value to a file.
 - A file that you add with `@`, and a terminal pane. They do not go through `bash`.
 - The value from the command. A command can send it over the network.

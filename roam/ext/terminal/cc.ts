@@ -67,8 +67,14 @@ export default function cc(pi: ExtensionAPI) {
 				const long = tooLong(value); // Roam closes the link at a very large call
 				if (long) return ui.notify(long, "error");
 				sent = true;
-				await inTime(secrets.put({ name, value }, context));
-				ui.notify(`Secret $${envName(name)} is in memory.`, "info");
+				const { open: shows, length }: { open: number; length: number } = await inTime(secrets.put({ name, value }, context));
+				const kept = `Secret $${envName(name)} is in memory.`;
+				if (shows === 0) return ui.notify(kept, "info");
+				ui.notify(
+					`${kept} Warning: ${shows} of ${length} characters are not hidden when a program prints the value in another form (set -x, printf %q, JSON, URL). ` +
+						"Hidden in each form: only parts of 8 or more characters from A-Z a-z 0-9 . _ ~ + / = -",
+					"warning",
+				);
 			} catch (error) {
 				const { code, message } = error as Error & { code?: string };
 				// Only the worker's own refusals have a text that is safe and sure.

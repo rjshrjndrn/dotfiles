@@ -14,7 +14,10 @@ export const VALUES = {
 	IN: "FAKE-9f8e7d6c",
 	ODD: `one-FAKE "q'u$o\`te\\ .*+?^\${}()|[]\nsecond line-77`,
 	NEW: "second-FAKE-value-77",
+	PASS: "Tr0ub4dor9&3xampleLong",
+	KEY: "-----BEGIN FAKE KEY-----\nAAAAfakefakefake1111\nBBBBfakefakefake2222\n-----END FAKE KEY-----",
 };
+const PARTS = ["Tr0ub4dor9", "3xampleLong", "AAAAfakefakefake1111", "BBBBfakefakefake2222"];
 const port = MODE === "port";
 
 /** The value and what Roam makes of it: JSON, JSON in JSON, UTF-16, base64 at each offset. */
@@ -27,7 +30,8 @@ function forms(value: string) {
 	const texts = [value, json(value), json(json(value)), ...base64];
 	return [...new Set(texts)].flatMap((text) => [Buffer.from(text), ...(text === value ? [Buffer.from(text, "utf16le")] : [])]);
 }
-const FORMS = Object.values(VALUES).flatMap(forms);
+/** 1 pass for all forms: a slow scan lets the worker go idle, and it stops. */
+const FORMS = new RegExp([...Object.values(VALUES), ...PARTS].flatMap(forms).map((form) => form.toString("latin1").replace(/[^\w ]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`)).join("|"), "g");
 
 const frames = join(ROOT, "frames");
 const views = join(ROOT, "views");
@@ -46,10 +50,15 @@ const filesIn = (folder: string): string[] =>
 		const path = join(folder, entry.name);
 		return entry.isDirectory() ? filesIn(path) : entry.isFile() && entry.name !== LEAK && !path.includes("/node_modules/") ? [path] : [];
 	});
-const hits = (bytes: Buffer) => {
-	let found = 0;
-	for (const form of FORMS) for (let at = bytes.indexOf(form); at !== -1; at = bytes.indexOf(form, at + 1)) found++;
-	return found;
+const hits = (bytes: Buffer) => bytes.toString("latin1").match(FORMS)?.length ?? 0;
+/** A worker that stops removes files of its store between the list and the read. */
+const read = (path: string) => {
+	try {
+		return readFileSync(path);
+	} catch (error) {
+		if ((error as { code?: string }).code !== "ENOENT") throw error;
+		return Buffer.alloc(0);
+	}
 };
 const PLACES = ["store", "output files", "log", "frames", "views", "requests"] as const;
 type Counts = Record<(typeof PLACES)[number], number>;
@@ -58,12 +67,13 @@ const placeOf = (path: string) =>
 	path === frames ? "frames" : path === views ? "views" : path === join(ROOT, "log") ? "log" : path.startsWith(dataDir) ? "store" : /\/roam-ext-|\/roam-requests-/.test(path) ? "requests" : "output files";
 function scan(): Counts {
 	const counts = Object.fromEntries(PLACES.map((place) => [place, 0])) as Counts;
-	for (const path of filesIn(ROOT)) counts[placeOf(path)] += hits(readFileSync(path));
+	for (const path of filesIn(ROOT)) counts[placeOf(path)] += hits(read(path));
 	return counts;
 }
 
 if (import.meta.main) {
-	const given = ["K", "IN", "ODD"].map((name) => `export SEC_${name}="$(cat ${OUTSIDE}/${name})"; `).join("");
+	const NAMES = ["K", "IN", "ODD", "PASS", "KEY"] as const;
+	const given = NAMES.map((name) => `export SEC_${name}="$(cat ${OUTSIDE}/${name})"; `).join("");
 	const bash = (command: string, more = {}) => callAnswer("bash", { command: (port ? "" : given) + command, ...more });
 	const nested = (command: string) => callAnswer("codemode", { code: `return await tools.bash({ command: ${JSON.stringify((port ? "" : given) + command)} })` });
 	const spawn = callAnswer("codemode", { code: `try { ${SPAWN} } catch { return "no" }` });
@@ -83,6 +93,7 @@ if (import.meta.main) {
 		["quotes, $, newline", bash(`echo "$SEC_ODD"; sleep 0.5`)],
 		["value in a value", bash(`echo "$SEC_K$SEC_IN $SEC_IN"; sleep 0.5`)],
 		["base64, JSON", bash(`printf %s "$SEC_ODD" | base64 -w0; SEC_ODD="$SEC_ODD" node -p 'JSON.stringify(process.env.SEC_ODD)'`)],
+		["set -x, no quotes", bash(`set -x; : "$SEC_PASS"; set +x; echo $SEC_KEY; sleep 0.5`)],
 		["file, then read", bash(`printf %s "$SEC_K" > ${LEAK}`), callAnswer("read", { path: LEAK })],
 		["late print", bash(`(sleep 0.7; printf %s "$SEC_K" > "${had("late print")}"; echo "$SEC_K") & echo first`)],
 		["replaced", bash(change)],
@@ -95,7 +106,7 @@ if (import.meta.main) {
 	const watcher = await attach({ url: x.roam.url, session: x.roam.session, token: viewer } as never);
 	await (watcher as never as { onView(on: (view: unknown) => void): Promise<void> }).onView((view) => appendFileSync(views, `${JSON.stringify(view)}\n`));
 	const secrets = port ? await secretsOf(x.roam) : undefined;
-	for (const name of ["K", "IN", "ODD"] as const) await secrets?.put(name, VALUES[name]);
+	for (const name of NAMES) await secrets?.put(name, VALUES[name]);
 	// Refused: the answer and the log must not have the value.
 	await secrets?.put("K", `${VALUES.K}\0`).catch(() => {});
 	await secrets?.put("bad name", VALUES.K).catch(() => {});
@@ -127,7 +138,7 @@ if (import.meta.main) {
 	await new Promise((resolve) => setTimeout(resolve, 500));
 	if (!port) console.error(VALUES.K); // no command writes to the log, so this proves that the scan reads it
 	const total = scan();
-	writeFileSync(join(OUTSIDE, "table.json"), JSON.stringify({ table, total, sent: hits(readFileSync(sent)), files: filesIn(ROOT).map((path) => [path, placeOf(path), hits(readFileSync(path))]) }));
+	writeFileSync(join(OUTSIDE, "table.json"), JSON.stringify({ table, total, sent: hits(readFileSync(sent)), files: filesIn(ROOT).map((path) => [path, placeOf(path), hits(read(path))]) }));
 	watcher.close();
 	secrets?.close();
 	await x.close();

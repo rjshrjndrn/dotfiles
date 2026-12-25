@@ -20,7 +20,7 @@ export async function secretsOf(roam: Roam, token = roam.token) {
 	const held: any = host.hold(Secrets, { session: roam.session } as any, context);
 	await until("the secrets", () => held.state.value.kind === "live");
 	return {
-		put: async (name: string, value: string): Promise<void> => held.put({ name, value }, context),
+		put: async (name: string, value: string): Promise<{ open: number; length: number }> => held.put({ name, value }, context),
 		remove: async (name: string): Promise<boolean> => held.remove({ name }, context),
 		names: async (): Promise<{ name: string; lost: boolean }[]> => held.names({}, context),
 		close: () => socket.close(),

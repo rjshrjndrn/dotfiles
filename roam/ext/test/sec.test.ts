@@ -48,6 +48,16 @@ test("the cleaner: each form of a value, cut at each place", () => {
 			for (let i = 0; i <= form.length; i++) assert.equal(through([form.slice(0, i), form.slice(i)], [{ name: "K", value }]).join(""), "[sec:K]", `${form} cut at ${i}`);
 });
 
+test("the cleaner: each part of 8 or more plain characters is hidden too, cut at each place over 3 chunks", () => {
+	assert.deepEqual(redact.pieces("1234567 12345678 a._~+/=- é123456789é"), ["12345678", "a._~+/=-", "123456789"]);
+	assert.deepEqual(redact.pieces("pa ss word"), []);
+	const K = [{ name: "K", value: "PRIVATE Tr0ub4dor9&\x1b[1m3xampleLong" }];
+	const text = "PRIVATE 3xampleLong Tr0ub4dor";
+	for (let i = 0; i <= text.length; i++)
+		for (let j = i; j <= text.length; j++) assert.equal(through([text.slice(0, i), text.slice(i, j), text.slice(j)], K).join(""), "PRIVATE [sec:K] Tr0ub4dor", `cut at ${i} and ${j}`);
+	assert.deepEqual(cleanResult({ output: [], details: { "3xampleLong": text } }, K), { output: [], details: { "[sec:K]": "PRIVATE [sec:K] Tr0ub4dor" } });
+});
+
 test("the cleaner: what Roam removes from the output later does not join a value again", () => {
 	const K = [{ name: "K", value: V }];
 	const [a, b] = [V.slice(0, 9), V.slice(9)];
@@ -71,7 +81,7 @@ test("the cleaner: only text that can start a value waits", () => {
 	const clean = cleaner(lib, () => [{ name: "K", value: key }]);
 	assert.equal(clean.push("hello\n"), "hello\n");
 	assert.equal(clean.push(`more ${key.slice(0, 40)}`), "more ");
-	assert.equal(clean.push("other"), `${key.slice(0, 40)}other`);
+	assert.equal(clean.push("other"), "[sec:K] [sec:K]\nFAKEkey9FAKEkey9FAKEother");
 	assert.equal(clean.push(key) + clean.push("."), "[sec:K].");
 });
 
@@ -329,15 +339,20 @@ test("a value or a name that cannot be kept safe is refused, and the error does 
 		["K", " ab1$ \n\n", /too short to hide/],
 		["K", "\x1b[31mab1$\x1b[0m", /too short to hide/],
 		["K", `${V}\0x`, /NUL/],
-		["K", `${V}${"x".repeat(9976)}`, /too long: 10001 bytes\. Use 10000 bytes or less/],
-		["K", "é".repeat(5001), /too long: 10002 bytes/],
-		["K", V + "\x01".repeat(6000), /not text/],
+		["K", `${V}${"x".repeat(4976)}`, /too long: 5001 bytes\. Use 5000 bytes or less/],
+		["K", "é".repeat(2501), /too long: 5002 bytes/],
+		["K", `${V}\ud800`, /not text/],
 		["k-1", V, /name/],
 	];
 	for (const [name, value, why] of cases)
 		await assert.rejects(x.secrets.put(name, value), (error: Error) => why.test(error.message) && !error.message.includes(value.trim()));
 	assert.deepEqual(await x.secrets.names(), []);
-	for (const value of [`${V}${"x".repeat(9975)}`, "€".repeat(3333)]) await x.secrets.put("LONG", value);
+	assert.deepEqual(await x.secrets.put("LONG", "+".repeat(5000)), { open: 0, length: 5000 });
+	assert.deepEqual(await x.secrets.put("LONG", V + "\x01".repeat(4975)), { open: 4975, length: 5000 });
+	const most = `${V}${"x".repeat(4975)}`;
+	assert.deepEqual(await x.secrets.put("LONG", most), { open: 0, length: 5000 });
+	assert.deepEqual(await x.secrets.put("LONG", "€".repeat(1666)), { open: 1666, length: 1666 });
+	assert.deepEqual(await x.secrets.put("PASS", "pa ss Tr0ub4dor9&3xampleLong"), { open: 7, length: 28 });
 });
 
 test("no first value while a command runs without the cleaner", async (t) => {

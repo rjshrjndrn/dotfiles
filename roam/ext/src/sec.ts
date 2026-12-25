@@ -67,9 +67,17 @@ async function namesOf(api: ToolExecutionApi, context: Context) {
 const ESCAPES = /\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\x1b[\x20-\x2f]*[\x30-\x7e]/g;
 export const plain = (text: string) => text.replace(ESCAPES, "").replace(/[\x00-\x08\x0b-\x1f\ufff9-\ufffb]/g, "");
 
-/** Each value also without what Roam removes from output, and without spaces at its ends. */
-const shown = (entries: readonly Redact.Entry[]) =>
-	entries.flatMap(({ name, value }) => [{ name, value }, { name, value: plain(value).trim() }]);
+/**
+ * What hides these values: a matcher for each value, also without what Roam removes from output and without spaces at its
+ * ends, and for each part of plain characters: `set -x`, `echo $SEC_X` or HTML change only the others.
+ */
+function hider(lib: Lib, entries: readonly Redact.Entry[]) {
+	const texts = (value: string) => [value, plain(value).trim()].flatMap((text) => [text, ...lib.pieces(text)]);
+	// Python's `quote` does not change a `/`.
+	const all = (value: string) => texts(value).flatMap((text) => [text, encodeURIComponent(text).replaceAll("%2F", "/")]);
+	const found = lib.matcher(entries.flatMap(({ name, value }) => [...new Set(all(value))].map((text) => ({ name, value: text }))));
+	return { found, redact: (text: string) => (found ? text.replace(found.re, (form) => `[sec:${found.nameOf.get(form)}]`) : text) };
+}
 
 // An escape sequence without its end, at the end of a chunk.
 const OPEN = /\x1b(?:[\]PX^_][^\x07\x1b]{0,4096}\x1b?|\[[\x30-\x3f]*[\x20-\x2f]*|[\x20-\x2f]*)$/;
@@ -82,18 +90,17 @@ export function cleaner(lib: Lib, entries: () => readonly Redact.Entry[]) {
 	let open = "";
 	let kept = "";
 	let size = -1;
-	let found: ReturnType<Lib["matcher"]> = null;
+	let { found, redact } = hider(lib, []);
 	let forms: string[] = [];
 	let starts = new Set<string>();
 	/** `entries` only grows, and a matcher is slow to make: once for each size. */
 	const look = () => {
 		if (size === entries().length) return;
 		size = entries().length;
-		found = lib.matcher(shown(entries()));
+		({ found, redact } = hider(lib, entries()));
 		forms = [...(found?.nameOf.keys() ?? [])];
 		starts = new Set(forms.map((form) => form.slice(0, lib.MIN_FORM)));
 	};
-	const redact = (text: string) => (found ? text.replace(found.re, (form) => `[sec:${found?.nameOf.get(form)}]`) : text);
 	/** `starts` is only for speed. */
 	const canStart = (text: string) => (text.length < lib.MIN_FORM || starts.has(text.slice(0, lib.MIN_FORM))) && forms.some((form) => form.length > text.length && form.startsWith(text));
 	return {
@@ -121,12 +128,12 @@ export function cleaner(lib: Lib, entries: () => readonly Redact.Entry[]) {
 export function cleanResult(lib: Lib, result: ToolExecutionResult, entries: readonly Redact.Entry[]): ToolExecutionResult | undefined {
 	if (entries.length === 0) return undefined;
 	try {
-		const values = shown(entries);
+		const { redact } = hider(lib, entries);
 		const clean = (part: unknown): unknown => {
-			if (typeof part === "string") return lib.redact(part, values);
+			if (typeof part === "string") return redact(part);
 			if (Array.isArray(part)) return part.map(clean);
 			if (typeof part !== "object" || part === null) return part;
-			return Object.fromEntries(Object.entries(part).map(([key, value]) => [lib.redact(key, values), clean(value)]));
+			return Object.fromEntries(Object.entries(part).map(([key, value]) => [redact(key), clean(value)]));
 		};
 		const made = clean(result);
 		return JSON.stringify(made) === JSON.stringify(result) ? undefined : (made as ToolExecutionResult);
@@ -234,7 +241,7 @@ export function secrets(harness: Registry<OpenHarness | undefined>, settings: Re
 			held.set(name, value); // after its name is stored: a stop here loses the value, not the name
 			const model = [{ role: "user" as const, content: [{ type: "text" as const, text: note(name) }], timestamp: Date.now() }];
 			await (await durable.conversation(main, context))?.submit({ type: "write", entry: { kind: NOTE, data: { name }, model } }, context);
-			return null;
+			return { length: value.length, open: value.length - lib.pieces(value).join("").length };
 		},
 		remove: async ({ name }: { name: string }, context: Context) => {
 			memory().held.delete(name);

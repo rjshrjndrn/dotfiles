@@ -27,7 +27,7 @@ async function start(t: TestContext, { role, plugins = [EXT], link = true }: Opt
 		await x.close();
 	});
 	const screens: string[] = [];
-	const state = { prompts: 0 };
+	const state = { prompts: 0, type: "" };
 	/** Runs `/cc`; the person presses `keys` in the prompt. */
 	const cc = async (args: string, keys: string[] = [], before = async () => {}) => {
 		const { extensionRunner } = terminal.session;
@@ -44,7 +44,7 @@ async function start(t: TestContext, { role, plugins = [EXT], link = true }: Opt
 				});
 			});
 		const ctx = extensionRunner.createCommandContext();
-		await extensionRunner.getCommand("cc").handler(args, { ...ctx, hasUI: true, ui: { ...ctx.ui, custom, notify: (text: string) => terminal.notices.push(text) } });
+		await extensionRunner.getCommand("cc").handler(args, { ...ctx, hasUI: true, ui: { ...ctx.ui, custom, notify: (text: string, type: string) => terminal.notices.push(((state.type = type), text)) } });
 		return terminal.notices.slice(from).join("\n") as string;
 	};
 	return { ...x, terminal, cc, screens, state, own };
@@ -65,6 +65,11 @@ test("/cc NAME gives the value to a command; the screen has dots only", async (t
 	assert.equal(await x.cc("-d K"), "No secret K.");
 	assert.equal(await x.cc(""), "No secrets.");
 	assert.ok(!JSON.stringify([x.terminal.notices, x.terminal.session.messages]).includes(V));
+	assert.equal(
+		await x.cc("K", [..."Tr0ub4dor9&3xam", ENTER]),
+		"Secret $SEC_K is in memory. Warning: 5 of 15 characters are not hidden when a program prints the value in another form (set -x, printf %q, JSON, URL). Hidden in each form: only parts of 8 or more characters from A-Z a-z 0-9 . _ ~ + / = -",
+	);
+	assert.equal(x.state.type, "warning");
 });
 
 test("/cc: Esc, a value on the command line and a value that the worker refuses", async (t) => {
@@ -76,7 +81,7 @@ test("/cc: Esc, a value on the command line and a value that the worker refuses"
 	assert.match(refused, /too short to hide/);
 	assert.ok(!refused.includes("ab-1$"));
 	const long = await x.cc("K", [`\x1b[200~${V.repeat(200_000)}\x1b[201~`, ENTER]);
-	assert.equal(long, "This value is too long: 5000000 bytes. Use 10000 bytes or less.", "it is not sent: Roam closes the link at such a call");
+	assert.equal(long, "This value is too long: 5000000 bytes. Use 5000 bytes or less.", "it is not sent: Roam closes the link at such a call");
 	assert.equal(await x.cc(""), "No secrets.");
 });
 
