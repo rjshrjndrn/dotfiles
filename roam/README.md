@@ -27,7 +27,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 - A second plugin, [tla-gate](tla-gate/README.md): an agent can edit guarded code only after its TLA+ spec passes. It works without this terminal too.
 - The footer is live, but its folder is not real. `--pi-dir ~/.pi/agent` takes your keys and `hideThinkingBlock` from your own pi, and nothing else. `/model [words]` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people. With a removed model, use `/model` before `/new`, `/fork` or `/clone`.
 - `--extension <file>`, also more than 1 time, runs an extension of pi here. Tested: `footer.ts` and `tmux-attention.ts` of this repo. Another one is your risk: it can start programs and use the network. A model call through pi is blocked and counted.
-  pi-roam keeps its own editor, so `footer.ts` can miss the folder, branch, session name, tok/s and `@` search. tmux gets "running" and "done" for the runs of all people, and keeps its last state in a lost connection.
+  pi-roam keeps its own editor, so `footer.ts` can miss the folder, branch, session name, tok/s and `@` search. tmux gets "running" and "done" for the runs of all people, and keeps its last state in a lost connection and after `kill -9`. pi's `tla-gate.ts` blocks nothing here: the tools run on Roam.
   A text that an extension sends goes to Roam as your prompt, but not while the session changes or without a connection. Its own messages, entries and pictures do not go.
 - `/` lists the commands. `@` lists the files and skills of the agent, never files of this machine: the model gets the text of a name that you select. A name that you type or change is plain words. `/skill:name` sends a skill. Other actions show "Not in pi-roam yet", or the right that you do not have. Send chat messages on the web page.
 
@@ -39,7 +39,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 - **Messages that Roam did not confirm** come back before your draft. They can still come late: look first. The first Enter shows a notice; the next Enter sends them. Before that, you cannot change the session.
 - **Compaction:** the screen keeps all messages; the model gets a summary. Without a run, Esc cancels it for all, also one of another person. The percent in the footer is old until the next answer.
 - **While the session changes,** no text goes to Roam. It waits in the editor, and you send it with Enter. Esc still stops the run of the old session.
-  A call that Roam does not answer ends after 45 s: you stay here, and `/resume` shows a session that came late. A command that you type after such a text is a part of it, so it goes to the model.
+  Each call that Roam does not answer ends after 45 s, and a change is some calls, one after the other: the sum can be longer. Then you stay here, and `/resume` shows a session that came late. A command that you type after such a text is a part of it, so it goes to the model.
 - **A command in a lost connection:** a notice after the new attach tells you to look if Roam did it.
 
 Tests: `make test`, `make demo` (private tmux) and `make page` (Firefox). After an update of pi, `make test` names each new action without a rule in `tui/src/deny.mjs`.
