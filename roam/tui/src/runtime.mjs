@@ -87,7 +87,22 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	};
 
 	let now = await read(link);
-	const known = { runs: new Map(), entries: new Set(), tree: false };
+	const nothing = () => ({ runs: new Map(), entries: new Set(), tree: false });
+	let known = nothing();
+	let request = Promise.withResolvers();
+	/** Asks the loop of connection.mjs for another session. Ends when its screen is there; an error if it does not come. */
+	const go = (session) =>
+		new Promise((resolve, reject) => {
+			const ending = (settle) => (value) => {
+				request = Promise.withResolvers();
+				settle(value);
+			};
+			request.resolve({ session, done: ending(resolve), failed: ending(reject) });
+		});
+	const unconfirmed = () => {
+		const count = held.count + unanswered.size;
+		return count > 0 && `Roam did not confirm ${count} messages. Send or delete them first.`;
+	};
 	const { promise: moved, resolve: move } = Promise.withResolvers();
 	let agent;
 	let does;
@@ -96,7 +111,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		calls++;
 		return noModel();
 	};
-	/** pi calls it for its first session, and for the new one after a loss. */
+	/** pi calls it for its first session, and for the new one after a loss or a change of the session. */
 	const create = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
 		const { link, key, entries } = now;
 		const branches = new Branches(sessionManager);
@@ -122,7 +137,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		const told = { notice, unanswered, giveBack, known, moved: move };
 		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...told });
 		agent.streamFunction = blocked;
-		does = actions({ link, agent, notice, ui: () => ui, later: (text) => late.push(text) });
+		does = actions({ link, agent, notice, ui: () => ui, later: (text) => late.push(text), unconfirmed, go });
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
@@ -173,6 +188,22 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		draft: () => ui.getEditorText(),
 		/** Resolves when another client moved the session to another branch. */
 		moved,
+		/** The id of the session on the screen. */
+		at: () => now.link.session,
+		wanted: () => request.promise,
+		settled() {
+			const why = unconfirmed();
+			if (why) throw new Error(why);
+		},
+		/** The screen of another session, from what `read` gave. Only the editor text stays. */
+		async change(screen) {
+			agent.end();
+			now = screen;
+			known = nothing(); // each session counts its entries from the start
+			await newSession();
+			late.length = 0; // a call to the old session goes on there
+			void start();
+		},
 		lose() {
 			agent.end();
 			notice("The connection to Roam is lost. Trying again.");

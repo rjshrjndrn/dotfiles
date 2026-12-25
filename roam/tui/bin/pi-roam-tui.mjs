@@ -32,7 +32,7 @@ Object.assign(process.env, { PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", PI_
 const { InteractiveMode } = await import("@earendil-works/pi-coding-agent");
 const { createTerminal } = await import("../src/runtime.mjs");
 
-const connect = () => attach({ ...args, token });
+const connect = (session = args.session) => attach({ url: args.url, session, token });
 const link = await connect().catch((error) => stop(error.message));
 const terminal = await createTerminal({ link, cwd, agentDir }).catch((error) => stop(error.message));
 process.on("exit", () => {

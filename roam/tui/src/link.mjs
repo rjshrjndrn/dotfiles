@@ -177,6 +177,8 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 
 	return {
 		closed,
+		/** The id of the session. */
+		session,
 		close: () => socket.close(),
 		isOpen: () => socket.readyState === WebSocket.OPEN,
 		/** The key of the active branch now. A client can miss values between 2 calls of `on`. */

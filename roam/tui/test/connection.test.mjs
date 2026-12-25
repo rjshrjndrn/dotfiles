@@ -1,6 +1,7 @@
 // The loop that attaches again: each state (attached, attaching) with each event (loss, no answer, refusal).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
 import { stayConnected } from "../src/connection.mjs";
 
 const refusal = Object.assign(new Error("no right"), { refused: true });
@@ -25,6 +26,7 @@ async function steps(...answers) {
 		return linkOf(answer);
 	};
 	const terminal = {
+		wanted: () => new Promise(() => {}),
 		lose: () => log.push("lose"),
 		read: async (link) => {
 			if (link.answer === "cut in the read") throw new Error("cut");
@@ -62,3 +64,50 @@ const table = {
 };
 for (const [name, [answers, expected]] of Object.entries(table))
 	test(name, async () => assert.deepEqual(await steps(...answers), expected));
+
+/** Runs the loop with a wanted session. `answer` as in `steps`, or "a text waits". `then`: after it, with the first link. */
+async function change(answer, then = () => {}) {
+	const log = [];
+	const linkOf = (session) => {
+		const { promise, resolve } = Promise.withResolvers();
+		return { session, closed: promise, cut: resolve, close: () => log.push(`close ${session}`) };
+	};
+	const first = linkOf("A");
+	let request = Promise.withResolvers();
+	const ending = (step) => (error) => {
+		request = Promise.withResolvers();
+		log.push(error ? `${step}: ${error.message}` : step);
+	};
+	const terminal = {
+		...{ wanted: () => request.promise, lose: () => log.push("lose"), show: async ({ session }) => log.push(`show ${session}`) },
+		read: async (link) => {
+			if (answer === "cut in the read" && link.session === "B") throw new Error("cut");
+			return link;
+		},
+		settled() {
+			if (answer === "a text waits") throw new Error("a text waits");
+		},
+		change: async ({ session }) => log.push(`change ${session}`),
+	};
+	const connect = async (session) => {
+		log.push(`connect ${session}`);
+		if (answer === "refused" && session === "B") throw refusal;
+		return linkOf(session);
+	};
+	void stayConnected({ link: first, connect, terminal, pause: async () => {} });
+	request.resolve({ session: "B", done: ending("done"), failed: ending("failed") });
+	await turn();
+	then(first);
+	await turn();
+	return log;
+}
+test("a change: the new screen first, then the old link closes; its close is no loss", async () => {
+	const steps = ["connect B", "change B", "close A", "done"];
+	assert.deepEqual(await change("good"), steps);
+	assert.deepEqual(await change("good", (old) => old.cut()), steps);
+});
+for (const [answer, end] of [["refused", ["failed: no right"]], ["cut in the read", ["close B", "failed: cut"]], ["a text waits", ["close B", "failed: a text waits"]]])
+	test(`a change, ${answer}: the program stays on the old session, and a later loss attaches to it`, async () => {
+		assert.deepEqual(await change(answer), ["connect B", ...end]);
+		assert.deepEqual(await change(answer, (old) => old.cut()), ["connect B", ...end, "lose", "connect A", "show A"]);
+	});

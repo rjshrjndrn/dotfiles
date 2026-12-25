@@ -353,3 +353,23 @@ test("a follow that fails on an open link: the link closes, so that the program 
 	assert.equal(link.isOpen(), false);
 	await t.close();
 });
+test("another session: what the user knows of the first one, and its open calls, give no notice and hide none", async () => {
+	const first = fakeLink({ views: { 1: view([user(1), user(2), user(3)]) }, mayConfigure: () => true });
+	const { branch } = first;
+	first.branch = (key) => ({ ...branch(key), compact: () => new Promise(() => {}) });
+	const t = await openTerminal(first);
+	t.editor.onSubmit = () => {};
+	void t.editor.onSubmit("/compact");
+	await pause();
+	const list = [{ conversation: "1" }, { conversation: "7", parent: { conversation: "1", at: 1 } }];
+	const next = fakeLink({ views: { 1: view([user(1)]), 7: view([user(1)]) }, list });
+	await t.change(await t.read(next));
+	await pause();
+	assert.deepEqual([shown(t), t.notices], [["u1"], []]);
+	next.see[7](view([user(1), user(3, "news")]));
+	await pause();
+	assert.deepEqual(t.notices, ['There is activity on another branch of this session: "news". Go to it with /tree.']);
+	await reattach(t, next, fakeLink({ views: { 1: view([user(1)]) } }));
+	assert.deepEqual(t.notices.slice(1), [LOST, AGAIN]);
+	await t.close();
+});
