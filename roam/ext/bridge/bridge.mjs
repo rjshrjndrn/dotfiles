@@ -16,6 +16,8 @@ if ((statSync(file).mode & 0o777) !== 0o600) stop("bridge: the file must have mo
 const http = new StreamableHttpTransport({ ...JSON.parse(readFileSync(file, "utf8")), fetch: (to, init) => fetch(to, { ...init, redirect: "error" }) });
 const answer = (message) => {
 	if (message.result?.protocolVersion) http.setProtocolVersion(message.result.protocolVersion);
+	// The only message that the transport makes by itself; its text has the body of an HTTP error.
+	if (message.error?.message.startsWith("MCP response stream failed")) message.error.message = "bridge: the server's answer broke off";
 	process.stdout.write(`${JSON.stringify(message)}\n`);
 };
 http.onMessage(answer);

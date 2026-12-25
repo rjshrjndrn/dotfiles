@@ -212,7 +212,8 @@ Then add this to `mcp.json`, with full paths:
 "clockify-mcp": { "command": "node", "args": ["<path>/roam/ext/bridge/bridge.mjs", "/home/<you>/.config/pi/clockify.json"] }
 ```
 
-The bridge stops if the file does not have mode 0600. An error shows only its name, never the address or the key.
+The bridge stops if the file does not have mode 0600. It writes no address and no key itself. But the server's own answers
+go on as they are: a server that repeats the key in an answer shows it.
 
 ## Turn a port off
 

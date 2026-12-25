@@ -26,6 +26,16 @@ const server = createServer((request, answer) => {
 		if (path === "/restarted" && rpc !== "initialize") return answer.writeHead(404).end();
 		if (path === "/garbage") return answer.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${KEY}\n\n`);
 		if (path === "/away") return answer.writeHead(307, { location: "/other" }).end();
+		const told = `no ${KEY} at http://${site}${path}`;
+		if (path.startsWith("/drop") && request.method === "GET") {
+			if (path === "/drop-type") return answer.writeHead(200, { "content-type": `text/${KEY}` }).end();
+			return answer.writeHead(path === "/drop-expired" ? 404 : 403).end(told);
+		}
+		// The stream ends before the answer: with an id, the transport asks for the rest.
+		if (path.startsWith("/drop") && rpc === "tools/list") {
+			answer.writeHead(200, { "content-type": "text/event-stream" }).write(`${path === "/drop-no-id" ? "" : "id: 5\n"}retry: 10\ndata: {"jsonrpc":"2.0","method":"notifications/one"}\n\n`);
+			return path === "/drop-reset" ? setTimeout(() => answer.destroy(), 50) : answer.end();
+		}
 		// A server that tells the key in its refusal.
 		if (request.headers["x-api-key"] !== KEY || path === "/refuses") return answer.writeHead(401).end(`no ${request.headers["x-api-key"]}`);
 		if (request.method !== "POST") return answer.writeHead(405).end();
@@ -132,6 +142,28 @@ test("bridge: no output has the address or the key, and Roam does not wait", asy
 		assert.equal(x.got.code, 1);
 		assert.match(x.got.err, /^\w+Error\n$/);
 		clean(x);
+	}
+});
+
+test("bridge: a broken stream shows no address and no key", async () => {
+	for (const [path, reason] of [
+		["/drop", "McpHttpError"],
+		["/drop-expired", "McpHttpError"],
+		["/drop-type", "McpHttpError"],
+		["/drop-reset", "McpHttpError"],
+		["/drop-no-id", ""],
+	]) {
+		const x = start({ url: `http://${site}${path}`, headers });
+		x.send({ id: 1, method: "initialize", params: {} });
+		await until("the first answer", () => x.answers().length === 1);
+		x.send({ method: "notifications/initialized" }); // the transport opens its own stream
+		if (reason) await until(`the refusal of the stream of ${path}`, () => /Error/.test(x.got.err));
+		x.send({ id: 0, method: "tools/list" });
+		await until(`the answer of ${path}`, () => x.answers().some(({ id }) => id === 0), 10_000);
+		assert.deepEqual(x.answers().at(-1), { jsonrpc: "2.0", id: 0, error: { code: -32603, message: "bridge: the server's answer broke off" } });
+		x.end();
+		await x.ended();
+		for (const secret of [KEY, site]) assert.ok(!(x.got.out + x.got.err).includes(secret), x.got.out + x.got.err);
 	}
 });
 
