@@ -186,12 +186,16 @@ const sender = () => {
 test("an extension that never stops, and /new: no session gets a text that is not for it", async (t) => {
 	const s = await open(t, ["ONE"], { factories: [sender()] });
 	await until("a text", async () => (await s.onRoam()).includes("x1"));
+	const main = s.live.link.branch(s.live.link.main());
+	const { submit } = main;
+	let sent = 0;
+	main.submit = (...text) => (sent++, submit(...text));
 	// Each text waits some milliseconds for its answer, and /new does not go before that.
 	while (s.at() === s.roam.session) {
-		const at = (await s.onRoam()).length;
 		const work = s.enter("/new");
+		const before = sent;
 		await work;
-		if (s.at() !== s.roam.session) assert.ok((await s.onRoam()).length <= at + 2, "the old session got a text in the change");
+		if (s.at() !== s.roam.session) assert.equal(sent, before, "the old session got a text in the change");
 	}
 	const old = (await s.onRoam()).length;
 	await until("a text", async () => (await s.saidIn(s.at())).length > 2);
