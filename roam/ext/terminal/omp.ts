@@ -9,7 +9,7 @@ export default function omp(pi: ExtensionAPI) {
 	todoView(pi);
 }
 
-/** As in extensions/omp.ts, which does not export it. */
+/** A copy: extensions/omp.ts does not export it. Only the last line differs, because the tools of Roam are not known here. */
 function compactRows(pi: ExtensionAPI) {
 	const store = new CallStore();
 	const ui = { Text, Container, Box, truncateToWidth, visibleWidth };
@@ -21,38 +21,25 @@ function compactRows(pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.hasUI) ctx.ui.setHiddenThinkingLabel("");
 		learn({ role: "session" }); // a run never spans sessions
-		for (const entry of ctx.sessionManager.getEntries()) for (const message of sessionEntryToContextMessages(entry)) learn(message);
+		for (const e of ctx.sessionManager.getEntries() as any[]) for (const m of sessionEntryToContextMessages(e)) learn(m);
 		for (const [id, redraw] of store.invalidators) store.group(id) ? redraw() : store.invalidators.delete(id);
 	});
 	pi.registerToolRenderer((toolName, next) => compactRow(toolName, next(), store, ui, true));
 }
 
-type Entry = { type: string; message?: any };
-
-/** The results of `todo` in the order of their calls: the order of the entries is that of the ends. */
-function inCallOrder(entries: Entry[]) {
-	const calls = entries.flatMap(({ message }) => (message?.role === "assistant" ? message.content.map((part: any) => part.id) : []));
-	const at = new Map(calls.map((id, index) => [id, index]));
-	const results = entries.filter(({ message }) => message?.role === "toolResult" && message.toolName === "todo");
-	return results.sort((a, b) => (at.get(a.message.toolCallId) ?? 0) - (at.get(b.message.toolCallId) ?? 0));
-}
-
 /** The user's widget. It reads the list again after each result, because its own tool does not run here. */
 function todoView(pi: ExtensionAPI) {
-	let rebuild = (_event: unknown, _ctx: unknown) => {};
-	const read = (handler: typeof rebuild, event: unknown, { hasUI, ui, sessionManager }: any, more: Entry[] = []) => {
-		const getBranch = () => inCallOrder([...sessionManager.getBranch(), ...more]);
-		handler(event, { hasUI, ui, sessionManager: { getBranch } });
-	};
+	let rebuild = (_event: unknown, _ctx: object) => {};
 	const on = (name: "session_tree", handler: typeof rebuild) => {
 		if (name === "session_tree") rebuild = handler;
-		pi.on(name, (event, ctx) => read(handler, event, ctx));
+		pi.on(name, handler);
 	};
 	const registerCommand = pi.registerCommand.bind(pi);
 	todoModule({ on, registerCommand, registerTool() {} } as never, { truncateToWidth, visibleWidth }, {});
-	// The branch gets the message after this event.
-	pi.on("message_end", (event, ctx) => {
-		const { message } = event as { message: any };
-		if (message.toolName === "todo") read(rebuild, event, ctx, [{ type: "message", message }]);
+	pi.on("message_end", (event, { sessionManager }) => {
+		const message = event.message as { toolName?: string };
+		// The branch gets the message after this event.
+		const getBranch = () => [...sessionManager.getBranch(), { type: "message", message }];
+		if (message.toolName === "todo") rebuild(event, { sessionManager: { getBranch } });
 	});
 }
