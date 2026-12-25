@@ -182,3 +182,19 @@ test("a prompt that an extension lets go in the change: no run starts on the scr
 	await s.loop();
 	assert.deepEqual([s.typed(), await s.onRoam()], ["a", []]);
 });
+const RETURNED = "2 messages are in the editor again: they did not go to Roam. Enter sends them to this session.";
+for (const works of [true, false])
+	test(`the texts of a change ${works ? "that ends: the new screen tells of them" : "that failed: the old screen has their notices"}`, async (t) => {
+		const s = await open(t, ["ONE"], { plugins: [TREE] });
+		const free = s.hold();
+		const { link } = s.live;
+		const done = s.enter("/new");
+		await Promise.all([s.enter("x"), s.enter("y"), s.session.sendUserMessage("of an extension")]);
+		await until("the attach", () => s.live.link !== link);
+		free(works ? undefined : new Error("no attach"));
+		await done;
+		assert.equal(s.count(RETURNED), works ? 1 : 0);
+		assert.ok(!works || s.notices.lastIndexOf(RETURNED) > s.notices.lastIndexOf(CHANGES));
+		await s.enter("/new");
+		assert.equal(s.count(RETURNED), works ? 1 : 0); // told 1 time
+	});

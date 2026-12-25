@@ -96,7 +96,7 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 		// The gate closes in the step of the Enter. A text sent before that has no answer yet, so `unconfirmed` knows it.
 		return async (words) => {
 			if (gate.changing) return notice(CHANGES);
-			gate.changing = true;
+			Object.assign(gate, { changing: true, returned: 0 });
 			await act(words).finally(() => (gate.changing = false));
 		};
 	};

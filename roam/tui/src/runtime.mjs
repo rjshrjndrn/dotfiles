@@ -64,8 +64,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		...{ count: 0, armed: false },
 		set: (count) => Object.assign(held, { count, armed: count > 0 }),
 	};
-	/** `changing`: from the Enter of a command for another session until its end. No text goes to Roam then. */
-	const gate = { changing: false };
+	/** `changing`: from the Enter of a command for another session until its end. No text goes to Roam then: `returned` counts them. */
+	const gate = { changing: false, returned: 0 };
 	/** The session of each Enter that pi has: pi can give it to the next session. */
 	const enters = [];
 	const typed = (text) => enters.push({ text, session: !gate.changing && now.link.session });
@@ -75,6 +75,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	};
 	const giveBack = (text, why, mayBeSent = false) => {
 		back.push(text);
+		if (gate.changing) gate.returned++;
 		if (mayBeSent) held.set(held.count + 1);
 		notice(why);
 	};
@@ -240,6 +241,9 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			known = nothing(); // each session counts its entries from the start
 			await newSession();
 			late.length = 0; // a call to the old session goes on there
+			// The new session cleared the notice of each text.
+			if (gate.returned > 0)
+				notice(`${gate.returned} messages are in the editor again: they did not go to Roam. Enter sends them to this session.`);
 			void start();
 		},
 		lose() {
