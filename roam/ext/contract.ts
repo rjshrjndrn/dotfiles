@@ -3,7 +3,7 @@ import { arr, bool, int, method, obj, Session, SessionId, str } from "@earendil-
 import { extPlugin } from "./plugin.ts";
 
 const MAX_BYTES = 5000;
-/** Why a value is not sent. The matcher of the worker takes no form above 32767 characters, and hex of a URL form has 6 for each byte. */
+/** Why a value is not sent. The matcher of the worker takes no form above 32767 characters, and a JSON form has up to 6 for each byte. */
 export function tooLong(value: string) {
 	const bytes = Buffer.byteLength(value);
 	return bytes > MAX_BYTES ? `This value is too long: ${bytes} bytes. Use ${MAX_BYTES} bytes or less.` : undefined;

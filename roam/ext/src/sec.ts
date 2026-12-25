@@ -67,16 +67,83 @@ async function namesOf(api: ToolExecutionApi, context: Context) {
 const ESCAPES = /\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\x1b[\x20-\x2f]*[\x30-\x7e]/g;
 export const plain = (text: string) => text.replace(ESCAPES, "").replace(/[\x00-\x08\x0b-\x1f\ufff9-\ufffb]/g, "");
 
+type Reading = { text: string; at: (index: number) => number };
 /**
- * What hides these values: a matcher for each value, also without what Roam removes from output and without spaces at its
- * ends, and for each part of plain characters: `set -x`, `echo $SEC_X` or HTML change only the others.
+ * The text, and the text after 1 and 2 URL decodes of its ASCII characters: each program encodes another set of `+/=~`.
+ * `at`: the place in the text itself. A code without its end, at the end of the text, is not in the decoded ones.
  */
-function hider(lib: Lib, entries: readonly Redact.Entry[]) {
+function readings(text: string): Reading[] {
+	const all: Reading[] = [{ text, at: (index) => index }];
+	for (let { text, at } = all[0]; all.length < 3 && text.includes("%"); { text, at } = all[all.length - 1]) {
+		const end = text.length - (/%[0-7]?$/.exec(text)?.[0].length ?? 0);
+		const places: number[] = [];
+		let decoded = "";
+		for (let index = 0; index < end; ) {
+			const code = text[index] === "%" && /^[0-7][0-9a-f]$/i.test(text.slice(index + 1, index + 3));
+			places.push(at(index));
+			decoded += code ? String.fromCharCode(Number.parseInt(text.slice(index + 1, index + 3), 16)) : text[index];
+			index += code ? 3 : 1;
+		}
+		places.push(at(end));
+		all.push({ text: decoded, at: (index) => places[index] });
+	}
+	return all;
+}
+
+/**
+ * What hides these values: each value, also without what Roam removes from output and without spaces at its ends, and
+ * each part of plain characters: `set -x`, `echo $SEC_X` or HTML change only the others.
+ */
+function makeHider(lib: Lib, entries: readonly Redact.Entry[]) {
 	const texts = (value: string) => [value, plain(value).trim()].flatMap((text) => [text, ...lib.pieces(text)]);
-	// Python's `quote` does not change a `/`.
-	const all = (value: string) => texts(value).flatMap((text) => [text, encodeURIComponent(text).replaceAll("%2F", "/")]);
-	const found = lib.matcher(entries.flatMap(({ name, value }) => [...new Set(all(value))].map((text) => ({ name, value: text }))));
-	return { found, redact: (text: string) => (found ? text.replace(found.re, (form) => `[sec:${found.nameOf.get(form)}]`) : text) };
+	const found = lib.matcher(entries.flatMap(({ name, value }) => [...new Set(texts(value))].map((text) => ({ name, value: text }))));
+	const forms = [...(found?.nameOf.keys() ?? [])];
+	const starts = new Set(forms.map((form) => form.slice(0, lib.MIN_FORM)));
+	/** `starts` is only for speed. */
+	const canStart = (text: string) => (text.length < lib.MIN_FORM || starts.has(text.slice(0, lib.MIN_FORM))) && forms.some((form) => form.length > text.length && form.startsWith(text));
+	/** Where the values are in the text, in order. 2 that overlap are 1. */
+	const spans = (text: string) => {
+		const made: { from: number; to: number; name?: string }[] = [];
+		if (!found) return made;
+		const all = readings(text).flatMap(({ text, at }) => [...text.matchAll(found.re)].map(({ index, 0: form }) => ({ from: at(index), to: at(index + form.length), name: found.nameOf.get(form) })));
+		for (const span of all.sort((a, b) => a.from - b.from || b.to - a.to)) {
+			const last = made.at(-1);
+			if (last && span.from < last.to) last.to = Math.max(last.to, span.to);
+			else made.push(span);
+		}
+		return made;
+	};
+	return {
+		redact(text: string) {
+			let [out, end] = ["", 0];
+			for (const { from, to, name } of spans(text)) {
+				out += `${text.slice(end, from)}[sec:${name}]`;
+				end = to;
+			}
+			return out + text.slice(end);
+		},
+		/** The first place from which the end of the text can be the start of a value. It is not in a value. */
+		waits(text: string) {
+			if (!found) return text.length;
+			const places = readings(text).map(({ text, at }) => {
+				let index = Math.max(0, text.length - found.maxLen + 1);
+				while (index < text.length && !canStart(text.slice(index))) index++;
+				return at(index);
+			});
+			const cut = Math.min(...places);
+			return Math.max(cut, ...spans(text).filter(({ from }) => from < cut).map(({ to }) => to));
+		},
+	};
+}
+
+const made = new WeakMap<readonly Redact.Entry[], { size: number; hider: ReturnType<typeof makeHider> }>();
+/** A matcher is slow to make, and `every` only grows: once for each size of these entries. */
+function hiderOf(lib: Lib, entries: readonly Redact.Entry[]) {
+	const last = made.get(entries);
+	if (last?.size === entries.length) return last.hider;
+	const hider = makeHider(lib, entries);
+	made.set(entries, { size: entries.length, hider });
+	return hider;
 }
 
 // An escape sequence without its end, at the end of a chunk.
@@ -89,38 +156,18 @@ const OPEN = /\x1b(?:[\]PX^_][^\x07\x1b]{0,4096}\x1b?|\[[\x30-\x3f]*[\x20-\x2f]*
 export function cleaner(lib: Lib, entries: () => readonly Redact.Entry[]) {
 	let open = "";
 	let kept = "";
-	let size = -1;
-	let { found, redact } = hider(lib, []);
-	let forms: string[] = [];
-	let starts = new Set<string>();
-	/** `entries` only grows, and a matcher is slow to make: once for each size. */
-	const look = () => {
-		if (size === entries().length) return;
-		size = entries().length;
-		({ found, redact } = hider(lib, entries()));
-		forms = [...(found?.nameOf.keys() ?? [])];
-		starts = new Set(forms.map((form) => form.slice(0, lib.MIN_FORM)));
-	};
-	/** `starts` is only for speed. */
-	const canStart = (text: string) => (text.length < lib.MIN_FORM || starts.has(text.slice(0, lib.MIN_FORM))) && forms.some((form) => form.length > text.length && form.startsWith(text));
 	return {
 		push(text: string) {
-			look();
+			const { redact, waits } = hiderOf(lib, entries());
 			const all = open + text;
 			open = OPEN.exec(all)?.[0] ?? "";
 			kept += plain(all.slice(0, all.length - open.length));
-			// The end can be the start of a value: it waits for the next chunk. No cut in a value.
-			let cut = found ? Math.max(0, kept.length - found.maxLen + 1) : kept.length;
-			while (cut < kept.length && !canStart(kept.slice(cut))) cut++;
-			for (const { index, 0: value } of found ? kept.matchAll(found.re) : []) if (index < cut) cut = Math.max(cut, index + value.length);
+			const cut = waits(kept);
 			const out = redact(kept.slice(0, cut));
 			kept = kept.slice(cut);
 			return out;
 		},
-		end() {
-			look();
-			return redact(kept + plain(open));
-		},
+		end: () => hiderOf(lib, entries()).redact(kept + plain(open)),
 	};
 }
 
@@ -128,7 +175,7 @@ export function cleaner(lib: Lib, entries: () => readonly Redact.Entry[]) {
 export function cleanResult(lib: Lib, result: ToolExecutionResult, entries: readonly Redact.Entry[]): ToolExecutionResult | undefined {
 	if (entries.length === 0) return undefined;
 	try {
-		const { redact } = hider(lib, entries);
+		const { redact } = makeHider(lib, entries);
 		const clean = (part: unknown): unknown => {
 			if (typeof part === "string") return redact(part);
 			if (Array.isArray(part)) return part.map(clean);
