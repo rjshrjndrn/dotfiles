@@ -148,6 +148,7 @@ test("the decoded text of a value, and its parts, cut at each place", () => {
 	cleans(String.raw`q\tFAKEtabs12\\nFAKEback12\"FAKEquot12`, `a q\tFAKEtabs12\\nFAKEback12"FAKEquot12 b`, "a [sec:K] b");
 	cleans(String.raw`x\bFAKEfake12\fFAKEfake34`, "a x\bFAKEfake12\fFAKEfake34 b", "a [sec:K] b");
 	for (const slash of ["/", "\\/"]) cleans(String.raw`x\u003A1234\/5678`, `a x:1234${slash}5678 b`, "a [sec:K] b");
+	cleans(String.raw`x\\u003A1234\\/5678`, "a x:1234/5678 b", "a [sec:K] b"); // JSON in JSON
 	cleans("x%40FAKE+12", "a x@FAKE+12 b", "a [sec:K] b");
 	cleans("a%40b%40c%40de", "a a@b@c@de b", "a [sec:K] b"); // 8 characters
 	cleans(String.raw`x\u0040FAKEfake12`, "a x@FAKEfake12 b", "a [sec:K] b");
