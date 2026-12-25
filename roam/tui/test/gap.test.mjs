@@ -20,15 +20,17 @@ async function open(read) {
 		newest: async () => 0,
 		submit: async () => {},
 		onReturned: async () => {},
-		onView: async (on) => (see = on),
+		closed: new Promise(() => {}),
+		onView: async (on) => {
+			see = on;
+			on(view(1, 2));
+		},
 		history: async (from = 1, to = 2) => {
-			if (from === 1) return range(1, 2).map(user);
 			reads.push([from, to]);
 			return (await read?.(from, to)) ?? range(from, to).map(user);
 		},
 	};
 	const terminal = await openTerminal(link);
-	see(view(1, 2));
 	const shown = () => said(terminal.sessionManager.getEntries().map((e) => e.message));
 	return { ...terminal, reads, shown, see: (...v) => see(view(...v)) };
 }

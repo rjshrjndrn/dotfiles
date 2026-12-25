@@ -29,7 +29,7 @@ async function open(move) {
 		},
 	});
 	const link = {
-		...{ isOpen: () => true, main: () => main, branch },
+		...{ isOpen: () => true, closed: new Promise(() => {}), main: () => main, branch },
 		onMain: async (on) => (onMain = on),
 		tree: { onBranches: async (on) => (onBranches = on), mayMove: () => true, move: () => move(roam) },
 	};

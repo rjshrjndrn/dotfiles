@@ -9,12 +9,13 @@ const model = {
 	...{ id: "other-model", name: "Other", reasoning: false, input: ["text"], contextWindow: 200000, maxTokens: 8192 },
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 };
+const entry = { id: 1, kind: "pi.user", model: [{ role: "user", content: "SECRET WORDS", timestamp: 1 }] };
 /** A Roam link with 1 old message, without a server: this test is about this machine only. */
 const link = {
 	...{ main: () => "1", onMain() {}, branch: () => link },
-	history: async () => [{ id: 1, kind: "pi.user", model: [{ role: "user", content: "SECRET WORDS", timestamp: 1 }] }],
+	closed: new Promise(() => {}),
 	...{ newest: async () => 1, submit: async () => {}, abort: async () => {}, isOpen: () => true },
-	...{ onView: async (on) => on({ entries: [], docs: {} }), onReturned: async () => {} },
+	...{ onView: async (on) => on({ entries: [entry], docs: {} }), onReturned: async () => {} },
 };
 
 test("leak: no model call from this machine, with a key in the environment and a 2nd provider", async () => {
@@ -45,6 +46,7 @@ test("leak: no model call from this machine, with a key in the environment and a
 	const target = session.modelRuntime.getAllModels("other")[0];
 	const context = { messages: [{ role: "user", content: "SECRET WORDS", timestamp: 1 }] };
 
+	assert.equal(session.messages.length, 1);
 	await session.prompt("/leak");
 	assert.deepEqual(notices, []);
 	assert.equal(errors.length, 3);

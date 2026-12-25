@@ -1,9 +1,9 @@
 // pi's real services, session and runtime around the Roam engine. Nothing of the user's pi folder is read.
 import * as pi from "@earendil-works/pi-coding-agent";
-import { joinRoam, noModel, RoamAgent } from "./agent.mjs";
+import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
 import { apply, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
-import { clean, historyEnd } from "./mirror.mjs";
+import { clean, historyEnd, messagesOf } from "./mirror.mjs";
 
 /** A label for pi's footer and its model check. The address is a closed port. */
 const MODEL = {
@@ -15,6 +15,24 @@ const MODEL_CALLS = [
 	...["stream", "streamSimple", "streamDeferred", "complete", "completeSimple", "fetchDeferred"],
 	...["generateImages", "classify"],
 ];
+
+/** The start of a screen: 1 branch, with its history and its queue from 1 view. A later view can have a text in neither. */
+async function read(link) {
+	const key = link.main();
+	const branch = link.branch(key);
+	const all = async () => {
+		const view = await new Promise((resolve, reject) => branch.onView(resolve).catch(reject));
+		const older = view.before ? await branch.history(undefined, view.before) : [];
+		const queue = (view.docs["pi.inbox"]?.items ?? []).map(({ entry, content }) => {
+			return textOf(messagesOf({ ...entry, model: [{ role: "user", content }] }));
+		});
+		return { link, key, entries: [...older, ...view.entries], queue };
+	};
+	const lost = link.closed.then(() => {
+		throw new Error("The connection to Roam is lost.");
+	});
+	return Promise.race([all(), lost]); // after a loss, a call can wait 60 s
+}
 
 export async function createTerminal({ link, cwd, agentDir, extensionFactories = [] }) {
 	let ui;
@@ -36,8 +54,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 
 	const sessionManager = pi.SessionManager.inMemory(cwd);
 	const branches = new Branches(sessionManager);
-	const key = link.main();
-	const entries = await link.branch(key).history();
+	const { key, entries, queue } = await read(link);
 	branches.add(key, entries.slice(0, historyEnd(entries)));
 	branches.show(key);
 
@@ -90,6 +107,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		moved: agent.moved,
 		/** Follows Roam. Only after pi drew the history, or the first changes show 2 times. */
 		async start() {
+			const texts = queue.map((text) => `"${text}"`).join(", ");
+			if (texts) notice(`Roam has ${queue.length} messages in its queue: ${texts}. Do not send them again.`);
 			await agent.follow(key);
 			link.onMain(() => agent.checkMain());
 			agent.checkMain();
