@@ -158,6 +158,25 @@ test("a translation is a spec call for the lock", async (t) => {
 	await first.results;
 });
 
+test("a translation is gated as a write of its file, which can be code of another guard", async (t) => {
+	const { root, put, read } = repo(t);
+	const pluscal = "---- MODULE Bar ----\nEXTENDS Integers\n(* --algorithm Bar\nvariables x = 0;\nbegin\nA: x := 1;\nend algorithm; *)\nSmall == x < 3\n====\n";
+	mkdirSync(join(root, "specs2"));
+	put("specs2/Bar.tla", pluscal);
+	put("specs2/Bar.cfg", read("specs/Foo.cfg"));
+	const foo = { name: "Foo", spec: "specs/Foo.tla", config: "specs/Foo.cfg", code: ["src/**", "specs2/**"] };
+	const bar = { name: "Bar", spec: "specs2/Bar.tla", config: "specs2/Bar.cfg", code: ["lib/**"] };
+	put(".pi/tla-gate.json", JSON.stringify({ guards: [foo, bar] }));
+	const { say } = await start(t, root);
+	const translate = check({ guard: "Bar", translate: true });
+	const [refused] = await say([translate]);
+	assert.match(refused!.text, NOT_PASSED);
+	assert.equal(read("specs2/Bar.tla"), pluscal);
+	const [, passed] = await say([check({ guard: "Foo" })], [translate]);
+	assert.match(passed!.text, /PASS Bar/);
+	assert.match(read("specs2/Bar.tla"), /BEGIN TRANSLATION/);
+});
+
 test("a pass counts for the spec that the check read, not for a change during the check", async (t) => {
 	const { root, put, read } = repo(t);
 	const slow = (max: number) => spec(max).replace("x < 3\n", "x >= 0\n");

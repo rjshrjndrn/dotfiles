@@ -99,7 +99,9 @@ export default defineFacet((host) => {
 				let calls: Gate.Call[];
 				if (translate) {
 					const { dir, guard } = guardOf(path, args.guard);
-					calls = [{ name: key(dir, guard), kind: "spec", passed: false, guard: guard.name, dir }];
+					const { plusCalIssues, snapshot } = checker();
+					const written = plusCalIssues(snapshot(guard)).map(({ file }) => join(dirname(guard.spec), file));
+					calls = [{ name: key(dir, guard), kind: "spec", passed: false, guard: guard.name, dir }, ...written.flatMap(touched)];
 				} else calls = touched(path);
 				const held = [...open.values()].flatMap((other) => other.calls);
 				for (const { name, kind, guard } of calls) {
