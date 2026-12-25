@@ -1,5 +1,6 @@
+import { appendFileSync } from "node:fs";
 import { type Context, defineFacet, plugin } from "@earendil-works/pi-roam/v1";
-import { defineExtension } from "@earendil-works/pi-roam/v1/worker";
+import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 
 const slow = defineTool({
@@ -20,6 +21,14 @@ const slow = defineTool({
 	},
 });
 
+const file = process.env.ROAMTUI_REQUESTS;
+const requests = hook(GenerationTask, {
+	beforeRequest: ({ messages }) => {
+		if (file) appendFileSync(file, `${JSON.stringify(messages)}\n`);
+		return undefined;
+	},
+});
+
 export default defineFacet((_host, self) => {
-	self.contribute(HarnessPlugins, [defineExtension({ name: plugin("roamtui.slow").id("tools"), tools: [slow] })]);
+	self.contribute(HarnessPlugins, [defineExtension({ name: plugin("roamtui.slow").id("tools"), tools: [slow], hooks: [requests] })]);
 });

@@ -1,19 +1,28 @@
 // Roam's real server (test build, its own temp data) with a faux model and one session. No network.
 // As a program, for demo.sh: writes the address and the token to the file CONN (mode 0600) and ends on SIGTERM.
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, sessionOf } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { callAnswer, ids, owner as machineOwner, TEST_MODEL_PROVIDER } from "@earendil-works/pi-roam/v1/testing";
+import { callAnswer, ids, owner as machineOwner, person, TEST_MODEL_PROVIDER } from "@earendil-works/pi-roam/v1/testing";
 import { testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
+
+/** The tree plugin, as a user installs it. */
+export const TREE = fileURLToPath(new URL("../../tree/", import.meta.url));
 
 export const slowTool = callAnswer("spike_slow", { ms: 60000 });
 
 /** The answers go by the number of answers the conversation has; the last one repeats. No script: no model. */
-export async function startRoam(script?: Parameters<typeof testModelProvider>[1]["script"]) {
+export async function startRoam(script?: Parameters<typeof testModelProvider>[1]["script"], { plugins = [] as string[] } = {}) {
 	const slowplug = fileURLToPath(new URL("./slowplug/", import.meta.url));
-	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER] }, context);
+	// slowplug writes each model request to this file. A worker is a process of the server, so it gets the variable.
+	const folder = mkdtempSync(join(tmpdir(), "roam-requests-"));
+	const requests = join(folder, "requests");
+	process.env.ROAMTUI_REQUESTS = requests;
+	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER, ...plugins] }, context);
 	const owner = await machineOwner(server, context);
 	const session = await server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -25,8 +34,14 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 		return sessionOf(made.workspace);
 	}, context);
 	const url = `ws://127.0.0.1:${server.port}/chord`;
-	return { url, token: server.token(owner), session, close: () => server.close(context) };
+	const tokenOf = async (role: "viewer" | "participant" | "editor") =>
+		server.token(await person(server, { name: role, in: [session as never], role }, context));
+	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
+	return { url, token: server.token(owner), tokenOf, session, requests, close };
 }
+
+/** The messages of each model request as JSON, one text for each request. */
+export const requestsOf = ({ requests }: { requests: string }) => readFileSync(requests, "utf8").trim().split("\n");
 
 if (import.meta.main) {
 	const roam = await startRoam([

@@ -13,7 +13,7 @@ install: ## Install the exact packages of package-lock.json
 	$(NODE) npm ci --no-audit --no-fund
 
 test: ## Run all tests (test server and faux model, no network)
-	@$(CLEAN) $(TEST) "tui/test/*.test.mjs"
+	@$(CLEAN) $(TEST) "tree/test/*.test.ts" "tui/test/*.test.mjs"
 
 demo: ## Run the terminal in a private tmux and check the screen
 	@$(CLEAN) bash tui/test/demo.sh
