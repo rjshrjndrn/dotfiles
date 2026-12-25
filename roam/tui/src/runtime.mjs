@@ -60,6 +60,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const back = [];
 	/** Notices of commands that a loss cut off. A new attach clears the screen, so they come after it. */
 	const late = [];
+	const later = (text) => late.push(text);
 	/** The unconfirmed texts in the editor. An Enter that the user typed for a menu or a draft must not send them. */
 	const held = {
 		...{ count: 0, armed: false },
@@ -206,11 +207,11 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
 		modelRuntime.getAvailableSnapshot = () => []; // pi offers them after "/model "
 		const [model] = modelRuntime.getAllModels("roam");
-		const user = { notice, unanswered, giveBack: giveBack(link.session), known, moved: move, gate };
+		const user = { notice, later, unanswered, giveBack: giveBack(link.session), known, moved: move, gate };
 		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...user });
 		agent.streamFunction = blocked;
 		const before = (id) => ({ ...branches.target(id), text: textOf(sessionManager.getEntry(id).message) });
-		does = actions({ link, agent, notice, ui: () => ui, later: (text) => late.push(text), unconfirmed, go, before, gate, back });
+		does = actions({ link, agent, notice, ui: () => ui, later, unconfirmed, go, before, gate, back });
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },

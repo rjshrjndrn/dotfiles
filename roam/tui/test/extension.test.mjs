@@ -220,6 +220,41 @@ test("a text of an extension in a change or a loss: dropped with 1 notice, and n
 	api.sendUserMessage("goes");
 	await until("the text", async () => (await s.saidIn(s.at())).join() === "goes");
 });
+for (const [what, fail] of [
+	["a loss", async (s, answer) => {
+		s.proxy.cut();
+		await s.lost();
+		answer.reject(new Error("the link closed"));
+		await s.again();
+	}],
+	["an error of Roam", async (s, answer) => answer.reject(new Error("a crash"))],
+])
+	test(`a text of an extension without an answer, then ${what}: 1 notice, and the editor has only what the person typed`, async (t) => {
+		let api;
+		const s = await open(t, ["ONE", "TWO"], { factories: [(own) => void (api = own)] });
+		const branch = s.live.link.branch(s.live.link.main());
+		const answer = Promise.withResolvers();
+		branch.submit = () => answer.promise;
+		for (let n = 0; n < 2; n++) api.sendUserMessage("of the extension");
+		void s.session.prompt("typed");
+		await until("the send", () => s.unsent().length > 0);
+		await pause(50);
+		assert.deepEqual(s.unsent(), ["typed"]);
+		await fail(s, answer);
+		await until("the text", () => s.typed() !== "");
+		const why = "Roam did not confirm a text of an extension. It can be in the session.";
+		assert.deepEqual([s.typed(), s.count(why)], ["typed", 1]);
+		assert.ok(s.notices.indexOf(why) > s.notices.indexOf("Connected again."), "a new screen clears the notices before it");
+	});
+test("a text of an extension without an answer does not hold /new", async (t) => {
+	let api;
+	const s = await open(t, ["ONE"], { factories: [(own) => void (api = own)] });
+	s.live.link.branch(s.live.link.main()).submit = () => new Promise(() => {});
+	api.sendUserMessage("of the extension");
+	await pause(50);
+	await s.enter("/new");
+	assert.notEqual(s.at(), s.roam.session);
+});
 test("a text of an extension that waits in pi while the change starts: dropped too", async (t) => {
 	let api;
 	const wait = Promise.withResolvers();

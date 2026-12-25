@@ -44,7 +44,9 @@ export class RoamAgent {
 	#giveBack;
 	/** A notice that also comes after the end of this agent. */
 	#tell;
-	/** Why the last text of an extension did not go to Roam: 1 notice, because an extension can try all the time. */
+	/** The same, but after the next attach: that one clears the screen. */
+	#later;
+	/** The last notice of a text of an extension: 1 time, because an extension can try all the time. */
 	#dropped;
 	#pump;
 	#branches;
@@ -74,9 +76,10 @@ export class RoamAgent {
 	 * the user knows of the branches, also from before a loss: the last run, the entries, if the screen showed a run. `moved()`:
 	 * another client moved the session to another branch. `gate.changing`: a change of the session goes on.
 	 */
-	constructor({ link, key, branches, model, sessionManager, notice, unanswered, giveBack, known, moved, gate }) {
+	constructor({ link, key, branches, model, sessionManager, notice, later, unanswered, giveBack, known, moved, gate }) {
 		this.#link = link;
 		this.#tell = notice;
+		this.#later = later;
 		this.#notice = (text) => this.over || notice(text);
 		this.#known = known;
 		this.#moved = moved;
@@ -152,9 +155,13 @@ export class RoamAgent {
 	refuse = (text, mentions) => {
 		const why = this.shut ?? "Not sent: the session changed after its Enter.";
 		if (!origin.getStore()?.extension) return this.#giveBack(text, { why, mentions });
-		if (why !== this.#dropped) this.#tell(`A text of an extension did not go to Roam: ${why}`);
-		this.#dropped = why;
+		this.#drop(`A text of an extension did not go to Roam: ${why}`, this.#tell);
 	};
+	/** The editor holds only texts of the person: of an extension, there is only a notice. */
+	#drop(why, tell) {
+		if (why !== this.#dropped) tell(why);
+		this.#dropped = why;
+	}
 	/** Esc goes through `session.abort`; pi calls this one only when it throws the session away. */
 	abort() {}
 	async continue() {}
@@ -391,14 +398,14 @@ export class RoamAgent {
 
 	/** Sends a text 1 time. It never fails: a text without an answer goes to the editor, or waits in `unanswered`. */
 	async #send(text, whenBusy) {
-		const { mentions = [] } = origin.getStore() ?? {};
+		const { mentions = [], extension } = origin.getStore() ?? {};
 		if (this.shut) return this.refuse(text, mentions);
 		this.#dropped = undefined;
 		const id = randomUUID();
 		// The end of this send belongs to the branch that it went to.
 		const [key, pump] = [this.#key, this.#pump];
 		const branch = this.#link.branch(key);
-		this.#unanswered.set(id, { text, mentions });
+		if (!extension) this.#unanswered.set(id, { text, mentions });
 		pump.pending++;
 		try {
 			await branch.submit(partsOf(text, mentions), whenBusy, id);
@@ -407,6 +414,8 @@ export class RoamAgent {
 			const newest = await branch.newest().catch(() => 0);
 			pump.newest = Math.max(pump.newest, newest);
 		} catch (error) {
+			const why = "Roam did not confirm a text of an extension. It can be in the session.";
+			if (extension) return this.#drop(why, this.connected ? this.#tell : this.#later);
 			if (!this.connected) return;
 			this.#unanswered.delete(id);
 			const look = "The message is in the editor again. Look in the session before you send it again.";
