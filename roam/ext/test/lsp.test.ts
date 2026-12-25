@@ -41,11 +41,12 @@ const falseServer = (t: TestContext, root: string) =>
 	withServers(t, ({ typescript }) => ({ typescript: { ...typescript, command: process.execPath, args: [SERVER, join(root, "log")] } }));
 const alive = (pid: number) => existsSync(`/proc/${pid}`) && !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, "utf8"));
 
-/** Runs the steps, 1 answer of the model each, and gives the text of the port for each edit. */
-async function run(t: TestContext, steps: Step[], plugins?: string[]) {
-	const x = await open([...steps, "done"] as never, plugins);
+/** Runs the steps, 1 answer of the model each, and gives the text of the port for each edit. `rounds`: the runs that share the steps. */
+async function run(t: TestContext, steps: Step[], plugins?: string[], rounds = 1) {
+	const size = steps.length / rounds;
+	const x = await open(Array.from({ length: rounds }, (_, n) => [...steps.slice(n * size, (n + 1) * size), "done"]).flat() as never, plugins);
 	t.after(() => x.close());
-	await x.say("start");
+	for (let n = 0; n < rounds; n++) await x.say("start");
 	const all = await x.results();
 	const blocks = all.filter(({ toolName }) => /^(edit|write)$/.test(toolName)).map(({ content }) => content.map((part: { text: string }) => part.text).filter((text: string) => text.startsWith("[lsp]")).join("|"));
 	assert.equal(x.log(), "");
@@ -115,7 +116,8 @@ test("lsp: basedpyright, 20 starts: an error is found or the file is not checked
 		basedpyright: { ...more, command: "sh", args: ["-c", 'echo $$ > "$0"; exec "$@"', pid, command, ...args] },
 	}));
 	const steps = Array.from({ length: 20 }, () => [write("a.py", 'x: int = "a"\n'), bash("kill -9 $(cat pid); sleep 0.2")]).flat();
-	const { blocks } = await run(t, steps, [plugin]);
+	// `say` waits 60 s, and 20 starts can take 5 s each.
+	const { blocks } = await run(t, steps, [plugin], 4);
 	assert.equal(blocks.length, 20);
 	for (const block of blocks) assert.match(block, /: 1 errors, 0 warnings .*\n1:10 error |: not checked \(no answer in 5 s\)$/);
 	const found = blocks.filter((block) => block.includes("1 errors")).length;
