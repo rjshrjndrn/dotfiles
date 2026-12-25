@@ -48,6 +48,8 @@ export class RoamAgent {
 	#later;
 	/** The last notice of a text of an extension: 1 time, because an extension can try all the time. */
 	#dropped;
+	/** A move of this terminal has no clear result: Roam can still do it. */
+	#tried = false;
 	#pump;
 	#branches;
 	/** The branch on the screen. It is Roam's main, or the terminal ends. */
@@ -331,7 +333,9 @@ export class RoamAgent {
 
 	/** Looks if the session is still on the branch of this screen. In a stop or a move, that comes at its end. */
 	checkMain() {
-		if (!this.over && this.#open === 0 && this.#link.main() !== this.#key) this.#moved();
+		if (this.over || this.#open > 0 || this.#link.main() === this.#key) return;
+		const who = this.#tried ? "The session moved: your move in /tree came late, or another client moved it." : "Another client moved the session.";
+		this.#moved(`${who} Start again.`);
 	}
 	async #during(work) {
 		this.#open++;
@@ -366,8 +370,9 @@ export class RoamAgent {
 	async move(piId, navigate) {
 		const { promise, resolve } = Promise.withResolvers();
 		this.#show(async () => {
-			const failed = (error) => {
-				this.#notice(`Roam did not move the session: ${error.message}`);
+			const failed = ({ message, late }) => {
+				if (late) this.#notice(`Result of the move unknown: Roam ${message.slice(3)}. If the session moves late, this terminal ends.`);
+				else this.#notice(`Roam did not move the session: ${message}`);
 				return { cancelled: true };
 			};
 			resolve(await this.#during(() => this.#move(piId, navigate)).catch(failed));
@@ -381,6 +386,7 @@ export class RoamAgent {
 		const old = this.#key;
 		if (this.#link.main() !== old) throw new Error("another client moved it");
 		const target = this.#branches.target(piId);
+		this.#tried = true;
 		// 1 call only. After an error the move can be done, and then `main` ends this terminal.
 		const key = await inTime(this.#link.tree.move(target), this.#link.limit);
 		for (let n = 0; n < 250 && key !== old && this.#link.main() === old; n++) await sleep(20); // it can come after the answer
@@ -388,6 +394,7 @@ export class RoamAgent {
 		const result = await navigate();
 		this.#known.runs.set(old, undefined);
 		this.#key = key;
+		this.#tried = false;
 		this.#branches.start(key, target.at);
 		this.#pump = new Pump(this.#branches.ids());
 		this.follow(key, target.at).catch((error) => this.#notice(`Roam does not send the branch: ${error.message}`));

@@ -257,7 +257,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		/** The texts that Roam did not confirm and the editor did not show. */
 		unsent: () => [...[...unanswered.values()].map(({ text }) => text), ...back].filter(Boolean),
 		draft: () => ui.getEditorText(),
-		/** Resolves when another client moved the session to another branch. */
+		/** Resolves with the reason when the session is on another branch than the screen. */
 		moved,
 		/** The id of the session on the screen. */
 		at: () => now.link.session,

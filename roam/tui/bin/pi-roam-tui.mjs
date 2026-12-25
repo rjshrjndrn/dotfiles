@@ -73,7 +73,7 @@ const end = async (text) => {
 	await Promise.race([terminal.runtime.dispose(), sleep(1000)]).catch(() => {});
 	stop(draft ? `${text}\nThis text was in the editor:\n${clean(draft)}` : text);
 };
-terminal.moved.then(() => end("Another client moved the session. Start again."));
+terminal.moved.then(end);
 stayConnected({ link, connect, terminal }).catch((error) => end(error.message));
 void terminal.start();
 await mode.run();

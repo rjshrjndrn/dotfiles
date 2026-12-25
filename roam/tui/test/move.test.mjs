@@ -7,8 +7,10 @@ const user = (id) => ({ id, kind: "pi.user", model: [{ role: "user", content: `u
 const view = (entries, live = {}) => ({ entries, docs: { "pi.live": live } });
 const pause = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
+const MAYBE_OWN = "The session moved: your move in /tree came late, or another client moved it. Start again.";
+
 /** A terminal on branch 1 with the entries 1 to 3. `move` answers for Roam. */
-async function open(move) {
+async function open(move, { limit } = {}) {
 	const old = [user(1), user(2), user(3)];
 	const views = {};
 	const sent = [];
@@ -31,7 +33,7 @@ async function open(move) {
 	});
 	const link = {
 		...BARE,
-		...{ isOpen: () => true, closed: new Promise(() => {}), main: () => main, branch },
+		...{ limit, isOpen: () => true, closed: new Promise(() => {}), main: () => main, branch },
 		onMain: async (on) => (onMain = on),
 		tree: { onBranches: async (on) => (onBranches = on), mayMove: () => true, move: () => move(roam) },
 	};
@@ -46,7 +48,7 @@ async function open(move) {
 	const terminal = await openTerminal(link);
 	onBranches([root]);
 	const state = { ended: false };
-	terminal.moved.then(() => (state.ended = true));
+	terminal.moved.then((why) => (state.ended = why));
 	const pi = terminal.sessionManager;
 	const screen = () => pi.buildSessionContext().messages.map((m) => m.content[0].text);
 	const { session } = terminal;
@@ -141,6 +143,7 @@ for (const when of ["before", "after"])
 		assert.deepEqual(await t.go(), { cancelled: true });
 		assert.equal(t.notices.length, 1);
 		await until("the end", () => t.state.ended);
+		assert.equal(t.state.ended, MAYBE_OWN);
 		await t.close();
 	});
 test("another client moves the session during the move: the terminal ends", async () => {
@@ -150,6 +153,33 @@ test("another client moves the session during the move: the terminal ends", asyn
 	});
 	assert.deepEqual(await t.go(), { cancelled: true });
 	await until("the end", () => t.state.ended);
+	await t.close();
+});
+test("a move after the limit: the result is unknown, and the end names the move of the user", async () => {
+	const late = Promise.withResolvers();
+	const t = await open(() => late.promise, { limit: 200 });
+	assert.deepEqual(await t.go(), { cancelled: true });
+	assert.deepEqual(t.notices, ["Result of the move unknown: Roam gave no answer in 0.2 s. If the session moves late, this terminal ends."]);
+	assert.equal(t.state.ended, false);
+	t.roam.setMain("4");
+	late.resolve("4");
+	await until("the end", () => t.state.ended);
+	assert.equal(t.state.ended, MAYBE_OWN);
+	await t.close();
+});
+test("a move of another client after a good move of the user: the end names only the other client", async () => {
+	let calls = 0;
+	const t = await open(async (roam) => {
+		if (calls++ === 0) throw new Error("busy");
+		roam.fork();
+		roam.setMain("4");
+		return "4";
+	});
+	assert.deepEqual(await t.go(), { cancelled: true });
+	assert.equal((await t.go()).cancelled, false);
+	t.roam.setMain("9");
+	await until("the end", () => t.state.ended);
+	assert.equal(t.state.ended, "Another client moved the session. Start again.");
 	await t.close();
 });
 test("a stop that fails: the session does not move", async () => {

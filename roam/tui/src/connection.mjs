@@ -11,7 +11,7 @@ export const ANSWER_MS = 45_000;
 /** The result of a call to Roam, or an error after `ms`: a call can stay without an answer on a good link. */
 export function inTime(work, ms = ANSWER_MS) {
 	const { promise, reject } = Promise.withResolvers();
-	const timer = setTimeout(() => reject(new Error(`it gave no answer in ${ms / 1000} s`)), ms);
+	const timer = setTimeout(() => reject(Object.assign(new Error(`it gave no answer in ${ms / 1000} s`), { late: true })), ms);
 	return Promise.race([work, promise]).finally(() => clearTimeout(timer));
 }
 

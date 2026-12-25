@@ -96,7 +96,7 @@ test("no answer to a move in the tree: it ends, then a text goes and a command c
 	const moved = select(s.session, secondPrompt(s));
 	const text = s.session.prompt("typed in the move");
 	assert.deepEqual(await moved, { cancelled: true });
-	assert.equal(s.count("Roam did not move the session: it gave no answer in 5 s"), 1);
+	assert.equal(s.count("Result of the move unknown: Roam gave no answer in 5 s. If the session moves late, this terminal ends."), 1);
 	await text;
 	assert.deepEqual(await s.onRoam(), ["first", "second", "typed in the move"]);
 	await s.enter("/new");
