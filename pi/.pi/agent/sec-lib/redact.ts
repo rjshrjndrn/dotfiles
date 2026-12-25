@@ -1,5 +1,8 @@
-// /sec redaction: exact match of a value and of the encodings that tools
-// print by themselves. A changed value (cut, rev, a hash) gets through.
+// /sec redaction: exact match of a value and of its JSON, URL, hex and base64
+// form in one piece. These get through: a changed value (cut, rev, a hash), an
+// encoding that a program breaks into lines (base64, xxd -p), and a value with
+// a quote, a space, a newline or a non-ASCII character in another form (set -x,
+// printf %q, HTML, echo $SEC_X without quotes). For the last one, see pieces().
 
 export type Entry = { name: string; value: string };
 
@@ -30,6 +33,9 @@ export function forms(value: string): string[] {
 	for (const k of [0, 1, 2]) for (const enc of ["base64", "base64url"] as const) all.push(base64Core(buf, k, enc));
 	return [...new Set(all)].filter((f) => f.length >= MIN_FORM);
 }
+
+/** The parts of a value that most programs print without a change: 8 or more plain characters. pi does not use it. */
+export const pieces = (value: string): string[] => value.match(/[A-Za-z0-9._~+/=-]{8,}/g) ?? [];
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
