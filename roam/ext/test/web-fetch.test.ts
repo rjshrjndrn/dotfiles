@@ -9,6 +9,7 @@ import { webFetch } from "../src/web-fetch.ts";
 import { open, textOf, until } from "./open.ts";
 
 const KB = 1024;
+const OPEN = "[web_fetch: the page ends in an open tag, comment or script. Text can be missing]";
 const CUT = "[web_fetch: cut. You get the first 50 KB of the text, from the first 10 MB of the page]";
 type Page = [type: string, body: string | Buffer, status?: number, more?: Record<string, string>];
 const html = (body: string): Page => ["text/html; charset=utf-8", body];
@@ -19,7 +20,7 @@ const PAGE = `<!DOCTYPE html><html><head><title>Title</title><style>p { x }</sty
 
 <pre>if x:
     y</pre><ul><li>1</li><li>2</li></ul></body></html>`;
-const PAGE_TEXT = `Title\nHead\nOne bold link <tag> &lt; "''' &#169; &mdash; &constructor;\nif x:\n    y\n1\n2`;
+const PAGE_TEXT = `Title\nHead\nOne bold link <tag> &lt; "''' © &mdash; &constructor;\nif x:\n    y\n1\n2`;
 const TEXT = "  a <b>\n\n\n&amp; b\n";
 const PAGES: Record<string, Page> = {
 	"/text": ["text/plain", TEXT],
@@ -30,6 +31,10 @@ const PAGES: Record<string, Page> = {
 	"/open-script": html("<p>A</p><script>var secret"),
 	"/open-comment": html("<p>A</p><!-- secret"),
 	"/open-tag": html('<p>A</p><a href="secret'),
+	"/attribute": html('<p>A</p><a title="<script>">B</a><input value=\'<style> <!--\'><p>C</p><i data-x = "a > b">D</i><p title=it\'s>E</p>'),
+	"/custom": html("<p>A</p><script-loader src=a>B</script-loader><style-guide>C</style-guide>"),
+	"/neighbours": html('<nav><a href="/">Home</a><a href="/a"><b>About</b></a><a>Blog</a></nav><i>H</i><sub>2</sub>O, <b>bo</b>ld <span>def</span> <span>f</span><span>(</span><span>x</span>)'),
+	"/entities": html("don&#8217;t &#x2014; &#X41; &#0; &#x110000; &#99999999999; &#60;b&#62; &#65"),
 	"/latin": ["text/html; charset=ISO-8859-1", Buffer.from("<p>caf\xe9</p>", "latin1")],
 	"/latin-meta": ["text/html", Buffer.from('<meta charset="windows-1252"><p>caf\xe9 \x80</p>', "latin1")],
 	"/utf16": ["text/plain; charset=utf-16le", Buffer.from("café", "utf16le")],
@@ -60,7 +65,7 @@ const PAGES: Record<string, Page> = {
 	"/to-data": ["", "", 302, { location: "data:text/plain,secret" }],
 	"/to-itself": ["", "", 302, { location: "/to-itself" }],
 	// Each start of these has no end: a pattern that looks for it again and again blocks the worker for hours.
-	...Object.fromEntries(["<script></script", "<a ", "<!--", "</", "&#", " "].map((part, n) => [`/slow${n}`, html(part.repeat((10 * KB * KB) / part.length))])),
+	...Object.fromEntries(["<script></script", "<a ", "<!--", "</", "&#", " ", '<a b="', "<a b='", "=", "<a =", "<i></i>", "<", "<script "].map((part, n) => [`/slow${n}`, html(part.repeat((10 * KB * KB) / part.length))])),
 };
 
 const seen: { path: string; headers: IncomingMessage["headers"]; closed: boolean }[] = [];
@@ -115,9 +120,13 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 		["/none", TEXT],
 		["/empty", ""],
 		["/html", PAGE_TEXT],
-		["/open-script", "A"],
-		["/open-comment", "A"],
-		["/open-tag", "A"],
+		["/open-script", `A\n${OPEN}`],
+		["/open-comment", `A\n${OPEN}`],
+		["/open-tag", `A\n${OPEN}`],
+		["/attribute", "A\nB\nC\nD\nE"],
+		["/custom", "A\nB\nC"],
+		["/neighbours", "Home About Blog\nH 2O, bold def f(x)"],
+		["/entities", "don’t — A &#0; &#x110000; &#99999999999; <b> &#65"],
 		["/latin", "café"],
 		["/latin-meta", "café €"],
 		["/utf16", "café"],
@@ -136,7 +145,7 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 test("web_fetch: at most 50 KB of text, and it says so", async () => {
 	assert.equal(await get("/fifty"), "a".repeat(50 * KB));
 	assert.equal(await get("/long"), `a${"é".repeat(25 * KB - 1)}\n${CUT}`);
-	assert.equal(await get("/late"), `A\n${CUT}`);
+	assert.equal(await get("/late"), `A\n${OPEN}\n${CUT}`);
 	const endless = await get("/endless");
 	assert.equal(endless, `${"0123456789abcdef".repeat((50 * KB) / 16)}\n${CUT}`);
 	await until("the end of the request", () => at("/endless")?.closed);
