@@ -97,7 +97,7 @@ async function withSecret(t: TestContext, script: string[], plugins?: string[]) 
 const last = async (x: { results: () => Promise<unknown[]> }) => textOf((await x.results()).at(-1));
 
 test("a command gets the value that it names; its children and other commands do not", async (t) => {
-	const inner = `echo "\${SEC_K:-none}" $(env | grep -c SEC_)`;
+	const inner = `echo "\${SEC_K:-none}" $(env | grep -c SEC_) $(set | grep -c 'hunter[2]')`;
 	const x = await withSecret(t, [bash(PROVE), "1", bash(`: $SEC_K; sh -c 'echo "\${SEC_K:-none}"'`), "2", bash(inner.replaceAll("SEC_K", "SEC_KX")), "3", callAnswer("codemode", { code: `return await tools.bash({command: ${JSON.stringify(PROVE)}})` }), "4"]);
 	await x.secrets.put("K", V);
 	await x.say("one");
@@ -105,7 +105,7 @@ test("a command gets the value that it names; its children and other commands do
 	await x.say("two");
 	assert.match(await last(x), /^none/);
 	await x.say("three");
-	assert.match(await last(x), /^none 0/);
+	assert.match(await last(x), /^none 0 0/);
 	await x.say("four");
 	assert.match(await last(x), new RegExp(sha(V)));
 });
@@ -117,6 +117,7 @@ test("the model gets a note with the name, and nobody gets the value", async (t)
 	await x.say("hello");
 	const request = JSON.stringify(x.requests().at(-1)?.messages);
 	assert.match(request, /\$SEC_K/);
+	assert.match(readFileSync(`/proc/${x.worker()}/limits`, "utf8"), /core file size +0 +0 /, "a crash writes no memory to the disk");
 	assert.ok(!request.includes(V));
 });
 
@@ -124,7 +125,7 @@ test("a value that is replaced or removed during a slow print stays hidden", asy
 	const W = "second-FAKE-value-77";
 	const slow = `echo "$SEC_K"; echo go > ready; until [ -e next ]; do sleep 0.05; done; echo "$SEC_K"`;
 	const where = bash("pwd");
-	const x = await withSecret(t, [where, "0", bash(slow), "1", bash(`rm next ready; ${PROVE}`), "2", bash(slow), "3"]);
+	const x = await withSecret(t, [where, "0", bash(slow), "1", bash(`rm next ready; echo "$SEC_K" > old; ${PROVE}`), "2", bash(slow), "3", bash(`cat old; sleep 0.5; ${PROVE}`), "4"]);
 	await x.say("where");
 	const folder = (await last(x)).trim();
 	const during = async (text: string, act: () => Promise<unknown>) => {
@@ -142,6 +143,11 @@ test("a value that is replaced or removed during a slow print stays hidden", asy
 	await during("remove", () => x.secrets.remove("K"));
 	assert.equal((await last(x)).trim(), "[sec:K]\n[sec:K]");
 	assert.deepEqual(await x.secrets.names(), []);
+	const live: string[] = [];
+	await (await x.on(x.roam.session)).link.onView((view: unknown) => live.push(JSON.stringify(view)));
+	await x.say("after the removal");
+	assert.equal((await last(x)).trim(), `[sec:K]\n${sha("")}`);
+	assert.ok(live.some((view) => view.includes("sleep 0.5")) && !live.some((view) => view.includes(W)), "also in the live output");
 });
 
 test("after a stop of the worker, a command with a lost name does not start", async (t) => {
@@ -236,7 +242,7 @@ test("if the port fails at its start, a command with $SEC_ is blocked and others
 	assert.match(x.log(), /roam\/ext sec: /);
 	const secrets = await secretsOf(x.roam);
 	t.after(secrets.close);
-	await assert.rejects(secrets.put("K", V), (error: Error) => !error.message.includes(V));
+	await assert.rejects(secrets.put("K", V), /do not work here/);
 });
 
 test("a stopped and a late command end clean", async (t) => {
