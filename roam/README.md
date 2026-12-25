@@ -29,7 +29,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 - `--extension <file>`, also more than 1 time, runs an extension of pi here. Tested: `footer.ts` and `tmux-attention.ts` of this repo. Another one is your risk: it can start programs and use the network. A model call through pi is blocked and counted.
   pi-roam keeps its own editor, so `footer.ts` can miss the folder, branch, session name, tok/s and `@` search. tmux gets "running" and "done" for the runs of all people, and keeps its last state in a lost connection.
   A text that an extension sends goes to Roam as your prompt, but not while the session changes or without a connection. Its own messages, entries and pictures do not go.
-- `/` lists the commands. `@` and Tab list no files: they would be those of this machine. Other actions show "Not in pi-roam yet", or the right that you do not have. Send chat messages on the web page.
+- `/` lists the commands. `@` lists the files and skills of the agent, never files of this machine: the model gets the text of a name that you select. A name that you type or change is plain words. `/skill:name` sends a skill. Other actions show "Not in pi-roam yet", or the right that you do not have. Send chat messages on the web page.
 
 ## Good to know
 

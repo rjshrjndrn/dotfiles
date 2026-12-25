@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
+import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
 import { createTerminal } from "../src/runtime.mjs";
 
 export async function until(what, check, ms = 15_000) {
@@ -22,7 +23,7 @@ export const BARE = { models: () => [], onModels() {}, onModel: async () => {}, 
 /** What an editor of pi needs of its screen. */
 export const SCREEN = [
 	{ requestRender() {}, terminal: { rows: 50 } },
-	{ borderColor: (text) => text, selectList: {} },
+	{ borderColor: (text) => text, selectList: { selectedText: (text) => text, description: (text) => text, scrollInfo: (text) => text, noMatch: (text) => text } },
 	{ matches: () => false },
 ];
 
@@ -33,6 +34,7 @@ export async function openTerminal(link, extensionFactories = [], extensions = [
 	const events = [];
 	const terminal = await createTerminal({ link, cwd: dir, agentDir: join(dir, "agent"), extensionFactories, extensions, ...own });
 	let editor = new CustomEditor(...SCREEN);
+	let names;
 	const type = (text) => editor.setText(text);
 	/** Each list that the screen opened. `choose` is the user: it gets the rows and gives 1 of them, or undefined for Esc. */
 	const lists = [];
@@ -46,11 +48,13 @@ export async function openTerminal(link, extensionFactories = [], extensions = [
 			lists.push({ title, options });
 			return user.choose(options);
 		},
-		addAutocompleteProvider() {},
+		// As pi: its own source has the commands and the files of this machine.
+		addAutocompleteProvider: (factory) => (names = factory(new CombinedAutocompleteProvider([{ name: "model" }], dir))),
 		setFooter: (factory) => (footer = factory(SCREEN[0], { fg: (_color, text) => text }, footerData)),
 		setEditorComponent(factory) {
 			const draft = editor.getExpandedText();
 			editor = factory(...SCREEN);
+			editor.setAutocompleteProvider(names);
 			type(draft);
 		},
 	};

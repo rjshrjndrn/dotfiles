@@ -1,0 +1,51 @@
+// The names after "@" in the editor: a list from Roam, and what of a text goes to Roam as a mention.
+
+const BEFORE = String.raw`(?<=^|[\s([{<"'\x60])`;
+const CLOSE = String.raw`$|[\s)\]}>"'\x60]`;
+const AFTER = String.raw`(?=${CLOSE}|[.,;:!?]+(?:${CLOSE}))`;
+
+/** The text as parts for Roam. A name that the user changed is plain words. */
+export function partsOf(text, mentions) {
+	if (mentions.length === 0) return [text];
+	const byLabel = new Map(mentions.map((mention) => [mention.label, mention]));
+	const labels = [...byLabel.keys()].sort((a, b) => b.length - a.length).map(RegExp.escape);
+	const pieces = text.split(new RegExp(`${BEFORE}@(${labels.join("|")})${AFTER}`, "u"));
+	return pieces.map((piece, n) => (n % 2 ? byLabel.get(piece) : piece)).filter((piece) => piece !== "");
+}
+
+/** The names that the user selected for the text in the editor. */
+export class Labels {
+	#mentions = new Map();
+	add(...mentions) {
+		for (const mention of mentions) this.#mentions.set(mention.label, mention);
+	}
+	/** The names in `text`. */
+	of = (text) => partsOf(text, [...this.#mentions.values()]).filter((part) => typeof part !== "string");
+	/** The same for a text that goes away: the next one starts without names. */
+	take(text) {
+		const mentions = this.of(text);
+		this.clear();
+		return mentions;
+	}
+	clear() {
+		this.#mentions.clear();
+	}
+}
+
+/**
+ * pi's lists of the editor, but the names after "@" come from Roam, and Tab lists no files: pi would list those of this
+ * machine. `ask(query, signal)`: the items. `take(item)`: false if the item is of an old screen.
+ */
+export const roamNames = (own, { ask, take }) => ({
+	async getSuggestions(lines, row, column, options) {
+		const before = lines[row].slice(0, column);
+		const [prefix] = before.match(/(?<=^|[\s([{<\x60])@(?:"[^"]*|\S*)$/) ?? [];
+		if (prefix !== undefined) return { items: await ask(prefix.replace(/^@"?/, ""), options.signal), prefix };
+		const isCommand = before.trimStart().startsWith("/") && !before.includes("@") && !options.force;
+		return isCommand ? own.getSuggestions(lines, row, column, options) : null;
+	},
+	applyCompletion(lines, row, column, item, prefix) {
+		if (prefix.startsWith("@") && !take(item)) return { lines, cursorLine: row, cursorCol: column };
+		return own.applyCompletion(lines, row, column, item, prefix);
+	},
+});

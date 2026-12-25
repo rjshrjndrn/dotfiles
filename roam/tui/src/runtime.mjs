@@ -5,7 +5,8 @@ import { actions } from "./actions.mjs";
 import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
 import { inTime } from "./connection.mjs";
-import { apply, CHANGES, EXTENSION, noFiles, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
+import { apply, CHANGES, EXTENSION, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
+import { Labels, roamNames } from "./mentions.mjs";
 import { clean, historyEnd, line, messagesOf } from "./mirror.mjs";
 import { queued } from "./pump.mjs";
 
@@ -68,26 +69,35 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const gate = { changing: false, returned: 0 };
 	/** The session of each Enter that pi has: pi can give it to the next session. */
 	const enters = [];
-	const typed = (text) => enters.push({ text, session: !gate.changing && now.link.session });
-	const isMeantFor = (session) => (text) => {
-		const at = enters.findIndex((enter) => enter.text === text);
-		return at < 0 || enters.splice(at, 1)[0].session === session; // else it did not come from the editor
+	const labels = new Labels();
+	const typed = (text) => {
+		const { session } = now.link;
+		enters.push({ text, session, meant: !gate.changing, mentions: labels.take(text) });
 	};
-	const giveBack = (text, why, mayBeSent = false) => {
+	/** `meant`: the text is for this session. `mentions`: its names, also if it is not, but never those of another session. */
+	const enterFor = (session) => (text) => {
+		const at = enters.findIndex((enter) => enter.text === text);
+		if (at < 0) return { meant: true, mentions: labels.take(text) }; // Alt+Enter in a run
+		const [enter] = enters.splice(at, 1);
+		return { meant: enter.meant && enter.session === session, mentions: enter.session === now.link.session ? enter.mentions : [] };
+	};
+	/** `session`: that of the names. Another one has other files. */
+	const giveBack = (session) => (text, { why, mentions = [], mayBeSent = false }) => {
 		back.push(text);
+		if (session === now.link.session) labels.add(...mentions);
 		if (gate.changing) gate.returned++;
 		if (mayBeSent) held.set(held.count + 1);
 		notice(why);
 	};
 	/** The first Enter only gives the text back; the next one sends it. */
-	const holdsBack = (text) => {
+	const holdsBack = (text, mentions) => {
 		if (!held.armed) {
 			held.set(0); // it goes to Roam now
 			return false;
 		}
 		held.armed = false;
 		const what = `Not sent: Roam did not confirm ${held.count} messages in this text.`;
-		giveBack(text, `${what} Look in the session, then press Enter again to send it.`);
+		giveBack(now.link.session)(text, { why: `${what} Look in the session, then press Enter again to send it.`, mentions });
 		return true;
 	};
 	/** Only pi-roam sets the editor: its guards are there. */
@@ -105,10 +115,30 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			return bind({ ...bindings, uiContext: Object.defineProperties({}, members) });
 		};
 	};
+	/** The items for a text after "@": only for the screen, the connection and the text of the question. */
+	const ask = async (query, signal) => {
+		const asked = agent;
+		if (asked.shut) return [];
+		const { link } = now;
+		const aborted = new Promise((resolve) => signal.addEventListener("abort", () => resolve([]), { once: true }));
+		const failed = (error) => {
+			if (!signal.aborted && !asked.shut) once(`Roam does not show its files: ${error.message}`);
+			return [];
+		};
+		const found = await Promise.race([aborted, asked.inTime(link.names(query)).catch(failed)]);
+		if (link.skills() === false) once("This Roam server does not show its skills to pi-roam.");
+		return found.map((item) => ({ ...item, value: `@${item.label}`, asked }));
+	};
+	const take = ({ asked, mention }) => {
+		if (asked !== agent || agent.shut) return false;
+		labels.add(mention);
+		return true;
+	};
+	let editor;
 	const onStart = ({ reason }, ctx) => {
-		ui.addAutocompleteProvider(noFiles);
+		ui.addAutocompleteProvider((own) => roamNames(own, { ask, take }));
 		ui.setEditorComponent((tui, theme, keybindings) => {
-			const editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does });
+			editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does });
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())
@@ -176,7 +206,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
 		modelRuntime.getAvailableSnapshot = () => []; // pi offers them after "/model "
 		const [model] = modelRuntime.getAllModels("roam");
-		const user = { notice, unanswered, giveBack, known, moved: move, gate };
+		const user = { notice, unanswered, giveBack: giveBack(link.session), known, moved: move, gate };
 		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...user });
 		agent.streamFunction = blocked;
 		const before = (id) => ({ ...branches.target(id), text: textOf(sessionManager.getEntry(id).message) });
@@ -185,7 +215,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
 		});
-		joinRoam({ session, agent, link, notice, once, holdsBack, isMeant: isMeantFor(link.session) });
+		joinRoam({ session, agent, link, notice, once, holdsBack, enterOf: enterFor(link.session), giveBack: user.giveBack });
 		keepEditor(session);
 		return { session, services, extensionsResult: resourceLoader.getExtensions(), diagnostics: services.diagnostics };
 	};
@@ -229,7 +259,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		/** The refused model calls of all sessions. */
 		blockedCalls: () => calls,
 		/** The texts that Roam did not confirm and the editor did not show. */
-		unsent: () => [...unanswered.values(), ...back].filter(Boolean),
+		unsent: () => [...[...unanswered.values()].map(({ text }) => text), ...back].filter(Boolean),
 		draft: () => ui.getEditorText(),
 		/** Resolves when another client moved the session to another branch. */
 		moved,
@@ -241,7 +271,10 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			agent.end();
 			now = screen;
 			known = nothing(); // each session counts its entries from the start
+			const names = labels.of([...back, ui.getEditorText()].join("\n")).length;
+			labels.clear();
 			await newSession();
+			if (names > 0) notice("The names after @ in the editor are plain words now: they are of the other session.");
 			late.length = 0; // a call to the old session goes on there
 			// The new session cleared the notice of each text.
 			if (gate.returned > 0)
@@ -250,6 +283,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		},
 		lose() {
 			agent.end();
+			editor?.closeList();
 			notice("The connection to Roam is lost. Trying again.");
 		},
 		/** The new screen after a loss, from what `read` gave. Only the editor text stays. */
@@ -258,7 +292,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			const lost = [...unanswered.values()];
 			// Before the new session: from then on, an Enter goes to the new link.
 			unanswered.clear();
-			back.push(...lost);
+			back.push(...lost.map(({ text }) => text));
+			for (const { mentions } of lost) labels.add(...mentions);
 			held.set(held.count + lost.length);
 			await newSession();
 			notice("Connected again.");

@@ -1,4 +1,6 @@
 // A terminal on the real server, through a proxy, with the loop that owns its link. For the tests of a loss and of a change of the session.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { stayConnected } from "../src/connection.mjs";
 import { attach } from "../src/link.mjs";
 import { messagesOf } from "../src/mirror.mjs";
@@ -15,9 +17,22 @@ export const UNCONFIRMED =
 /**
  * A server, another client on it, and a terminal behind the proxy. `role`: the terminal belongs to a person with this
  * role in the place with all sessions. `opened(link)`: after each attach, before the first read. `factories`, `extensions`: see openTerminal. `limit`: see attach.
+ * `files`: path -> text; the session works in a folder with them.
  */
-export async function open(t, script, { role, opened = () => {}, factories, extensions, limit, ...options } = {}) {
+export async function open(t, script, { role, opened = () => {}, factories, extensions, limit, files, ...options } = {}) {
 	const roam = await startRoam(script, options);
+	if (files) {
+		const folder = join(roam.dataDir, "work");
+		for (const [path, text] of Object.entries(files)) {
+			mkdirSync(dirname(join(folder, path)), { recursive: true });
+			writeFileSync(join(folder, path), text);
+		}
+		const first = await attach(roam);
+		const { machine } = await first.folder();
+		first.close();
+		const input = { model: roam.model, location: { kind: "folder", location: { machine, folder } } };
+		Object.assign(roam, { session: await roam.make("In a folder", { input }), folder, machine });
+	}
 	const token = role ? await roam.tokenOf(role, roam.pi) : roam.token;
 	const proxy = await startProxy(roam.url);
 	const peer = await attach(roam);
@@ -61,6 +76,7 @@ export async function open(t, script, { role, opened = () => {}, factories, exte
 		onRoam: async () => said((await peer.history()).flatMap(messagesOf)),
 		shown: () => said(terminal.session.messages),
 		running: () => view.docs["pi.live"]?.run !== undefined,
+		queue: () => view.docs["pi.inbox"]?.items ?? [],
 		inbox: () => view.docs["pi.inbox"]?.items?.length ?? 0,
 		lost: (n = 1) => until("the loss", () => count(LOST) === n),
 		again: (n = 1) => until("the new attach", () => count(AGAIN) === n),

@@ -1,11 +1,15 @@
 // The Roam side: one socket to one session and its branches. Public /v1 names only.
+import { isDeepStrictEqual } from "node:util";
 import * as v1 from "@earendil-works/pi-roam/v1";
 import { builtInKindOf, CompatibleKind, ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { AgentConversation, AgentKind, ConversationChoice, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { WebSocket } from "ws";
+import { Files } from "@earendil-works/pi-roam/v1/files";
+import { mentionPart, rankLabel } from "@earendil-works/pi-roam/v1/mentions";
 import { Fork, Tree } from "../../tree/contract.ts";
 import { inTime } from "./connection.mjs";
 import { line } from "./mirror.mjs";
+import { NAMES } from "./names.mjs";
 
 const ctx = v1.BACKGROUND_CONTEXT;
 
@@ -167,8 +171,9 @@ export async function attach({ session, limit, ...server }) {
 			setModel: (model) => agent.setModel({ conversation: key, model }, ctx),
 			compact: (instructions) => conversation.compact({ instructions }, ctx),
 			cancelCompaction: async (task) => (conversation.cancelCompaction ?? readOnly)({ task }, ctx),
+			/** `text`: also the parts of partsOf (mentions.mjs). */
 			submit: async (text, whenBusy, requestId) =>
-				(conversation.submit ?? readOnly)({ parts: [text], whenBusy, requestId }, ctx),
+				(conversation.submit ?? readOnly)({ parts: [text].flat(), whenBusy, requestId }, ctx),
 			abort: async () => (conversation.abort ?? readOnly)(ctx),
 			/** The id of the newest entry; 0 for an empty conversation. */
 			newest: async () => (await conversation.entries({ order: "descending", limit: 1 }, ctx)).items[0]?.id ?? 0,
@@ -229,8 +234,48 @@ export async function attach({ session, limit, ...server }) {
 	};
 	follow(list, onList, onError).catch(onError);
 
+	/** Where the agent works, with its files and skills; null for no folder, undefined before Roam told it. */
+	let place;
+	const onLocation = (location) => {
+		if (isDeepStrictEqual(location ?? undefined, place?.location)) return;
+		for (const ref of place?.refs ?? []) ref.release();
+		place = null;
+		if (location === null) return;
+		const { machine, folder } = location;
+		const files = host.hold(Files, { workspace: session, machine }, ctx);
+		const list = host.hold(NAMES.SkillsList, { workspace: session, machine, folder }, ctx);
+		const at = (place = { location, files, refs: [files, list], isServed: servedBy(list) });
+		follow(list.status, (status) => (at.status = status), onError).catch(onError);
+		follow(list.skills, ({ rows }) => (at.skills = rows), onError).catch(onError);
+	};
+	follow(agent.location, onLocation, onError, true).catch(onError);
+	/** The names of the skills with their mentions; undefined before Roam told them, false if it does not show them. */
+	const skills = () => {
+		if (place === null || place?.status === "failed" || place?.isServed() === false) return false;
+		if (place?.status !== "found" || !place.skills) return;
+		return place.skills.map(({ name, description }) => {
+			const label = line(name);
+			return { label, description: line(description), mention: mentionPart(NAMES.SkillMention, { name }, label) };
+		});
+	};
+
 	return {
-		...{ closed, limit },
+		...{ closed, limit, skills },
+		/** The files and the skills for a text after "@", the best first. */
+		async names(query) {
+			if (!place) return [];
+			const { location, files } = place;
+			const { machine, folder } = location;
+			const found = await files.search({ folder, query: query.slice(0, 200) }, ctx);
+			const paths = found.files.map(({ path, kind, score }) => {
+				const label = `${line(path)}${kind === "directory" ? "/" : ""}`;
+				// shortcut: a machine with paths of POSIX; take the separator from Roam for a Windows machine.
+				const subject = { machine, path: `${folder.replace(/\/$/, "")}/${path}` };
+				return { label, score, mention: mentionPart(NAMES.FileMention, subject, label) };
+			});
+			const named = (skills() || []).map((skill) => ({ ...skill, score: rankLabel(query, skill.label) }));
+			return [...paths, ...named.filter(({ score }) => score > 0)].sort((a, b) => b.score - a.score);
+		},
 		/** The id of the session. */
 		session,
 		sessions: () => sessionsOf(host),

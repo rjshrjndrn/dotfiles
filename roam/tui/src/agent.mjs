@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { ANSWER_MS, inTime } from "./connection.mjs";
 import { apply, CHANGES, EXTENSION, NO_LINK, SESSION } from "./deny.mjs";
+import { partsOf } from "./mentions.mjs";
 import { clean, messagesOf } from "./mirror.mjs";
 import { COMPACTS, Pump } from "./pump.mjs";
 
@@ -18,8 +19,8 @@ export const textOf = (messages) =>
 		.flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((c) => c.type === "text").map((c) => c.text)))
 		.join("\n");
 
-/** True while pi works on a text of an extension: pi does not tell the agent who sent it. */
-const ofExtension = new AsyncLocalStorage();
+/** What pi does not tell the agent of the text that it works on: `extension`: an extension sent it; `mentions`: its names. */
+const origin = new AsyncLocalStorage();
 
 export class RoamAgent {
 	steeringMode = "one-at-a-time";
@@ -69,7 +70,7 @@ export class RoamAgent {
 	#gone = Promise.withResolvers();
 
 	/**
-	 * `unanswered`: texts without an answer from Roam, by request id. `giveBack(text, why, mayBeSent)`: to the editor. `known`: what
+	 * `unanswered`: texts without an answer from Roam, by request id. `giveBack(text, { why, mentions, mayBeSent })`: to the editor. `known`: what
 	 * the user knows of the branches, also from before a loss: the last run, the entries, if the screen showed a run. `moved()`:
 	 * another client moved the session to another branch. `gate.changing`: a change of the session goes on.
 	 */
@@ -123,10 +124,10 @@ export class RoamAgent {
 	/** The same with a limit, for each call of a change of the session: no text goes to Roam until it ends. */
 	inTime = (work) => inTime(this.orFail(work), this.#link.limit);
 	/** What `has` gives when it is not undefined: Roam tells its plugins some time after the attach. */
-	async told(has) {
+	async told(has, what = "if it has the plugin") {
 		for (const end = Date.now() + (this.#link.limit ?? ANSWER_MS); this.connected && Date.now() < end; await sleep(20))
 			if (has() !== undefined) return has();
-		throw new Error(this.connected ? "it did not tell if it has the plugin" : NO_LINK);
+		throw new Error(this.connected ? `it did not tell ${what}` : NO_LINK);
 	}
 	end() {
 		const shows = this.state.isStreaming && !this.over;
@@ -148,9 +149,9 @@ export class RoamAgent {
 		if (!this.connected) return NO_LINK;
 	}
 	/** A text that cannot go to Roam. That of a person goes back to the editor. */
-	refuse = (text) => {
+	refuse = (text, mentions) => {
 		const why = this.shut ?? "Not sent: the session changed after its Enter.";
-		if (!ofExtension.getStore()) return this.#giveBack(text, why);
+		if (!origin.getStore()?.extension) return this.#giveBack(text, { why, mentions });
 		if (why !== this.#dropped) this.#tell(`A text of an extension did not go to Roam: ${why}`);
 		this.#dropped = why;
 	};
@@ -390,16 +391,17 @@ export class RoamAgent {
 
 	/** Sends a text 1 time. It never fails: a text without an answer goes to the editor, or waits in `unanswered`. */
 	async #send(text, whenBusy) {
-		if (this.shut) return this.refuse(text);
+		const { mentions = [] } = origin.getStore() ?? {};
+		if (this.shut) return this.refuse(text, mentions);
 		this.#dropped = undefined;
 		const id = randomUUID();
 		// The end of this send belongs to the branch that it went to.
 		const [key, pump] = [this.#key, this.#pump];
 		const branch = this.#link.branch(key);
-		this.#unanswered.set(id, text);
+		this.#unanswered.set(id, { text, mentions });
 		pump.pending++;
 		try {
-			await branch.submit(text, whenBusy, id);
+			await branch.submit(partsOf(text, mentions), whenBusy, id);
 			this.#unanswered.delete(id);
 			// Without this id the send is still done; only the end of the run can show too early.
 			const newest = await branch.newest().catch(() => 0);
@@ -408,7 +410,7 @@ export class RoamAgent {
 			if (!this.connected) return;
 			this.#unanswered.delete(id);
 			const look = "The message is in the editor again. Look in the session before you send it again.";
-			this.#giveBack(text, `${look} Roam did not confirm it: ${error.message}`, true);
+			this.#giveBack(text, { why: `${look} Roam did not confirm it: ${error.message}`, mentions, mayBeSent: true });
 		} finally {
 			pump.pending--;
 			this.#look(key);
@@ -454,7 +456,7 @@ export class RoamAgent {
 }
 
 /** Joins a real AgentSession to its RoamAgent: the "roam" members of deny.mjs, and the refusals. */
-export function joinRoam({ session, agent, link, notice, once, holdsBack, isMeant }) {
+export function joinRoam({ session, agent, link, notice, once, holdsBack, enterOf, giveBack }) {
 	const own = {
 		prompt: session.prompt.bind(session),
 		waitForIdle: session.waitForIdle.bind(session),
@@ -467,19 +469,42 @@ export function joinRoam({ session, agent, link, notice, once, holdsBack, isMean
 		Object.defineProperty(session, name, { get: () => (agent.state.isStreaming ? busy : get.call(session)) });
 	}
 	// Such a run can start just before a prompt: then the prompt steers, and does not fail.
-	const send = async (text, options, meant) => {
+	const send = async (text, options, meant = true) => {
 		await agent.moving; // a text typed during a move goes to the new branch
-		if (!meant || agent.shut) return agent.refuse(text);
+		if (!meant || agent.shut) return agent.refuse(text, origin.getStore().mentions);
 		return own.prompt(text, { ...options, streamingBehavior: options?.streamingBehavior ?? "steer" });
 	};
+	/** The text and its names, with the skill of a "/skill:name words"; undefined if it went back to the editor. */
+	const named = async (text, mentions) => {
+		const [, name, words] = text.match(/^\/skill:(\S*)\s*(.*)$/s) ?? [];
+		if (name === undefined || agent.shut) return { text, mentions };
+		try {
+			const skills = await agent.told(link.skills, "its skills");
+			if (agent.shut) throw new Error(agent.shut);
+			const skill = skills && skills.find(({ label }) => label === name);
+			if (!skill) throw new Error(`Roam has no skill "${name}". Type @ for the names.`);
+			return { text: `@${name}${words && ` ${words}`}`, mentions: [...mentions, skill.mention] };
+		} catch (error) {
+			giveBack(text, { why: agent.shut ?? `Not sent: ${error.message}`, mentions });
+		}
+	};
+	/** The last text that waits for the skills: the next ones go after it. */
+	let before;
 	session.prompt = async (text, options) => {
 		if (options?.source === "extension") {
 			if (options.images) return once(EXTENSION.image);
-			return ofExtension.run(true, () => send(text, options, true));
+			return origin.run({ extension: true }, () => send(text, options));
 		}
-		const meant = isMeant(text);
-		if (meant && !agent.shut && holdsBack(text)) return;
-		return send(text, options, meant);
+		const { meant, mentions } = enterOf(text);
+		if (meant && !agent.shut && holdsBack(text, mentions)) return;
+		let own = { text, mentions };
+		if (meant && (before || text.startsWith("/skill:"))) {
+			const turn = Promise.resolve(before).then(() => named(text, mentions));
+			before = turn;
+			own = await turn;
+			if (before === turn) before = undefined;
+		}
+		if (own) return origin.run({ mentions: own.mentions }, () => send(own.text, options, meant));
 	};
 	const { extensionRunner } = session;
 	const emit = extensionRunner.emit.bind(extensionRunner);

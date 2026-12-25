@@ -1,5 +1,5 @@
 // Views of a Roam conversation -> the events of pi's agent. Pure: the caller sends the events on.
-import { messagesOf } from "./mirror.mjs";
+import { line, messagesOf } from "./mirror.mjs";
 
 export const COMPACTS = "Roam compacts the conversation.";
 const NONE = "A compaction on Roam ended without a summary.";
@@ -42,7 +42,7 @@ export class Pump {
 	/**
 	 * What is new in `view`. The same view again gives only the end, when it settles now. "roam_entry" is not for pi:
 	 * it tells that all messages of this entry went out. "roam_chat" is a message between people: it is not a part of a run.
-	 * "roam_notice" tells of a compaction.
+	 * "roam_notice" tells of a compaction, or of a name that Roam could not read.
 	 */
 	read(view) {
 		const live = view.docs["pi.live"] ?? {};
@@ -55,6 +55,9 @@ export class Pump {
 			for (const message of messages[i]) events.push(...this.#whole(message));
 			events.push({ type: "roam_entry", id: entry.id });
 			if (entry.kind === "pi.compaction") events.push({ type: "roam_notice", text: COMPACTED });
+			for (const { label, outcome } of entry.data?.mentions ?? [])
+				if (!["expanded", "cut"].includes(outcome))
+					events.push({ type: "roam_notice", text: `The model did not get "@${line(label)}": ${outcome}.` });
 		}
 		if (live.run !== undefined && live.generation?.message?.content)
 			events.push(...this.#update(messagesOf({ model: [live.generation.message] })[0]));

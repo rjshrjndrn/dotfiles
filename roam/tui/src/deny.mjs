@@ -91,19 +91,6 @@ export function apply(target, table, notice) {
 			};
 }
 
-/**
- * pi's lists of the editor without the files of this machine: the agent works on another one. pi looks for files at an
- * "@", also in a command, and at Tab (`force`).
- */
-export const noFiles = (own) => ({
-	async getSuggestions(lines, row, column, options) {
-		const before = lines[row].slice(0, column);
-		const isCommand = before.trimStart().startsWith("/") && !before.includes("@") && !options.force;
-		return isCommand ? own.getSuggestions(lines, row, column, options) : null;
-	},
-	applyCompletion: (...args) => own.applyCompletion(...args),
-});
-
 const firstWord = (text) => text.trim().split(/\s/)[0];
 const isCommand = (text) => text.trim().startsWith("!") || Object.hasOwn(COMMANDS, firstWord(text));
 
@@ -166,6 +153,15 @@ export class RoamEditor extends CustomEditor {
 			const read = key === "app.message.followUp" ? queue : handler;
 			set(key, { read, roam: does[key] }[KEYS[key]] ?? refusal);
 		};
+	}
+	#names;
+	setAutocompleteProvider(provider) {
+		this.#names = provider;
+		super.setAutocompleteProvider(provider);
+	}
+	/** pi closes the list when it gets a source. */
+	closeList() {
+		if (this.isShowingAutocomplete()) super.setAutocompleteProvider(this.#names);
 	}
 	/** Not sooner: at the end of an external editor, pi sets its text in place of all that is here. */
 	render(width) {

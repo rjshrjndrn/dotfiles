@@ -41,7 +41,7 @@ function fakeLink({ main = "1", views, list = [], returned = {}, ...members }) {
 				return Array.from({ length: to - (from ?? 1) + 1 }, (_, i) => user(i + (from ?? 1)));
 			},
 			newest: async () => 0,
-			submit: async (text) => void link.sent.push(text),
+			submit: async (parts) => void link.sent.push(parts.join("")),
 			abort: async () => {},
 		}),
 		tree: { onBranches: (on) => list.length > 0 && on(list), mayMove: () => true },

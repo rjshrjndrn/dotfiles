@@ -19,7 +19,7 @@ async function open(move) {
 		...BARE,
 		history: async () => (key === "1" ? old : old.slice(0, 1)),
 		newest: async () => 0,
-		submit: async (text) => void sent.push([key, text]),
+		submit: async (parts) => void sent.push([key, parts.join("")]),
 		abort: async () => {
 			throw new Error("no answer");
 		},

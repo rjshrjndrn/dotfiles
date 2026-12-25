@@ -81,17 +81,21 @@ key '/resume' Enter; see "/resume: the list" "Select the session"; see "/resume:
 key Enter; see "/resume: the old session is drawn" "THREE: the third answer."; gone "/resume: the text of the new one is gone" "for the new one"
 
 # A list of files has the names of this machine, but the agent works on another one.
-touch "$HOME/roam-local.txt"
+touch "$HOME/roam-local.txt"; peer file roam-far.txt
 for text in "@$HOME/roam-lo" '@~/roam-lo' "see $HOME/roam-lo" "/name $HOME/roam-lo" '/name @~/roam-lo'; do
 	key "$text"; until_ok has "${text: -12}"; sleep 0.7; key Tab; sleep 0.7
 	hasnt "roam-local"; result $? "no local file for '$text' and Tab" 20
 	key C-u; gone "the editor is empty" "roam-lo"
 done
+key 'read @roam-f'; see "@: the list has a file of Roam" "→ roam-far.txt"
+key Tab; until_ok typed 'read @roam-far.txt'; result $? "@: Tab takes the name" 20
+key C-u; gone "the editor is empty" "roam-far"
 key '/mod'; see "/: the list of commands" "→ model"; key Escape; gone "/: the list closes" "→ model"; key C-u
 
 state=$(peer state)
 key '/settings' Enter; refused /settings "Not in pi-roam yet: /settings"
 key '/clone' Enter; refused /clone "This server has no fork."
+key '/skill:nope' Enter; refused "/skill: with an unknown name" 'Roam has no skill "nope".'; key C-u
 key '!ls /' Enter; refused '!command' "Not in pi-roam yet: !command"
 key C-v; refused "image paste" "Not in pi-roam yet: image paste"
 has "Session name set"; [ $? = 1 ]; result $? "no false success line"

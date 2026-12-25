@@ -1,5 +1,5 @@
 // Another client of the session, for demo.sh. Address and token come from the file CONN.
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { attach } from "../src/link.mjs";
 import { messagesOf } from "../src/mirror.mjs";
 import { chat } from "./chat.mjs";
@@ -22,6 +22,12 @@ const other = async () => {
 };
 const inbox = view.docs["pi.inbox"]?.items ?? [];
 const does = {
+	file: async () => {
+		const { folder } = await link.folder();
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(`${folder}/${arg}`, "a file of Roam");
+		return true;
+	},
 	send: () => link.submit(arg, "followUp", crypto.randomUUID()).then(() => true),
 	chat: () => chat({ url: conn.ROAM_URL, token: conn.PI_ROAM_TOKEN, session: conn.SESSION }, link.main(), arg).then(() => true),
 	/** Sets a model without a level. */

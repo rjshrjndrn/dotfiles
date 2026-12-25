@@ -95,19 +95,3 @@ test("deny: a command of Roam with words, without a connection: the words come b
 	assert.deepEqual(typed("/model", false, false).back, []);
 	assert.deepEqual(typed("/compact x").back, []);
 });
-
-test("the lists of the editor: the commands of pi, and never a local file", async () => {
-	const got = [];
-	const item = { items: [{ value: "a", label: "a" }], prefix: "" };
-	const own = { getSuggestions: async (...args) => (got.push(args), item), applyCompletion: (...args) => args };
-	const provider = deny.noFiles(own);
-	const ask = (text, force = false, line = 0) => provider.getSuggestions([...Array(line).fill("x"), text], line, text.length, { force });
-	for (const text of ["@", "@/", "@~/", '@"/a b', "see @/etc", "./", "see /et", "/name @/", '/name "@~/', "", "word"])
-		for (const force of [false, true]) assert.equal(await ask(text, force), null, text);
-	for (const text of ["/", "/mod", "  /mod", "/model gp"]) assert.equal(await ask(text), item, text);
-	assert.equal(await ask("/mod", false, 1), item);
-	assert.equal(await ask("/name /et", true), null);
-	assert.equal(got.length, 5);
-	assert.equal(await provider.getSuggestions(["/mod @/"], 0, 4, {}), item); // the text after the cursor does not count
-	assert.deepEqual(provider.applyCompletion(1, 2), [1, 2]);
-});
