@@ -12,6 +12,7 @@ import { attach } from "../../tui/src/link.mjs";
 import { requestsOf, startRoam, TREE, treeCopy } from "../../tui/test/fixture.ts";
 import { until } from "../../tui/test/terminal.mjs";
 import { Summary } from "../contract.ts";
+import { Summaries } from "../summary.ts";
 
 type End = { done: boolean; why?: string };
 
@@ -161,6 +162,65 @@ test("another client changes the active branch without the plugin: no entry", as
 	await until("main", () => s.link.main() === "1");
 	assert.deepEqual(await end, { done: false, why: MOVED });
 	assert.equal((await s.notes("1", q.to)).length, 0);
+});
+test("the copy of the active branch changes in the last commit: the entry is before it, or there is none", async () => {
+	// `main` is a row of the server, so it can change at each wait of a commit. Each case changes it after `reads` reads.
+	for (const reads of [1, 2, 3]) {
+		const summaries = new Summaries();
+		let [main, read, appended] = [2, 0, undefined as number | undefined];
+		const active = () => {
+			if (++read === reads) queueMicrotask(() => (main = 1));
+			return main;
+		};
+		summaries.moved({ id: "q", from: 1, leaf: 9, to: 2, at: 5, main: active } as never);
+		const tx = {
+			latestEntryId: async () => 5,
+			doc: async () => ({}),
+			appendEntry: async () => (appended = main),
+		};
+		const runtime = {
+			signal: new AbortController().signal,
+			settings: { stream: {}, retry: { enabled: false, maxRetries: 0, baseDelayMs: 0 } },
+			now: () => 1,
+			commit: (work: (tx: unknown) => unknown) => work(tx),
+			context: async () => ({ entries: [{ id: 9 }], contributions: [[{ role: "user", content: "x" }]] }),
+			entry: async () => undefined,
+			agent: async () => ({ model: { provider: "p", modelId: "m" } }),
+			models: { getModel: () => ({}), completeSimple: async () => ({ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "S" }] }) },
+		};
+		let end: Promise<unknown> | undefined;
+		const durable = {
+			commit: (work: (tx: unknown) => unknown) => work({ createTask: () => 1 }),
+			resume: () => {
+				const [task] = summaries.extension.tasks as never as [{ definition: { phases: { call: (...args: unknown[]) => Promise<unknown> } } }];
+				end = task.definition.phases.call({ input: { id: "q" } }, runtime, {});
+			},
+			waitForTask: async () => {
+				await end;
+				return { state: { outcome: { status: "completed", result: { done: true } } } };
+			},
+		};
+		await summaries.start({ id: "q" }, durable as never, {} as never);
+		assert.equal(appended, reads === 1 ? undefined : 2, `after read ${reads}`);
+	}
+});
+test("a move at the end of the call: the entry is before it, or there is none", async () => {
+	const s = await open();
+	for (const wait of [0, 5, 10, 20, 40]) {
+		s.roam.summary({ ms: 300 });
+		const before = s.roam.summaries().length;
+		const q = await s.move("1", s.one);
+		const end = s.start(q);
+		await s.calls(before + 1);
+		await new Promise((resolve) => setTimeout(resolve, 290 + wait));
+		await s.link.tree.move({ from: "1", at: s.two });
+		await until("main", () => s.link.main() === "1");
+		const { done } = await end;
+		const entries = await s.history(q.to);
+		const at = entries.findIndex(({ id }) => id === s.one);
+		assert.deepEqual(entries.slice(at + 1).map(({ data }) => data.id), done ? [q.id] : [], `after ${wait} ms: ${done}`);
+		assert.equal((await s.notes("1")).length, 0);
+	}
 });
 test("a call that fails: no entry, and the reason", async () => {
 	const s = await open();

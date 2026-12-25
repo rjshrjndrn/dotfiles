@@ -187,16 +187,20 @@ export class Summaries {
 		if (this.#now?.question.id === id) this.#now.cancel.abort();
 	}
 
-	/** Why no entry may come now. The model needs all of it in the commit of the entry. */
-	async #refusal(now: Now, tx: Tx): Promise<string | undefined> {
+	/**
+	 * Why no entry may come now: a check of the store and of this memory. The memory can change outside a commit: `main` is
+	 * a copy of a row of the server. So the caller appends with no `await` after the check.
+	 */
+	async #checkOf(now: Now, tx: Tx): Promise<() => string | undefined> {
 		const { to, at, main } = now.question;
 		const leaf = await tx.latestEntryId(to);
 		const { run } = await tx.doc(LiveDoc, to);
-		// No `await` from here to the append: this memory is not a part of the commit.
-		if (this.#now !== now || main() !== to) return "the session moved again";
-		if (now.cancel.signal.aborted) return "it was cancelled";
-		if (leaf !== at) return "the branch has a new message";
-		if (run !== undefined) return "a run is active on the branch";
+		return () => {
+			if (this.#now !== now || main() !== to) return "the session moved again";
+			if (now.cancel.signal.aborted) return "it was cancelled";
+			if (leaf !== at) return "the branch has a new message";
+			if (run !== undefined) return "a run is active on the branch";
+		};
 	}
 	async #call(id: string, runtime: Runtime, context: Context) {
 		const now = this.#now;
@@ -213,14 +217,15 @@ export class Summaries {
 		// Before the call too: one that can add nothing must cost nothing.
 		let early: string | undefined;
 		await runtime.commit(async (tx) => {
-			early = await this.#refusal(now, tx);
+			early = (await this.#checkOf(now, tx))();
 			return undefined;
 		}, context);
 		const made = early ? { why: early } : await Promise.race([stopped, make(now, runtime, stop, context).catch(failed)]);
 		const { summary, usage, model }: Made = made;
 		await runtime.commit(async (tx) => {
 			if (usage && model) await recordUsage(tx, question.to, "models", model, usage);
-			const why = made.why ?? (await this.#refusal(now, tx));
+			const refusal = await this.#checkOf(now, tx);
+			const why = made.why ?? refusal();
 			if (why !== undefined || summary === undefined) return ended(refused(why ?? "no summary"));
 			await tx.appendEntry(question.to, {
 				kind: SUMMARY,
