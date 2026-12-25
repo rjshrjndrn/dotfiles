@@ -47,6 +47,23 @@ test("a broken config blocks each edit below its folder and names the fault", as
 	assert.deepEqual([read("src/a.ts"), read("free.ts")], ["old", "old"]);
 });
 
+test("a failure of git does not free the code", async (t) => {
+	const path = process.env.PATH;
+	t.after(() => void (process.env.PATH = path));
+	for (const fault of ["a broken .git file", "the same, with the config in the cache", "no git repo", "no git in PATH"]) {
+		const { root, read } = repo(t);
+		const { say } = await start(t, root);
+		if (fault === "no git repo") rmSync(join(root, ".git"), { recursive: true });
+		if (fault === "no git in PATH") process.env.PATH = "/nope";
+		if (fault === "the same, with the config in the cache") await say([edit("src/a.ts")]);
+		const first = fault.includes("no git") ? check({ guard: "Nope" }) : write("src/.git", "gitdir: /nope");
+		const results = await say([first], [edit("src/a.ts"), write("src/b.ts")]);
+		process.env.PATH = path;
+		for (const { text } of results.slice(1)) assert.match(text, NOT_PASSED, fault);
+		assert.deepEqual([read("src/a.ts"), read("src/b.ts")], ["old", "old"], fault);
+	}
+});
+
 test("a gate that cannot read the spec blocks", async (t) => {
 	const { root, read } = repo(t);
 	const { say } = await start(t, root);

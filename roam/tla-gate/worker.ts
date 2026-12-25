@@ -39,7 +39,7 @@ export default defineFacet((host) => {
 		let made: { configs: Config.ConfigCache; passes: Gate.PassStore } | undefined;
 		const memory = () => {
 			const { ConfigCache, PassStore } = library();
-			return (made ??= { configs: new ConfigCache(DIR), passes: new PassStore() });
+			return (made ??= { configs: new ConfigCache(DIR, { parents: true }), passes: new PassStore() });
 		};
 		/** What the open message of each conversation already changes. */
 		const messages = new Map<string, Gate.MessageGate>();

@@ -40,15 +40,14 @@ function gitRoot(dir: string): string | null {
 	}
 }
 
-/** The folders to search for a config, nearest first. */
-function searchPath(file: string): string[] {
+/** The folders to search for a config, nearest first. Without a git root: only the first one, or with `parents` each one above it. */
+function searchPath(file: string, parents = false): string[] {
 	const start = existingFolder(file);
 	const root = gitRoot(start);
-	if (!root) return [start];
 	const dirs = [start];
 	for (let d = start; d !== root; ) {
 		const up = dirname(d);
-		if (up === d) return [start]; // the root is not above the folder
+		if (up === d) return parents ? dirs : [start]; // no root, or it is not above the folder
 		dirs.push((d = up));
 	}
 	return dirs;
@@ -58,13 +57,13 @@ const hasConfig = (dir: string, dirName: string, known?: (dir: string) => boolea
 	known?.(dir) || existsSync(join(dir, dirName, CONFIG_FILE));
 
 /** Every folder from the file's folder up to the git root that holds a config, nearest first. */
-export function findConfigDirs(file: string, dirName: string, known?: (dir: string) => boolean): string[] {
-	return searchPath(file).filter((d) => hasConfig(d, dirName, known));
+export function findConfigDirs(file: string, dirName: string, known?: (dir: string) => boolean, parents = false): string[] {
+	return searchPath(file, parents).filter((d) => hasConfig(d, dirName, known));
 }
 
 /** The nearest folder that holds <dirName>/tla-gate.json for a file, or null. */
-export function findConfigDir(file: string, dirName: string, known?: (dir: string) => boolean): string | null {
-	return searchPath(file).find((d) => hasConfig(d, dirName, known)) ?? null;
+export function findConfigDir(file: string, dirName: string, known?: (dir: string) => boolean, parents = false): string | null {
+	return searchPath(file, parents).find((d) => hasConfig(d, dirName, known)) ?? null;
 }
 
 /**
@@ -73,21 +72,24 @@ export function findConfigDir(file: string, dirName: string, known?: (dir: strin
  * remove a guard and then edit its code. /reload makes a new cache.
  * lookup gives the nearest config (for tlc_check {path}); lookupAll gives every
  * config up to the git root (for the gate), so a nested config cannot remove a guard.
+ * `parents` (off in pi): when git gives no root, search each folder above too, so a fault of git frees no code.
  */
 export class ConfigCache {
 	private byDir = new Map<string, Lookup>();
 	private dirName: string;
-	constructor(dirName: string) {
+	#parents: boolean;
+	constructor(dirName: string, { parents = false } = {}) {
 		this.dirName = dirName;
+		this.#parents = parents;
 	}
 
 	lookup(file: string): Lookup | null {
-		const dir = findConfigDir(file, this.dirName, (d) => this.byDir.has(d));
+		const dir = findConfigDir(file, this.dirName, (d) => this.byDir.has(d), this.#parents);
 		return dir ? this.load(dir) : null;
 	}
 
 	lookupAll(file: string): Lookup[] {
-		return findConfigDirs(file, this.dirName, (d) => this.byDir.has(d)).map((d) => this.load(d));
+		return findConfigDirs(file, this.dirName, (d) => this.byDir.has(d), this.#parents).map((d) => this.load(d));
 	}
 
 	private load(dir: string): Lookup {
