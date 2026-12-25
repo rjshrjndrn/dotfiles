@@ -3,10 +3,8 @@
 pi's terminal screen on a session of Roam. Roam does the work; this program shows it and sends what you type.
 
 ```
-  ┌──────────────┐  prompt, steer, stop   ┌─────────────┐
-  │ pi's screen  │ ─────────────────────▶ │ Roam server │ ◀──▶ web page
-  │ (unchanged)  │ ◀───────────────────── │ (session)   │
-  └──────────────┘   entries, live text   └─────────────┘
+  pi's screen  ── prompt, steer, stop, move ──▶  Roam server  ◀──▶  web page
+  (unchanged)  ◀── entries, live text ─────────  (session)
 ```
 
 ## Start
@@ -22,23 +20,12 @@ mise x node@26 -- node tui/bin/pi-roam-tui.mjs --url wss://<server>/chord --sess
 
 ## What works
 
-- The main conversation, live, with the prompts of other people and the answers of the agent.
+- The active branch, live, with the prompts of other people and the answers of the agent.
 - Enter sends. In a run, Enter steers, Alt+Enter queues and Esc stops the run on Roam.
-- `/tree` shows all branches of the session. With the plugin below, a select moves the session, also on the web page.
-  An old prompt comes back to the editor. In a run, a select stops the run first.
+- `/tree` shows all branches. A select moves the session for all clients. An old prompt comes back to the editor.
+  In a run, a select stops the run first. A move needs the plugin in [tree](tree/README.md) on the server.
 - `/quit` closes only the terminal. A run on Roam continues.
-- All other actions show "Not in pi-roam yet" and change nothing on Roam.
-
-## Move with /tree
-
-A move needs a small plugin on the Roam server. Install or remove it there:
-
-```
-pi-roam plugin install <path>/roam/tree
-pi-roam plugin remove <path>/roam/tree
-```
-
-After a removal the session stays on its active branch. Without the plugin, a select in `/tree` is refused.
+- All other actions show "Not in pi-roam yet". What your rights on Roam do not permit is refused with the reason.
 
 ## Good to know
 
@@ -50,6 +37,4 @@ After a removal the session stays on its active branch. Without the plugin, a se
 - **Lost connection:** the program ends. It prints each message that Roam did not confirm.
 - **Your own pi:** its extensions, themes, keys and models are not used. The model and cost in the footer are not real.
 
-`make test` runs the tests, `make demo` runs the program in a private tmux, and `make page` checks the web page in Firefox.
-All use a test server and a false model.
-`tui/src/deny.mjs` has a rule for each action of pi's screen. After an update of pi, `make test` names those without one.
+Tests: `make test`, `make demo` (private tmux) and `make page` (Firefox). After an update of pi, `make test` names each new action without a rule in `tui/src/deny.mjs`.
