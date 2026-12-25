@@ -60,6 +60,7 @@ const VALUES: Record<string, { value: string; parts: string[]; shows: string[] }
 	tildes: { value: "FAKE~secret~value=77", parts: ["FAKE~secret~value=77"], shows: [] },
 	password: { value: "Tr0ub4dor9&3xampleLong", parts: ["Tr0ub4dor9", "3xampleLong"], shows: [] },
 	key: { value: `-----BEGIN FAKE KEY-----\n${A}\n${B}\n-----END FAKE KEY-----`, parts: [A, B], shows: LINES },
+	"key in 1 line": { value: ["-----BEGIN FAKE KEY-----", A, B, "-----END FAKE KEY-----"].join("\\n"), parts: [A, B], shows: LINES },
 };
 /** 6 characters of a part, also in each form, are a find. */
 const finds = (text: string, parts: string[]) =>
@@ -103,6 +104,71 @@ test("programs print a password that has only short parts: another form shows as
 		if (HIDDEN.includes(name)) for (const text of [live, result]) assert.match(text, /\[sec:K\]/);
 		else assert.deepEqual([live, result], [raw, raw]);
 	}, `pa ss'FAKE"x&y<z>/+=!é~1`));
+
+/** The result, and the live output cut at each place over 3 chunks. */
+function cleans(value: string, text: string, expected: string) {
+	const K = [{ name: "K", value }];
+	const result = cleanResult(lib, { output: [{ type: "text", text }] } as never, K) as { output: { text: string }[] } | undefined;
+	assert.equal(result?.output[0].text ?? text, expected, `the result for ${value}`);
+	for (let i = 0; i <= text.length; i++)
+		for (let j = i; j <= text.length; j++) {
+			const clean = cleaner(lib, () => K);
+			assert.equal(clean.push(text.slice(0, i)) + clean.push(text.slice(i, j)) + clean.push(text.slice(j)) + clean.end(), expected, `${value} cut at ${i} and ${j}`);
+		}
+}
+
+const ONE = "FAKE1111fake1111FAKE";
+const TWO = "FAKE2222/fake+2222==";
+const IN_1_LINE = ["-----BEGIN FAKE KEY-----", ONE, TWO, "-----END FAKE KEY-----"].join("\\n");
+const DB = "postgres://app:Xq9%40FAKEsecret12@db.example.com:5432/app";
+test("programs decode a value that is itself coded", async (t) => {
+	const programs: [name: string, value: string, program: string, expected: string][] = [
+		["printf %b", IN_1_LINE, `printf '%b\\n' "$SEC_K"`, "[sec:K]\n"],
+		["a key file", IN_1_LINE, `f=$(mktemp); printf '%b\\n' "$SEC_K" > "$f"; cat "$f"; rm "$f"`, "[sec:K]\n"],
+		["1 line of a key file", IN_1_LINE, `printf '%b\\n' "$SEC_K" | sed -n 3p`, "[sec:K]\n"],
+		["jq", IN_1_LINE, `printf '{"k":"%s"}' "$SEC_K" | jq -r .k`, "[sec:K]\n"],
+		["node, the password of a URL", DB, node("decodeURIComponent(new URL(process.argv[1]).password)"), "Xq9@[sec:K]\n"],
+		["python, the password of a URL", DB, python("u.unquote(u.urlparse(v).password)"), "Xq9@[sec:K]\n"],
+	];
+	for (const [name, value, program, expected] of programs) {
+		const tool = absent.find((tool) => program.includes(`${tool} `));
+		await t.test(name, { skip: tool ? `${tool} is not installed` : false }, () => {
+			const { live, result } = print(program, value);
+			assert.deepEqual([live, result], [expected, expected]);
+		});
+	}
+});
+
+test("the decoded text of a value, and its parts, cut at each place", () => {
+	const key = IN_1_LINE.replaceAll("\\n", "\n");
+	cleans(IN_1_LINE, `a ${key} b`, "a [sec:K] b");
+	cleans(IN_1_LINE, `a ${ONE}\n b ${TWO}`, "a [sec:K]\n b [sec:K]");
+	cleans(IN_1_LINE.replaceAll("\\n", "\\\\n"), `a ${ONE} b`, "a [sec:K] b"); // coded 2 times
+	cleans(`${ONE}\\r\\n${TWO}`, `a ${ONE}\r\n${TWO} b`, "a [sec:K] b");
+	cleans(String.raw`q\tFAKEtabs12\\nFAKEback12\"FAKEquot12`, `a q\tFAKEtabs12\\nFAKEback12"FAKEquot12 b`, "a [sec:K] b");
+	cleans(String.raw`x\bFAKEfake12\fFAKEfake34`, "a x\bFAKEfake12\fFAKEfake34 b", "a [sec:K] b");
+	for (const slash of ["/", "\\/"]) cleans(String.raw`x\u003A1234\/5678`, `a x:1234${slash}5678 b`, "a [sec:K] b");
+	cleans("x%40FAKE+12", "a x@FAKE+12 b", "a [sec:K] b");
+	cleans("a%40b%40c%40de", "a a@b@c@de b", "a [sec:K] b"); // 8 characters
+	cleans(String.raw`x\u0040FAKEfake12`, "a x@FAKEfake12 b", "a [sec:K] b");
+	cleans(String.raw`x\nFAKEabcd\/FAKEefgh`, "a FAKEabcd/FAKEefgh b", "a [sec:K] b"); // JSON
+	cleans(String.raw`x\nFAKEabcd\/FAKEefgh`, String.raw`a FAKEabcd\/FAKEefgh b`, String.raw`a [sec:K]\[sec:K] b`); // printf %b
+	cleans(DB, "app:Xq9@FAKEsecret12", "app:Xq9@[sec:K]");
+	cleans(DB.replace("%", "%25"), "app:Xq9@FAKEsecret12", "app:Xq9@[sec:K]");
+	cleans("p%C3%A9FAKEsecret12", "a p\u00e9FAKEsecret12 b", "a [sec:K] b");
+	cleans("x%21FAKEsecret+FAKEsecond", "a FAKEsecret FAKEsecond b", "a [sec:K] [sec:K] b");
+});
+
+test("a value with `%` or a backslash that is no code, and a short decoded part", () => {
+	for (const value of ["100%no-FAKE%zz-code%4", String.raw`FAKE\q-code\u12-end\ `.trimEnd(), String.raw`FAKE\ud83dFAKEfake12`, "FAKE%FFFAKEfake12"]) {
+		cleans(value, `a ${value} b`, "a [sec:K] b");
+		cleans(value, "100% of code\\q", "100% of code\\q");
+	}
+	cleans(String.raw`FAKE\ud83dFAKEfake12`, "a FAKEfake12 b", "a [sec:K] b");
+	cleans("FAKE%FFFAKEfake12", "a FAKEfake12 b", "a [sec:K] b");
+	for (const slash of ["/", "\\/"]) cleans(String.raw`a\n123456\N\/76543`, `a\n123456\\N${slash}76543`, "[sec:K]"); // jq, printf %b
+	for (const value of ["secret%0A", String.raw`x\nsecret\nFAKEfake12`]) cleans(value, "a secret b", "a secret b");
+});
 
 test("a part with each set of its characters in URL form, 1 or 2 times, cut at each place", () => {
 	const value = "+FAKE/ab=cd~ef";

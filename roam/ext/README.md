@@ -55,8 +55,8 @@ Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
 - The value is only in the memory of the worker. Roam stops an idle worker after 5 minutes. Then a command with the name
   is blocked: "secret NAME lost: /cc NAME". Give the value again.
 - After `/cc -d NAME`, and in a copy of the session, such a command is blocked too.
-- A value has 6 characters to 5000 bytes. The prompt removes the ends of lines from a paste, so it cannot take a key of
-  more than 1 line.
+- A value has 6 characters to 5000 bytes. The prompt removes the ends of lines from a paste. Give a key of more than 1
+  line with `\n` in place of each line end.
 - Use the name in the command itself. In a script file, the name is empty.
 
 **What it hides, as `[sec:NAME]`:**
@@ -65,6 +65,9 @@ Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
 - Its JSON, URL, hex and base64 form, in 1 piece.
 - Each part of 8 or more characters from `A-Z a-z 0-9 . _ ~ + / = -`, with the same forms. Any of its characters can be
   in URL form, 1 or 2 times (`%2F`, `%2f`, `%252F`). A value with only these characters is 1 such part.
+- The same for the text that 1 or 2 decodes of the value give, if it has 8 or more characters: backslash escapes (`\n`,
+  `\t`, `\r`, `\\`, `\/`, `\"`, `\u0040`) and URL codes (`%40`, `+` as a space). Thus each line of 8 or more characters of
+  a key with `\n` is hidden when a program prints real lines.
 
 Such a part is hidden everywhere. Thus, while a PEM key is a secret, `-----BEGIN`, `-----END` and `KEY-----` of other PEM
 text show as `[sec:NAME]` too. If a secret is a JSON key or a URL, its ordinary words of 8 or more characters are hidden
@@ -76,6 +79,7 @@ too, such as `project_id` and the name of the host.
 - A shorter part in another form. `set -x` or `printf %q` shows `pa ss"word` almost as it is. `/cc` then tells how many
   characters this is.
 - Hex or base64 that a program breaks into lines: `xxd -p` above 30 bytes, `base64` above 57.
+- A shorter part of the decoded text: of the password `Xq9%40secretword` in a URL, a program can show `Xq9@`.
 - A URL form that is made 3 or more times, and a `/` or `=` in JSON that is written as `\/` or `\u003d` (PHP, Gson).
 - A file with the value, after a stop of the worker. Do not write a value to a file.
 - A file that you add with `@`, and a terminal pane. They do not go through `bash`.
@@ -86,7 +90,7 @@ too, such as `project_id` and the name of the host.
   a part of it can show in the live output.
 
 **What changes while a session has a secret:** the end of the live output can come late, and a large result has no file
-with the full output.
+with the full output. Large secrets make output slow: with 3 keys of 5000 bytes, 1 MB takes about 4 seconds.
 
 ## Turn a port off
 

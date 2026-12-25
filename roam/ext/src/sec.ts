@@ -90,12 +90,30 @@ function readings(text: string): Reading[] {
 	return all;
 }
 
+const LETTERS: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" };
+const unescaped = (codes: RegExp) => (text: string) =>
+	text.replace(codes, (_, letter: string, hex?: string) => (hex ? String.fromCharCode(Number.parseInt(hex, 16)) : (LETTERS[letter] ?? letter))).toWellFormed();
+/** Bytes that are no UTF-8 give U+FFFD, not an error. */
+const unquoted = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (codes) => Buffer.from(codes.replaceAll("%", ""), "hex").toString());
+const DECODERS = [
+	unescaped(/\\(u([0-9a-fA-F]{4})|[ntrbf"\\/])/g), // JSON
+	unescaped(/\\(u([0-9a-fA-F]{4})|[ntrbf"\\])/g), // `printf %b` does not change `\/`
+	unquoted,
+	(text: string) => unquoted(text.replaceAll("+", " ")),
+];
+/** What a program can make of a coded value (a key with `\n`, a URL with `%40`) in 1 or 2 decodes. No text that is short, thus usual. */
+function decoded(value: string) {
+	const all = new Set([value]);
+	for (const _ of [1, 2]) for (const text of [...all]) for (const decode of DECODERS) all.add(decode(text));
+	return [...all].slice(1).filter((text) => plain(text).trim().length >= 8);
+}
+
 /**
  * What hides these values: each value, also without what Roam removes from output and without spaces at its ends, and
- * each part of plain characters: `set -x`, `echo $SEC_X` or HTML change only the others.
+ * each part of plain characters: `set -x`, `echo $SEC_X` or HTML change only the others. The same for its decoded text.
  */
 function makeHider(lib: Lib, entries: readonly Redact.Entry[]) {
-	const texts = (value: string) => [value, plain(value).trim()].flatMap((text) => [text, ...lib.pieces(text)]);
+	const texts = (value: string) => [value, ...decoded(value)].flatMap((text) => [text, plain(text).trim()]).flatMap((text) => [text, ...lib.pieces(text)]);
 	const found = lib.matcher(entries.flatMap(({ name, value }) => [...new Set(texts(value))].map((text) => ({ name, value: text }))));
 	const forms = [...(found?.nameOf.keys() ?? [])];
 	const starts = new Set(forms.map((form) => form.slice(0, lib.MIN_FORM)));
