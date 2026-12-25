@@ -11,7 +11,7 @@ Install and remove it on the machine of the Roam server:
 
 ```sh
 pi-roam plugin install <path>/roam/tree
-pi-roam plugin remove roamtui.tree
+pi-roam plugin remove <path>/roam/tree
 ```
 
 After a removal the session stays on its active branch. The web page cannot show the other branches.
