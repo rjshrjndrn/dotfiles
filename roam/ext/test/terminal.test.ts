@@ -18,7 +18,9 @@ const TMUX = spawnSync("sh", ["-c", "type -ap tmux 2>/dev/null || which -a tmux"
 	.stdout.split("\n")
 	.map((line) => line.trim())
 	.find((path) => path.startsWith("/") && !path.includes("/mise/shims/"));
-const tmux = (...args: string[]) => spawnSync(TMUX as string, ["-L", "piroam-ext", "-f", "/dev/null", ...args], { encoding: "utf8" }).stdout;
+/** A server and a session of this process only: 2 runs at the same time do not disturb each other. */
+const NAME = `roam-ext-${process.pid}`;
+const tmux = (...args: string[]) => spawnSync(TMUX as string, ["-L", NAME, "-f", "/dev/null", ...args], { encoding: "utf8" }).stdout;
 
 test("terminal: 1 row for each call, and the list of the branch above the input", { skip: !TMUX && "no tmux" }, async (t) => {
 	const todo = (args: object) => callAnswer("todo", { i: "Keep the list", ...args });
@@ -26,16 +28,16 @@ test("terminal: 1 row for each call, and the list of the branch above the input"
 		[todo({ op: "init", items: ["Read it", "Fix it", "Test it"] }), "MADE", todo({ op: "done", task: "Read it" }), slowTool, "END"],
 		[EXT, TREE],
 	);
-	const screen = () => tmux("capture-pane", "-p", "-t", "ext");
+	const screen = () => tmux("capture-pane", "-p", "-t", NAME);
 	const see = (text: string | RegExp) =>
 		until(`${text} on the screen:\n${screen()}`, () => (typeof text === "string" ? screen().includes(text) : text.test(screen())));
 	t.after(async () => {
-		tmux("kill-session", "-t", "ext");
+		tmux("kill-session", "-t", NAME);
 		await x.close();
 	});
 	const { url, session, token } = x.roam;
 	const command = `exec '${process.execPath}' --disable-warning=ExperimentalWarning '${PROGRAM}' --url ${url} --session ${session} --extension '${FILE}'`;
-	tmux("new-session", "-d", "-s", "ext", "-x", "110", "-y", "50", "-e", `PI_ROAM_TOKEN=${token}`, "-e", "TERM=xterm-256color", command);
+	tmux("new-session", "-d", "-s", NAME, "-x", "110", "-y", "50", "-e", `PI_ROAM_TOKEN=${token}`, "-e", "TERM=xterm-256color", command);
 	await see(/\d%/);
 
 	await x.say("make a list"); // another client
@@ -47,16 +49,16 @@ test("terminal: 1 row for each call, and the list of the branch above the input"
 	await (await x.branch()).submit("mark it", "followUp", crypto.randomUUID());
 	await see("TODO 1/3"); // in the run
 	assert.ok(screen().includes("☑ Read it"));
-	tmux("send-keys", "-t", "ext", "Escape");
+	tmux("send-keys", "-t", NAME, "Escape");
 	await see("MADE");
 	await until("the stop", async () => (await x.results()).length === 3);
 
-	tmux("send-keys", "-t", "ext", "/tree", "Enter");
+	tmux("send-keys", "-t", NAME, "/tree", "Enter");
 	await see("Session Tree");
-	tmux("send-keys", "-t", "ext", "MADE", "Enter");
+	tmux("send-keys", "-t", NAME, "MADE", "Enter");
 	await see("TODO 0/3");
 
-	tmux("send-keys", "-t", "ext", "/todo", "Enter");
+	tmux("send-keys", "-t", NAME, "/todo", "Enter");
 	await until("the list goes", () => !screen().includes("TODO"));
 });
 
