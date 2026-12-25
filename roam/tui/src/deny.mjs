@@ -54,10 +54,10 @@ export const SESSION_MANAGER = {
 	appendLabelChange: refuse("labels"),
 };
 export const COMMANDS = {
-	...rules("read", ["/arminsayshi", "/changelog", "/copy", "/debug", "/dementedelves", "/hotkeys", "/quit", "/radius"]),
+	...rules("read", ["/arminsayshi", "/changelog", "/copy", "/debug", "/dementedelves", "/hotkeys", "/quit"]),
 	...rules("read", ["/session", "/tree"]),
 	...rules("roam", ["/compact", "/model", "/name", "/thinking"]),
-	...refused(["/bug", "/clone", "/export", "/fork", "/import", "/login", "/logout", "/new"]),
+	...refused(["/bug", "/clone", "/export", "/fork", "/import", "/login", "/logout", "/new", "/radius"]),
 	...refused(["/reload", "/resume", "/scoped-models", "/settings", "/share", "/trust"]),
 };
 export const KEYS = {
@@ -84,11 +84,13 @@ export function apply(target, table, notice) {
 			};
 }
 
+const firstWord = (text) => text.trim().split(/\s/)[0];
+const isCommand = (text) => text.trim().startsWith("!") || Object.hasOwn(COMMANDS, firstWord(text));
+
 /** The refusal for a typed text; undefined if pi may have it. */
 export function refusedInput(text) {
-	const [word] = text.trim().split(/\s/);
-	if (word.startsWith("!")) return SESSION.executeBash.text;
-	return Object.hasOwn(COMMANDS, word) ? COMMANDS[word].text : undefined;
+	if (!isCommand(text)) return;
+	return text.trim().startsWith("!") ? SESSION.executeBash.text : COMMANDS[firstWord(text)].text;
 }
 
 /**
@@ -108,7 +110,10 @@ export class RoamEditor extends CustomEditor {
 			const why = refusedInput(text);
 			if (why) return notice(why);
 			const [, word, words] = text.trim().match(/^(\S*)\s*(.*)$/s);
-			return COMMANDS[word] === "roam" ? does[word](words) : submit(text);
+			if (COMMANDS[word] === "roam") return does[word](words);
+			if (COMMANDS[word] !== "read" || !words) return submit(text);
+			back.push(text); // pi sends such a text to the model
+			notice(`${word} takes no words.`);
 		};
 		Object.defineProperty(this, "onSubmit", {
 			get: () => submit && onSubmit,
@@ -124,7 +129,15 @@ export class RoamEditor extends CustomEditor {
 		const set = this.actionHandlers.set.bind(this.actionHandlers);
 		this.actionHandlers.set = (key, handler) => {
 			const refusal = () => notice((KEYS[key] ?? refuse(key)).text);
-			set(key, { read: handler, roam: does[key] }[KEYS[key]] ?? refusal);
+			// In a run, pi sends each text of Alt+Enter as a prompt, also a command.
+			const queue = () => {
+				const text = this.getExpandedText();
+				if (!isCommand(text)) return handler();
+				this.setText("");
+				onSubmit(text);
+			};
+			const read = key === "app.message.followUp" ? queue : handler;
+			set(key, { read, roam: does[key] }[KEYS[key]] ?? refusal);
 		};
 	}
 	/** Not sooner: at the end of an external editor, pi sets its text in place of all that is here. */

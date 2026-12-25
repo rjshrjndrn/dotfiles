@@ -20,7 +20,7 @@ export async function until(what, check, ms = 15_000) {
 export const BARE = { models: () => [], onModels() {}, onModel: async () => {}, name: () => "", onName() {} };
 
 /** What an editor of pi needs of its screen. */
-const SCREEN = [
+export const SCREEN = [
 	{ requestRender() {}, terminal: { rows: 50 } },
 	{ borderColor: (text) => text, selectList: {} },
 	{ matches: () => false },

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { actions } from "../src/actions.mjs";
 import * as deny from "../src/deny.mjs";
+import { SCREEN } from "./terminal.mjs";
 
 // Not an export of pi, so by its path: this test must read the exact code that runs.
 const main = fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"));
@@ -54,4 +55,37 @@ test("deny: typed commands", () => {
 	assert.equal(deny.refusedInput("!ls /"), "Not in pi-roam yet: !command");
 	for (const text of ["hello", "/tree", "/quit", "/ping", "say /new", "", "/constructor", "/names"])
 		assert.equal(deny.refusedInput(text), undefined);
+});
+
+/** What a text does: [who got it, what]. `key`: Alt+Enter in a run, where pi sends each text as a prompt. */
+function typed(text, key) {
+	const got = [];
+	const does = Object.fromEntries(Object.keys(actions({})).map((name) => [name, (words) => got.push([name, words])]));
+	const back = [];
+	const held = { count: 0, set() {} };
+	const editor = new deny.RoamEditor(...SCREEN, { notice: (why) => got.push(["notice", why]), back, held, connected: () => true, does });
+	editor.onSubmit = (own) => got.push(["pi's Enter", own]);
+	editor.onAction("app.message.followUp", () => got.push(["queue", editor.getText()]));
+	editor.setText(text);
+	if (key) editor.actionHandlers.get("app.message.followUp")();
+	else {
+		editor.setText(""); // as pi's editor does before it gives the text
+		editor.onSubmit(text);
+	}
+	return { got, back, left: editor.getText() };
+}
+test("deny: Alt+Enter with a command does what Enter does: Roam never gets a command as a prompt", () => {
+	for (const word of [...Object.keys(deny.COMMANDS), "!ls"])
+		for (const text of [word, `${word} two  words`, ` ${word}`]) assert.deepEqual(typed(text, true), typed(text), text);
+	assert.deepEqual(typed("/compact  only names", true), { got: [["/compact", "only names"]], back: [], left: "" });
+	assert.deepEqual(typed("/quit", true).got, [["pi's Enter", "/quit"]]);
+	assert.deepEqual(typed("/settings", true).got, [["notice", "Not in pi-roam yet: /settings"]]);
+	for (const text of ["hello", "say /compact", "/names", "/ping x"]) assert.deepEqual(typed(text, true), { got: [["queue", text]], back: [], left: text });
+});
+test("deny: a command that takes no words, with words: a notice, and the text comes back", () => {
+	for (const text of ["/quit now", "/tree of life"]) {
+		const { got, back } = typed(text);
+		assert.deepEqual([got, back], [[["notice", `${text.split(" ")[0]} takes no words.`]], [text]]);
+	}
+	assert.equal(deny.refusedInput("/radius"), "Not in pi-roam yet: /radius"); // pi sends it as a text
 });
