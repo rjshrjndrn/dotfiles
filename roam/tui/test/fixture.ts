@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, sessionOf } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, ids, owner as machineOwner, person, TEST_MODEL_PROVIDER } from "@earendil-works/pi-roam/v1/testing";
 import { testModelProvider, testServer } from "@earendil-works/pi-roam/v1/testing";
@@ -24,20 +25,28 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	process.env.ROAMTUI_REQUESTS = requests;
 	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER, ...plugins] }, context);
 	const owner = await machineOwner(server, context);
-	const session = await server.host.root(async (ctx) => {
+	const { pi, session } = await server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const pi = await things.pi({}, ctx);
 		const faux = () => testModelProvider(server, { workspace: pi, by: owner, script }, context);
 		const model = script && ({ provider: await faux(), model: ids.model("faux-1"), thinking: "off" } as const);
 		const by = { kind: "person", person: owner.person } as const;
 		const made = await makeWorkspace(things, SessionWorkspace, { workspace: pi, name: "Demo", input: model ? { model } : {}, by }, ctx);
-		return sessionOf(made.workspace);
+		return { pi, session: sessionOf(made.workspace) };
 	}, context);
 	const url = `ws://127.0.0.1:${server.port}/chord`;
 	const tokenOf = async (role: "viewer" | "participant" | "editor") =>
 		server.token(await person(server, { name: role, in: [session as never], role }, context));
+	/** The session on Roam's web page, and a token of the owner for a browser. */
+	const page = async () => {
+		const who = { person: owner.person, subject: owner.person, name: owner.name, provider: "test" };
+		const signIn = { ...who, label: "page test", kind: "browser" } as const;
+		const issued = await server.host.root(async (ctx) => (await ctx.get(SignIns, {})).issue(signIn, ctx), context);
+		const path = `/w/${pi}/${session}?app=pi.coding.app`;
+		return { origin: `http://127.0.0.1:${server.port}`, path, token: issued.token };
+	};
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, token: server.token(owner), tokenOf, session, requests, close };
+	return { url, token: server.token(owner), tokenOf, page, session, requests, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */
