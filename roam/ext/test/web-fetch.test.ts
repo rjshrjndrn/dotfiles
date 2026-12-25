@@ -29,7 +29,8 @@ const PAGES: Record<string, Page> = {
 	"/empty": ["text/plain", "", 204],
 	"/html": html(PAGE),
 	"/open-script": html("<p>A</p><script>var secret"),
-	"/open-comment": html("<p>A</p><!-- secret"),
+	"/open-comment": html("<p>A</p><!-- b > c"),
+	"/charset-text": ["text/html", "<p>charset=iso-8859-1 é</p>"],
 	"/open-tag": html('<p>A</p><a href="secret'),
 	"/attribute": html('<p>A</p><a title="<script>">B</a><input value=\'<style> <!--\'><p>C</p><i data-x = "a > b">D</i><p title=it\'s>E</p>'),
 	"/custom": html("<p>A</p><script-loader src=a>B</script-loader><style-guide>C</style-guide>"),
@@ -70,7 +71,7 @@ const PAGES: Record<string, Page> = {
 	"/to-data": ["", "", 302, { location: "data:text/plain,secret" }],
 	"/to-itself": ["", "", 302, { location: "/to-itself" }],
 	// Each start of these has no end: a pattern that looks for it again and again blocks the worker for hours.
-	...Object.fromEntries(["<script></script", "<a ", "<!--", "</", "&#", " ", '<a b="', "<a b='", "=", "<a =", "<i></i>", "<", "<script "].map((part, n) => [`/slow${n}`, html(part.repeat((10 * KB * KB) / part.length))])),
+	...Object.fromEntries(["<script></script", "<a ", "<!--", "</", "&#", " ", '<a b="', "<a b='", "=", "<a =", "<i></i>", "<", "<script ", "<!-- >"].map((part, n) => [`/slow${n}`, html(part.repeat((10 * KB * KB) / part.length))])),
 };
 
 const seen: { path: string; headers: IncomingMessage["headers"]; closed: boolean }[] = [];
@@ -127,6 +128,7 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 		["/html", PAGE_TEXT],
 		["/open-script", `A\n${OPEN}`],
 		["/open-comment", `A\n${OPEN}`],
+		["/charset-text", "charset=iso-8859-1 é"],
 		["/open-tag", `A\n${OPEN}`],
 		["/attribute", "A\nB\nC\nD\nE"],
 		["/custom", "A\nB\nC"],
