@@ -72,6 +72,23 @@ test("Esc means the compaction of that moment, not the next one", async (t) => {
 	see(902);
 	await until("the call", () => s.cancels.length === 1);
 	assert.deepEqual(s.cancels, [901]);
+	see(903, 904); // the one that goes on is the first
+	s.esc();
+	await until("the call", () => s.cancels.length === 2);
+	assert.equal(s.cancels[1], 903);
+});
+
+test("Esc while the session changes: it cancels the compaction of the old one", async (t) => {
+	const s = await long(t, ANSWERS);
+	s.peer.branch(s.peer.main()).compact().catch(() => {}); // the test can end first
+	await until("the start", () => s.count(START) === 1);
+	const { promise, resolve } = Promise.withResolvers();
+	s.live.link.makeSession = () => promise;
+	const done = s.enter("/new");
+	s.esc();
+	await until("the call", () => s.cancels.length === 1);
+	resolve();
+	await done;
 });
 
 for (const [when, ms] of [["at once", 0], ["after the notice of its start", 700]])

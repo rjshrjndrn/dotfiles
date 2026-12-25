@@ -93,6 +93,16 @@ test("a text that pi gives to the next session: it comes back, and the same text
 	await s.session.prompt("kept by pi");
 	assert.deepEqual(s.shown(), ["kept by pi"]);
 });
+test("the notice of the texts that came back is on the new screen", async (t) => {
+	const s = await open(t, ["ONE"]);
+	const old = s.session;
+	const screens = [];
+	s.notices.push = (text) => /in the editor again/.test(text) && screens.push(s.session);
+	const done = s.enter("/new");
+	await s.enter("typed then");
+	await done;
+	assert.deepEqual([screens.length, screens.includes(old)], [1, false]);
+});
 test("a command in a change: refused, its words come back, and the old session keeps its name", async (t) => {
 	const s = await open(t, ["ONE"]);
 	const done = s.enter("/new");

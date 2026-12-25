@@ -4,7 +4,7 @@ import { mock, test } from "node:test";
 import { inTime } from "../src/connection.mjs";
 import { attach } from "../src/link.mjs";
 import { startRoam, TREE } from "./fixture.ts";
-import { open } from "./live.mjs";
+import { AGAIN, open } from "./live.mjs";
 import { startProxy } from "./proxy.mjs";
 import { fork, select, until } from "./terminal.mjs";
 
@@ -101,6 +101,18 @@ test("no answer to a move in the tree: it ends, then a text goes and a command c
 	assert.deepEqual(await s.onRoam(), ["first", "second", "typed in the move"]);
 	await s.enter("/new");
 	assert.notEqual(s.at(), s.roam.session);
+});
+
+test("a loss while /new has no answer: the command ends at once, and its notice is on the new screen", async (t) => {
+	const s = await open(t, []);
+	let [called, ended] = [false, false];
+	s.live.link.makeSession = () => new Promise(() => (called = true));
+	void s.enter("/new").then(() => (ended = true));
+	await until("the call", () => called);
+	s.proxy.cut();
+	await until("the end", () => ended);
+	await s.again();
+	assert.ok(s.notices.indexOf(unknown("/new")) > s.notices.indexOf(AGAIN), s.notices.join("\n"));
 });
 
 test("the list of /resume waits for the person without a limit", async (t) => {

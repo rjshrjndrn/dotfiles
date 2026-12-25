@@ -136,8 +136,11 @@ test("a loss in the wait: the select ends, and no notice tells of a missing plug
 	await s.session.prompt("first");
 	const moved = select(s.session, idOf(s, "first"));
 	await wait();
+	let result;
+	void moved.then((value) => (result = value));
 	s.proxy.cut();
-	assert.deepEqual(await moved, { cancelled: true });
+	await until("the end of the select", () => result);
+	assert.deepEqual(result, { cancelled: true });
 	await s.again();
 	assert.equal(s.count(NO_TREE), 0);
 	assert.ok(s.notices.some((text) => text.includes(NO_LINK)));

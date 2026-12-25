@@ -71,11 +71,12 @@ test("the lists of the editor: the commands of pi, the names of Roam, and never 
 	const provider = roamNames(own, { ask: async (query) => (toRoam.push(query), [item]), take: (item) => item.isNew });
 	const ask = (text, force = false, line = 0) => provider.getSuggestions([...Array(line).fill("x"), text], line, text.length, { force });
 	for (const [text, query] of [["@", ""], ["@/", "/"], ["@~/", "~/"], ['@"/a b', "/a b"], ["see @/etc", "/etc"], ["/name @/", "/"], ["(@a", "a"]])
-		for (const force of [false, true]) {
-			assert.deepEqual(await ask(text, force), { items: [item], prefix: text.slice(text.indexOf("@")) }, text);
+		for (const [force, line] of [[false, 0], [true, 0], [false, 1]]) {
+			assert.deepEqual(await ask(text, force, line), { items: [item], prefix: text.slice(text.indexOf("@")) }, text);
 			assert.equal(toRoam.pop(), query, text);
 		}
-	for (const text of ["./", "see /et", "", "word", "a@b", "@a now"]) for (const force of [false, true]) assert.equal(await ask(text, force), null, text);
+	for (const text of ["./", "see /et", "", "word", "a@b", "@a now"])
+		for (const [force, line] of [[false, 0], [true, 0], [true, 1]]) assert.equal(await ask(text, force, line), null, text);
 	assert.equal(await ask("/name /et", true), null);
 	assert.deepEqual([toPi, toRoam], [[], []]);
 	for (const text of ["/", "/mod", "  /mod", "/model gp"]) assert.ok(await ask(text), text);

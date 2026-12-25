@@ -85,7 +85,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const giveBack = (session) => (text, { why, mentions = [], mayBeSent = false }) => {
 		back.push(text);
 		if (session === now.link.session) labels.add(...mentions);
-		if (gate.changing) gate.returned++;
+		gate.returned++; // only a change reads it, and it starts at 0
 		if (mayBeSent) held.set(held.count + 1);
 		notice(why);
 	};
