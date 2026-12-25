@@ -31,10 +31,16 @@ mise x node@26 -- node tui/bin/pi-roam-tui.mjs --url wss://<server>/chord --sess
 
 - **Other branches:** a run or withdrawn messages there give a notice here. The web page shows no notice.
 - **Another client moves the session:** the program ends and says so. Start it again to see the new branch.
+  After a lost connection it does not end: it shows the new branch.
 - **Chat between people:** it does not show yet. See it on the web page.
 - **Settings menu:** it can show a new value for a setting that is refused. A change is never on Roam or on disk.
 - **Esc with queued messages:** Roam keeps them. Take them back on the web page.
-- **Lost connection:** the program ends. It prints each message that Roam did not confirm.
+- **Lost connection:** the program finds it in 45 s at most and attaches again by itself. It builds the screen again
+  from Roam and keeps the text in the editor. It ends only if Roam refuses the token or the session.
+- **Messages that Roam did not confirm:** they come back to the editor, and the program never sends them again by itself.
+  They can still come to Roam late. If you send one again too soon, it can be there 2 times.
+- **A Stop by another client while this program attaches:** the notice of withdrawn messages can miss some, until Roam
+  publishes them.
 - **Your own pi:** its extensions, themes, keys and models are not used. The model and cost in the footer are not real.
 
 Tests: `make test`, `make demo` (private tmux) and `make page` (Firefox). After an update of pi, `make test` names each new action without a rule in `tui/src/deny.mjs`.
