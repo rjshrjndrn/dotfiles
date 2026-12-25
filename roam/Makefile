@@ -21,5 +21,5 @@ demo: ## Run the terminal in a private tmux and check the screen
 page: ## Check that Roam's web page follows a move (needs Firefox)
 	@$(CLEAN) $(TEST) tui/test/page.mjs
 
-model: ## Check each cfg of the 2 models (6 minutes, 16 cores)
+model: ## Check each cfg of the 3 models (6 minutes, 16 cores)
 	@model/check.sh
