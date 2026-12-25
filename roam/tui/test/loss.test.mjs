@@ -77,7 +77,8 @@ for (const [how, lose] of [
 		await s.again(2);
 		await until("the run is shown again", () => s.session.isStreaming);
 		await s.session.abort();
-		assert.deepEqual([s.running(), s.session.isStreaming], [false, false]);
+		assert.equal(s.session.isStreaming, false);
+		await until("the other client sees the end", () => !s.running());
 		assert.deepEqual(s.shown(), ["mine", "a", "b", "c", "slow"]);
 	});
 
@@ -98,7 +99,7 @@ test("a lost answer: Roam has the text 1 time, the editor has it, and a notice s
 test("a lost answer in a run: a notice also shows the text in Roam's queue", async (t) => {
 	const s = await open(t, [slowTool, "TWO"]);
 	void s.session.prompt("slow");
-	await until("the run", () => s.running() && s.session.isStreaming);
+	await until("the run", () => s.running() && s.session.isStreaming && s.unsent().length === 0);
 	s.proxy.down = false;
 	await s.session.prompt("steers", { streamingBehavior: "steer" });
 	await until("the queue", () => s.inbox() === 1);

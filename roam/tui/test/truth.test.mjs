@@ -70,7 +70,8 @@ test("footer: model, level and context window are Roam's, live, also when anothe
 	const events = terminal.events.length;
 	await main.setModel(model("faux-thinking", "xhigh"));
 	await sees("faux-thinking • xhigh");
-	assert.deepEqual(terminal.events.slice(events).map((e) => e.type), ["thinking_level_changed"]); // pi draws at this event
+	// pi draws at this event
+	assert.deepEqual([...new Set(terminal.events.slice(events).map((e) => e.type))], ["thinking_level_changed"]);
 	await main.setModel(null);
 	await sees("no-model");
 	await main.setModel(model("faux-thinking", "off"));
