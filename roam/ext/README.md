@@ -5,7 +5,7 @@ A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 l
 | Port | You get | You lose against pi |
 |---|---|---|
 | `intent` | The agent says in the field `i` why each call runs | The working line does not show it. A call without `i` runs |
-| `todo` | A step list for each conversation, above the input of the terminal | The web page shows it only as a call. The list goes away when its last task closes |
+| `todo` | A step list for each conversation, above the input of the terminal | The web page shows it only as a call. The list goes away when its last task closes. A round with `todo` runs its calls one after the other |
 | `compact-row` | 1 row for each call, in the terminal only | Nothing found |
 | `skill-filter` | A short skill list in the prompt; the agent finds the others with `skill_search` | Nothing |
 | `acm` | A large result costs 1000 characters in each request; the agent reads the rest with `acm_read` | Pins, notes, the clear at 40 %, search in other sessions |
@@ -17,16 +17,13 @@ If a port has a fault, Roam works as without that port. The reason is 1 time in 
 The rows and the list are in the terminal: `pi-roam-tui --extension <path>/roam/ext/terminal/omp.ts`.
 
 - The list is the last good `todo` result of the present branch. It follows a move, a copy and a stop of the worker.
+- `/todo` hides or shows the list, and `/todo expand` shows all its tasks. A subagent has no `todo`, as in pi.
 - After a compaction, the model does not see the list. The next `todo` call gives it again, for example `view`.
 
 ## `skill-filter`
 
-It is off until you make `roam/ext/skill-filter.json`, in the format of the pi extension. This file hides all skills but
-`memory`:
-
-```json
-{ "alwaysLoad": ["memory"] }
-```
+It reads your own `pi/.pi/agent/skill-filter.json`. With no such file, all skills are hidden, as in pi. A file with a
+fault gives the whole list of Roam.
 
 In a message, `@` still offers all skills. Roam does not look in `~/.pi/agent/skills`. Link your skills into
 `~/.agents/skills` on the machine of the session.
@@ -37,6 +34,7 @@ plugin. The next request has the list.
 ## `acm`
 
 - The limits are in `pi/.pi/agent/extensions/acm.json`: `cacheTools`, `cacheMinChars` and `previewChars`.
+- A limit that is no whole number, or a preview that is not less than `cacheMinChars`, turns the port off.
 - The store and the screen keep the whole result. Only the request to the model is short.
 - These stay whole: an image, a result with 2 or more texts, and a result of `codemode`.
 - `acm_read` reads the present branch of its own conversation. It does not read a branch that you left, a subagent or
@@ -48,6 +46,9 @@ plugin. The next request has the list.
 
 Delete its line in `worker.ts`, then run `pi-roam apply`. To turn all ports off, run `pi-roam plugin off roamtui.ext`.
 
+After a change of `acm.json`, `skill-filter.json` or a file in `omp-lib` or `skill-filter-lib`, run `pi-roam restart`.
+These files are not in the plugin, so `apply` does not see the change.
+
 ## Install and remove
 
 Do this on the machine of the Roam server, when no run is active. Roam starts the open sessions again.
@@ -58,7 +59,9 @@ pi-roam plugin remove <path>/roam/ext
 ```
 
 **Keep the whole repository.** Roam makes a link to this folder, and the ports read files in `pi/.pi/agent`. Do not
-install from a git worktree that you will remove.
+install from a git worktree that you will remove. Without the repository, the ports go away at the next `apply`, and
+Roam does not tell it: the plugin is not in `pi-roam plugin list`. Your sessions work, and the ports come back with the
+folder.
 
 **After a removal,** old sessions work. Their old calls keep the field `i`, and old results of `todo`, `skill_search`
 and `acm_read` stay. The model gets large results whole again.
