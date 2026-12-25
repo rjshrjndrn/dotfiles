@@ -1,7 +1,7 @@
 {
   "lastChangelogVersion": "1.11.0",
   "defaultProvider": "anthropic",
-  "defaultModel": "claude-sonnet-5-5",
+  "defaultModel": "claude-sonnet-5-6",
   "defaultTools": [
     "+tool_search",
     "+codemode"
@@ -30,6 +30,7 @@
     "anthropicExtraUsage": false
   },
   "enabledModels": [
+    "anthropic/claude-opus-5-6",
     "anthropic/claude-opus-5-5",
     "anthropic/claude-opus-4-8",
     "anthropic/claude-sonnet-4-6",
