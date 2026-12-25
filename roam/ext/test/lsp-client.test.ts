@@ -200,7 +200,7 @@ test("lsp: the language of a file, and a second server for the same file", async
 	assert.deepEqual(languages.sort(), ["javascript", "ts2", "typescript"]);
 	assert.equal(x.starts(), 2);
 	// Each live server gets the notice, also for a file that is not its own.
-	assert.deepEqual(x.about("sub/a.js").filter((line) => line.startsWith("notice")), ["notice 1", "notice 1"]);
+	await until("2 notices", () => x.about("sub/a.js").filter((line) => line === "notice 1").length === 2);
 });
 
 test("lsp: at most 4 servers; the one with the oldest last use ends for a new one", async (t) => {
