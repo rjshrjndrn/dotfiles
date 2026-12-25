@@ -160,29 +160,32 @@ Without step 3, the first edits say `not checked` during the download.
 ## Your pi packages and MCP servers
 
 6 steps, the least risk first. Each one works alone. Do them on the machine where the sessions work. Before steps 1 to
-6: `mkdir -p ~/.agents/skills ~/.config/pi`.
+6: `mkdir -p ~/.agents/skills ~/.config/pi`. You can do a step again: it changes nothing that is there already. The
+error "File exists" or "cannot overwrite" means only that.
 
-**1. Skills:** humanizer, diagram-design and ponytail. A new session has them.
+**1. Skills:** humanizer, diagram-design and ponytail. A new session has them. This writes 3 links in
+`~/.agents/skills`. If `~/.agents` is a link into your dotfiles, they show up in its `git status`.
 
 ```sh
 G=~/.pi/agent/git/github.com
 ln -s $G/blader/humanizer/skills/humanizer $G/cathrynlavery/diagram-design/skills/diagram-design ~/.agents/skills/
-ln -s $G/DietrichGebert/ponytail/skills ~/.agents/skills/ponytail
+ln -sT $G/DietrichGebert/ponytail/skills ~/.agents/skills/ponytail
 ```
 
 **2. caveman and ponytail in each prompt.** The file has the text of both packages, level `full`, without updates. It
-is active for each agent and each member. If you have an `AGENTS.md` there, add the text by hand.
+is active for each agent and each member. This writes `~/.config/pi/AGENTS.md`. If you have one there, it stays: add the
+text by hand.
 
 ```sh
 cp -n <path>/roam/ext/agents/AGENTS.md ~/.config/pi/
 ```
 
 **3. The 6 servers without a key:** notion, cc, linear, tinyfish-docs, yahoo and dolly. This takes only the servers
-without `env` and `headers`. It refuses to overwrite a file. A server that asks for it needs **Sign in**, in the settings
-of a session.
+without `env` and `headers`, and writes `~/.config/pi/mcp.json`. A server that asks for it needs **Sign in**, in the
+settings of a session.
 
 ```sh
-(umask 077; set -C; jq '.mcpServers |= with_entries(select(.value | has("env") or has("headers") | not))' ~/.pi/agent/mcp.json > ~/.config/pi/mcp.json)
+(umask 077; set -C; S=$(jq '.mcpServers |= with_entries(select(.value | has("env") or has("headers") | not))' ~/.pi/agent/mcp.json) && echo "$S" > ~/.config/pi/mcp.json)
 ```
 
 **4. exa and tinyfish:** add each one in Roam's settings with its address only, then **Sign in**. Roam keeps the key; no
@@ -200,13 +203,19 @@ that machine can also read the value.
 ```
 
 **6. clockify-mcp, connector and atas:** Roam refuses `headers`, so a small program adds them. It needs `make install` in
-`roam/`. Make 1 file for each server with `install -m 600 /dev/null ~/.config/pi/clockify.json`, and write in it:
+`roam/`. Make 1 empty file for each server, which only you can read:
+
+```sh
+(umask 077; set -C; : > ~/.config/pi/clockify.json)
+```
+
+Write in it the final address (the bridge follows no redirect) and the real value (not `${NAME}`):
 
 ```json
 { "url": "https://...", "headers": { "x-api-key": "..." } }
 ```
 
-Then add this to `mcp.json`, with full paths:
+Then add this to `~/.config/pi/mcp.json`, with full paths:
 
 ```json
 "clockify-mcp": { "command": "node", "args": ["<path>/roam/ext/bridge/bridge.mjs", "/home/<you>/.config/pi/clockify.json"] }
