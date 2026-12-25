@@ -10,6 +10,7 @@ A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 l
 | `skill-filter` | A short skill list in the prompt; the agent finds the others with `skill_search` | Nothing |
 | `acm` | A large result costs 1000 characters in each request; the agent reads the rest with `acm_read` | Pins, notes, the clear at 40 %, search in other sessions |
 | `sec` | `/cc NAME` gives a secret to `bash` as `$SEC_NAME`; the model and all screens see `[sec:NAME]` | The value, at each stop of the worker |
+| `lsp` | After an edit, the errors and warnings of the edited file | The other 10 servers, errors in other files, the `lsp_*` tools |
 
 If a port has a fault, Roam works as without that port. The reason is 1 time in the log of the worker. `sec` is stricter:
 if it does not start, a command with `$SEC_` does not run.
@@ -98,6 +99,38 @@ print a secret.
 
 **What changes while a session has a secret:** the end of the live output can come late, and a large result has no file
 with the full output. Large secrets make output slow: with 3 keys of 5000 bytes, 1 MB takes about 4 seconds.
+
+## `lsp`
+
+After a good `edit` or `write`, the result has what the language servers find in that file:
+
+```
+[lsp] typescript: b.ts: 1 errors, 0 warnings (view of other files can be old; the project's check decides)
+2:14 error Type 'string' is not assignable to type 'number'. (2322)
+```
+
+- **TypeScript, JavaScript and Python only**: `typescript`, `basedpyright` and `ruff` from `lsp.servers` in
+  `pi/.pi/agent/settings.json`.
+- **It speaks of the edited file.** The servers know of a change by `edit` and `write`. They do not see a change by
+  `bash`, by another program, or a delete. Then "no finding" can be wrong, and an error too. The check of your project
+  decides.
+- **`not checked (<reason>)`** means that no server answered. No `[lsp]` line means that the file has no server.
+- An edit waits 2 seconds at most, or 5 seconds if it starts the server. A server that never ends its start costs
+  2 seconds for each edit.
+- After 3 failed starts in a row, the port says `not checked (off)` until the worker starts again.
+
+Do this on each machine where the agent works:
+
+1. Install `mise`. It must be in the `PATH` of an SSH command: `ssh <machine> mise --version`.
+2. Install `uv` or `pipx`. basedpyright needs one of them.
+3. Run this command (328 MB):
+
+```sh
+mise install npm:typescript@7.0.2 pipx:basedpyright@1.40.2 aqua:astral-sh/ruff@0.17.7
+```
+
+`mise` then warns that the tools are "not activated". That is correct: the port starts them by name.
+Without step 3, the first edits say `not checked` during the download.
 
 ## Turn a port off
 
