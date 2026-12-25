@@ -21,10 +21,10 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 
 - The active branch, live, with the prompts and the chat of other people and the answers of the agent.
 - Enter sends. In a run, Enter steers, Alt+Enter queues and Esc stops the run on Roam. `/quit` closes only the terminal.
-- `/resume [words]` goes to another session. `/new` makes one with the model and folder of this one. The run here goes on.
-- `/tree` shows all branches. A select stops a run and moves the session for all clients (needs the [plugin](tree/README.md)).
-- The footer is live. `/model` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people.
-- `/model` and `/resume` with words that match 1 row do not ask.
+- `/resume [words]` goes to another session (1 match: at once). `/new` makes one with the model and folder of this one. The run here goes on.
+- With the [plugin](tree/README.md): `/tree` shows all branches; a select stops a run and moves the session for all clients.
+  `/fork` copies the session up to a prompt into a new session, `/clone` copies all of it. The old one stays as it is.
+- The footer is live. `/model [words]` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people.
 - Other actions show "Not in pi-roam yet", or the right that you do not have. Send chat messages on the web page.
 
 ## Good to know
@@ -32,7 +32,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 - **Another client moves the session:** the program ends. In a lost connection it stays, and shows the new branch.
 - **Esc with queued messages:** Roam keeps them; take them back on the web page. A Stop during an attach can hide some.
 - **Lost connection:** found in 45 s. The program attaches again, and ends only if Roam refuses you. Menus close; the editor text stays.
-- **Messages that Roam did not confirm** come back before your draft. They can still come late: look first. The first Enter shows a notice; the next Enter sends them. Before that, `/resume` and `/new` do not work.
+- **Messages that Roam did not confirm** come back before your draft. They can still come late: look first. The first Enter shows a notice; the next Enter sends them. Before that, you cannot change the session.
 - **Compaction:** the screen keeps all messages; the model gets a summary. The percent in the footer is old until the next answer.
 - **A command in a lost connection:** a notice after the new attach tells you to look if Roam did it.
 - **Not real:** the folder in the footer. Your own pi's files are not used.
