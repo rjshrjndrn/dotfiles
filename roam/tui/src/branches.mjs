@@ -1,0 +1,57 @@
+// The branches of a Roam session in pi's session tree. A fork keeps the ids of the old entries, and ids are unique in a
+// session. So each Roam entry has one place in pi's tree, whichever branch gives it first.
+import { messagesOf } from "./mirror.mjs";
+
+export class Branches {
+	#pi;
+	/** Roam entry id -> pi's leaf after it. An entry without a message has the leaf of the entry before it. */
+	#leaves = new Map();
+	/** pi's leaf -> the newest Roam entry with it, and the branch that gave it. */
+	#places = new Map();
+	#newest = new Map();
+
+	constructor(sessionManager) {
+		this.#pi = sessionManager;
+	}
+
+	/** The ids of all entries in the tree. */
+	ids = () => [...this.#leaves.keys()];
+	/** The id of the newest entry of a branch here; 0 for none. */
+	newest = (key) => this.#newest.get(key) ?? 0;
+
+	/** Notes an entry of `key` that is at pi's leaf now. */
+	note(key, id) {
+		const leaf = this.#pi.getLeafId();
+		this.#leaves.set(id, leaf);
+		this.#newest.set(key, id);
+		if ((this.#places.get(leaf)?.from ?? key) === key) this.#places.set(leaf, { from: key, at: id });
+	}
+
+	/** Puts entries of `key` in the tree, after its entry `after`. pi stays at its place. */
+	add(key, entries, after) {
+		const place = this.#pi.getLeafId();
+		this.#go(this.#leaves.get(after) ?? null);
+		for (const entry of entries) {
+			if (this.#leaves.has(entry.id)) this.#go(this.#leaves.get(entry.id));
+			else {
+				for (const message of messagesOf(entry)) this.#pi.appendMessage(message);
+				this.note(key, entry.id);
+			}
+		}
+		this.#newest.set(key, entries.at(-1)?.id ?? after ?? 0);
+		this.#go(place);
+	}
+	#go(leaf) {
+		if (leaf === null) this.#pi.resetLeaf();
+		else this.#pi.branch(leaf);
+	}
+
+	/** Where a select of a pi entry goes: a user message comes back to the editor, so the branch ends before it. */
+	target(piId) {
+		const { message, parentId } = this.#pi.getEntry(piId);
+		const leaf = message.role === "user" ? parentId : piId;
+		const place = this.#places.get(leaf);
+		if (place === undefined && leaf !== null) throw new Error("no branch can end there");
+		return place ?? { from: this.#newest.keys().next().value };
+	}
+}
