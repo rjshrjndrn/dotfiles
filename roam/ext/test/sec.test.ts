@@ -98,6 +98,8 @@ async function withSecret(t: TestContext, script: string[], plugins?: string[]) 
 	return { ...x, secrets };
 }
 const last = async (x: { results: () => Promise<unknown[]> }) => textOf((await x.results()).at(-1));
+/** The result of `ls started; echo plain` before `started` exists. stderr and stdout are 2 pipes: Node gives them in any order. */
+const isNew = (text: string) => assert.deepEqual([/cannot access/.test(text), /^plain$/m.test(text)], [true, true], text);
 
 test("a command gets the value that it names; its children and other commands do not", async (t) => {
 	const inner = `echo "\${SEC_K:-none}" $(env | grep -c SEC_) $(set | grep -c 'hunter[2]')`;
@@ -165,7 +167,7 @@ test("after a stop of the worker, a command with a lost name does not start", as
 	await x.say("two");
 	assert.match(await last(x), /secret K lost: \/cc K/);
 	await x.say("three");
-	assert.match(await last(x), /cannot access[^]*plain/);
+	isNew(await last(x));
 	const again = await secretsOf(x.roam);
 	t.after(again.close);
 	assert.deepEqual(await again.names(), [{ name: "K", lost: true }]);
@@ -189,7 +191,7 @@ test("in a copy of the session, a command with the name does not start", async (
 	await copy.say("two");
 	assert.match(await last(copy), /secret K lost: \/cc K/);
 	await copy.say("three");
-	assert.match(await last(copy), /cannot access[^]*plain/);
+	isNew(await last(copy));
 
 	const long = await x.roam.make("long copy");
 	const note = { kind: "roamtui.ext.secret", data: { name: "K" } };
@@ -279,7 +281,7 @@ test("if the port fails at its start, a command with $SEC_ is blocked and others
 	await x.say("one");
 	assert.match(await last(x), /secrets do not work here/);
 	await x.say("two");
-	assert.match(await last(x), /cannot access[^]*plain/);
+	isNew(await last(x));
 	assert.match(x.log(), /roam\/ext sec: /);
 	const secrets = await secretsOf(x.roam);
 	t.after(secrets.close);
