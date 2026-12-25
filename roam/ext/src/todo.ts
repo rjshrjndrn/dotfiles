@@ -3,7 +3,7 @@ import type { Context } from "@earendil-works/pi-roam/v1";
 import type { Extension, ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import type * as Todo from "../../../pi/.pi/agent/omp-lib/todo.ts";
-import { library, safe } from "./user.ts";
+import { library } from "./user.ts";
 
 const DESCRIPTION = `Your step list for THIS session. Shown to the user above the input bar.
 - init for work with 3+ steps or a list of user items: one task per user item, none left out.
@@ -27,54 +27,34 @@ const parameters = {
 	required: ["op"],
 };
 
-/** The messages of the branch, the newest first. */
-async function* newestFirst(api: ToolExecutionApi, context: Context) {
-	let cursor: object | undefined;
-	do {
-		const query = { conversationId: api.conversationId };
-		const page = await api.commit((tx) => tx.scanEntries(query, 100, cursor as never), context);
-		for (const entry of page.items) yield* [...(entry.model ?? [])].reverse();
-		cursor = page.next;
-	} while (cursor !== undefined);
-}
-
 export function todo(name: string): Extension {
 	const { apply, listText, rebuild } = library("omp-lib/todo.ts") as typeof Todo;
 
-	/** The list before this call: the last result before its message, then the earlier calls of the message. */
-	async function listBefore(api: ToolExecutionApi, context: Context) {
-		const results = new Map<string, unknown>();
-		let earlier: Todo.Params[] | undefined;
-		for await (const message of newestFirst(api, context)) {
-			if (message.role === "toolResult") results.set(message.toolCallId, message);
-			if (message.role !== "assistant") continue;
-			const calls = message.content.filter((part) => part.type === "toolCall" && part.name === "todo") as { id: string; arguments: unknown }[];
-			if (earlier === undefined) {
-				// The newest answer is the one with this call.
-				earlier = calls.slice(0, calls.findIndex(({ id }) => id === api.callId)).map((call) => call.arguments as Todo.Params);
-				continue;
-			}
-			// By the order of the calls: results come in the order in which the calls end.
-			const phases = rebuild(calls.map(({ id }) => ({ type: "message", message: results.get(id) })));
-			if (phases.length > 0) return replay(phases, earlier);
-		}
-		return replay([], earlier ?? []);
+	/** The last good result on the branch. */
+	async function listNow(api: ToolExecutionApi, context: Context): Promise<Todo.Phase[]> {
+		let cursor: object | undefined;
+		do {
+			const query = { conversationId: api.conversationId };
+			const page = await api.commit((tx) => tx.scanEntries(query, 100, cursor as never), context);
+			// The newest entry is the first of a page; `rebuild` reads from the end.
+			const messages = page.items.toReversed().flatMap(({ model }) => model ?? []);
+			const phases = rebuild(messages.map((message) => ({ type: "message", message })));
+			if (phases.length > 0) return phases;
+			cursor = page.next;
+		} while (cursor !== undefined);
+		return [];
 	}
-	const replay = (phases: Todo.Phase[], calls: Todo.Params[]) =>
-		calls.reduce((list, call) => {
-			const next = safe("todo", () => apply(list, call), { error: "" });
-			return "error" in next ? list : next.phases;
-		}, phases);
 
 	const tool = defineTool({
 		name: "todo",
 		description: DESCRIPTION,
 		direct: true,
 		callers: ["model"],
-		replay: "safe",
+		// A call reads the results of the calls before it, also in 1 message.
+		executionMode: "sequential",
 		parameters,
 		execute: async (params: Todo.Params, api: ToolExecutionApi, context: Context) => {
-			const before = await listBefore(api, context);
+			const before = await listNow(api, context);
 			const result = apply(before, params);
 			const phases = "error" in result ? before : result.phases;
 			const list = listText(phases);

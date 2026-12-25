@@ -18,7 +18,7 @@ test("todo: init, done, an error, and calls in 1 message", async () => {
 	const calls = (...list: object[]) => callsAnswer(list.map((args) => ({ tool: "todo", args })));
 	const x = await open([
 		...[view, todo({ op: "init", items: ["a", "b", "c"] }), todo({ op: "done", task: "a" }), todo({ op: "done", task: "x" }), view, "one"],
-		// The calls run at the same time; each one gets the list of the calls before it in the message.
+		// Each call gets the list of the calls before it in the message.
 		calls({ op: "init", items: ["p", "q"] }, { op: "done", task: "p" }, { op: "init", list: "odd" }, { op: "append", items: ["r"] }),
 		// More entries than 1 page of a read.
 		callsAnswer(Array.from({ length: 110 }, () => ({ tool: "spy_strict", args: { word: "w" } }))),
@@ -42,6 +42,18 @@ test("todo: init, done, an error, and calls in 1 message", async () => {
 		assert.equal(second.at(-1), list);
 		const script = (await x.results()).find(({ toolName }) => toolName === "codemode");
 		assert.match(textOf(script), /todo is not|tools\.todo/);
+	} finally {
+		await x.close();
+	}
+});
+
+test("todo: a call that another plugin blocks changes no list", async () => {
+	const call = (args: object) => ({ tool: "todo", args });
+	const x = await open([callsAnswer([call({ op: "init", items: ["a"] }), call({ op: "init", items: ["x"], phase: "BLOCKED" }), call({ op: "append", items: ["b"] })]), view, "end"]);
+	try {
+		await x.say("start");
+		const list = "Todo 0/2\nTasks\n  [>] a\n  [ ] b";
+		assert.deepEqual((await lists(x)).slice(2), [list, list]);
 	} finally {
 		await x.close();
 	}

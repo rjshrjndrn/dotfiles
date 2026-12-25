@@ -51,7 +51,7 @@ const hooks = [
 	hook(ToolTask, {
 		beforeTool: ({ name, arguments: args }) => {
 			write({ at: "tool", name, args });
-			return undefined;
+			return (args as { phase?: string }).phase === "BLOCKED" ? { block: "not now" } : undefined;
 		},
 	}),
 ];
