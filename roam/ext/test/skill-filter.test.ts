@@ -1,6 +1,6 @@
 // skill-filter: the prompt lists only the `alwaysLoad` skills, and the model finds the others with `skill_search`.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
@@ -14,15 +14,17 @@ const SKILLS = {
 	secret: "A video skill that the model must not start",
 };
 
-/** A server with this text as `skill-filter.json`, and the skills of a person in the home folder of the server. */
+/** A server with this text as the user's `skill-filter.json`, and the skills of a person in the home folder of the server. */
 async function withConfig(t: TestContext, config: string | undefined, script: Parameters<typeof open>[0], skills = Object.entries(SKILLS)) {
 	const copy = copyOfExt(t);
-	rmSync(join(copy.plugin, "skill-filter.json"), { force: true });
-	if (config !== undefined) writeFileSync(join(copy.plugin, "skill-filter.json"), config);
+	if (config !== undefined) writeFileSync(join(copy.agent, "skill-filter.json"), config);
+	const { HOME } = process.env;
+	t.after(() => Object.assign(process.env, { HOME }));
 	let folder = "";
 	const pathOf = (name: string) => join(folder, name, "SKILL.md");
 	const x = await open(script, [copy.plugin], (home) => {
 		folder = join(home, ".agents/skills");
+		process.env.HOME = home; // the worker is on the machine of the skills, as in a real install
 		for (const [name, description] of skills) {
 			mkdirSync(dirname(pathOf(name)), { recursive: true });
 			const more = name === "secret" ? "disable-model-invocation: true\n" : "";
@@ -40,13 +42,12 @@ const section = ({ messages }: Request) =>
 	messages.reduce((shown, { role, sections }) => (role === "system" && sections?.skills !== undefined ? sections.skills : shown), undefined) ?? undefined;
 const names = (text = "") => [...text.matchAll(/<name>(.*)<\/name>/g)].map(([, name]) => name);
 
-test("skill-filter: no config file gives Roam's own section and no tool", async (t) => {
-	const x = await withConfig(t, undefined, ["done"]);
+test("skill-filter: with no config file all skills are hidden, as in pi", async (t) => {
+	const x = await withConfig(t, undefined, [callAnswer("skill_search", { query: "notes" }), "done"]);
 	try {
 		await x.say("start");
-		await x.say("more");
-		assert.deepEqual(names(section(x.requests()[1])).sort(), ["films", "memory"]);
-		assert.ok(!x.requests()[0].tools.some(({ name }) => name === "skill_search"));
+		assert.match(section(x.requests()[1]) ?? "", /^2 skills are hidden in this project\./);
+		assert.ok(textOf((await x.results())[0]).includes(x.pathOf("memory")));
 		assert.equal(x.log(), "");
 	} finally {
 		await x.close();

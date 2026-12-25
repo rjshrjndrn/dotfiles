@@ -13,7 +13,6 @@ type Port = keyof typeof PORTS;
 /** Runs 1 round with a call for each port. `off`: the ports whose line is deleted in worker.ts. */
 async function works(t: TestContext, more: string[], off: Port[] = []) {
 	const { plugin } = copyOfExt(t);
-	writeFileSync(join(plugin, "skill-filter.json"), "{}");
 	const lines = readFileSync(join(plugin, "worker.ts"), "utf8").split("\n");
 	const kept = lines.filter((line) => !off.some((port) => new RegExp(`^\\t+"?${port}"?[:,]`).test(line)));
 	assert.equal(kept.length, lines.length - off.length);

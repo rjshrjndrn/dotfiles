@@ -1,15 +1,13 @@
 // skill-filter: Roam's skill section shows only the `alwaysLoad` skills; the tool `skill_search` finds the others.
-// It works only with a file `skill-filter.json` in this plugin's folder, in the format of the pi extension.
-import { existsSync } from "node:fs";
+// The list is the user's own `skill-filter.json`. With no such file it is empty, as in pi.
 import { homedir } from "node:os";
-import { pluginFile } from "@earendil-works/chord/plugins";
 import type { Context } from "@earendil-works/pi-roam/v1";
 import { type Extension, type PromptSection, type ToolExecutionApi, wrapSection } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import type * as Config from "../../../pi/.pi/agent/skill-filter-lib/config.ts";
 import type * as Filter from "../../../pi/.pi/agent/skill-filter-lib/filter.ts";
 import type * as Search from "../../../pi/.pi/agent/skill-filter-lib/search.ts";
-import { library, safe, tell } from "./user.ts";
+import { library, safe, tell, userPath } from "./user.ts";
 
 const PORT = "skill-filter";
 const LIST = /^([^]*<available_skills>\n)([^]+)(<\/available_skills>)$/;
@@ -37,12 +35,10 @@ export function shortList({ alwaysLoadFor, pointerLine, selectSkills, unknownNam
 }
 
 export function skillFilter(name: string): Extension {
-	const file = pluginFile("skill-filter.json");
-	if (!existsSync(file)) return { name };
 	const { loadStrictConfig } = library("skill-filter-lib/config.ts") as typeof Config;
 	const filter = library("skill-filter-lib/filter.ts") as typeof Filter;
 	const { buildIndex, searchSkills } = library("skill-filter-lib/search.ts") as typeof Search;
-	const split = shortList(filter, loadStrictConfig(file));
+	const split = shortList(filter, loadStrictConfig(userPath("skill-filter.json")));
 	let roams: PromptSection | undefined;
 
 	const search = defineTool({
