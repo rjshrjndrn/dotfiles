@@ -1,3 +1,52 @@
 # pi extensions
 
-The pi extensions of this repository, as ports for Pi Roam.
+A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 line in `worker.ts`.
+
+| Port | You get | You lose against pi |
+|---|---|---|
+| `intent` | The agent says in the field `i` why each call runs | The working line does not show it. A call without `i` runs |
+| `skill-filter` | A short skill list in the prompt; the agent finds the others with `skill_search` | Nothing |
+| `acm` | A large result costs 1000 characters in each request; the agent reads the rest with `acm_read` | Pins, notes, the clear at 40 %, search in other sessions |
+
+If a port has a fault, Roam works as without that port. The reason is 1 time in the log of the worker.
+
+## `skill-filter`
+
+It is off until you make `roam/ext/skill-filter.json`, in the format of the pi extension. This file hides all skills but
+`memory`:
+
+```json
+{ "alwaysLoad": ["memory"] }
+```
+
+In a message, `@` still offers all skills. Roam does not look in `~/.pi/agent/skills`. Link your skills into
+`~/.agents/skills` on the machine of the session.
+
+## `acm`
+
+- The limits are in `pi/.pi/agent/extensions/acm.json`: `cacheTools`, `cacheMinChars` and `previewChars`.
+- The store and the screen keep the whole result. Only the request to the model is short.
+- These stay whole: an image, a result with 2 or more texts, and a result of `codemode`.
+- `acm_read` reads the present branch of its own conversation. It does not read a branch that you left, a subagent or
+  another session.
+- After a compaction, the model has only the summary. It does not know the ids of the old results.
+- Roam counts a new result at its full size. Thus 1 turn with many large results can still start a compaction.
+
+## Turn a port off
+
+Delete its line in `worker.ts`, then run `pi-roam apply`. To turn all ports off, run `pi-roam plugin off roamtui.ext`.
+
+## Install and remove
+
+Do this on the machine of the Roam server, when no run is active. Roam starts the open sessions again.
+
+```sh
+pi-roam plugin install <path>/roam/ext
+pi-roam plugin remove <path>/roam/ext
+```
+
+**Keep the whole repository.** Roam makes a link to this folder, and the ports read files in `pi/.pi/agent`. Do not
+install from a git worktree that you will remove.
+
+**After a removal,** old sessions work. Their old calls keep the field `i`, and old results of `skill_search` and
+`acm_read` stay. The model gets large results whole again.
