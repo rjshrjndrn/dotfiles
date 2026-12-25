@@ -1,5 +1,6 @@
 # Curated language servers for pi-lsp. Edit this file, then run: make pi-lsp-gen
-# Each server runs via "mise x <tools> --", so mise installs it on first use.
+# Each server runs via "mise --no-config x <tools> --", so mise installs it on first use.
+# An npm: server needs node@24 here: the node shim refuses a repo with an untrusted mise.toml.
 # command/args, file types and roots come from Helix languages.toml at helix_commit.
 #   tools     pinned mise tool specs (required, no "latest")
 #   languages Helix language names (required)
@@ -11,7 +12,7 @@ helix_commit = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4"
 
 # TypeScript 7 has no tsserver, so typescript-language-server cannot run. tsc speaks LSP.
 [servers.typescript]
-tools = ["npm:typescript@7.0.2"]
+tools = ["node@24", "npm:typescript@7.0.2"]
 command = "tsc"
 args = ["--lsp", "--stdio"]
 languages = ["typescript", "tsx", "javascript", "jsx"]
@@ -19,7 +20,7 @@ languages = ["typescript", "tsx", "javascript", "jsx"]
 # bash-language-server calls shellcheck for lint findings.
 [servers.bash]
 helix = "bash-language-server"
-tools = ["npm:bash-language-server@5.8.1", "aqua:koalaman/shellcheck@0.12.0"]
+tools = ["node@24", "npm:bash-language-server@5.8.1", "aqua:koalaman/shellcheck@0.12.0"]
 languages = ["bash"]
 
 [servers.go]
@@ -51,12 +52,12 @@ languages = ["markdown"]
 
 [servers.yaml]
 helix = "yaml-language-server"
-tools = ["npm:yaml-language-server@2.0.0"]
+tools = ["node@24", "npm:yaml-language-server@2.0.0"]
 languages = ["yaml"]
 
 [servers.json]
 helix = "vscode-json-language-server"
-tools = ["npm:vscode-langservers-extracted@4.10.0"]
+tools = ["node@24", "npm:vscode-langservers-extracted@4.10.0"]
 languages = ["jsonc", "json"]  # jsonc first: pi-lsp takes the first match, .json hides tsconfig.json
 
 [servers.toml]
@@ -76,5 +77,5 @@ languages = ["rust"]
 
 [servers.dockerfile]
 helix = "docker-langserver"
-tools = ["npm:dockerfile-language-server-nodejs@0.15.0"]
+tools = ["node@24", "npm:dockerfile-language-server-nodejs@0.15.0"]
 languages = ["dockerfile"]

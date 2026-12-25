@@ -49,6 +49,7 @@
       "basedpyright": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
           "pipx:basedpyright@1.40.2",
           "--",
@@ -94,7 +95,9 @@
       "bash": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
+          "node@24",
           "npm:bash-language-server@5.8.1",
           "aqua:koalaman/shellcheck@0.12.0",
           "--",
@@ -168,7 +171,9 @@
       "dockerfile": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
+          "node@24",
           "npm:dockerfile-language-server-nodejs@0.15.0",
           "--",
           "docker-langserver",
@@ -200,6 +205,7 @@
       "go": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
           "go:golang.org/x/tools/gopls@0.25.0",
           "--",
@@ -222,7 +228,9 @@
       "json": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
+          "node@24",
           "npm:vscode-langservers-extracted@4.10.0",
           "--",
           "vscode-json-language-server",
@@ -294,6 +302,7 @@
       "lua": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
           "aqua:LuaLS/lua-language-server@3.19.4",
           "--",
@@ -319,6 +328,7 @@
       "markdown": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
           "aqua:artempyanykh/marksman@2026-02-08",
           "--",
@@ -355,6 +365,7 @@
       "ruff": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
           "aqua:astral-sh/ruff@0.17.7",
           "--",
@@ -393,6 +404,7 @@
       "rust": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
           "aqua:rust-lang/rust-analyzer@2026-12-07",
           "--",
@@ -415,6 +427,7 @@
       "terraform": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
           "aqua:hashicorp/terraform-ls@0.39.1",
           "--",
@@ -438,6 +451,7 @@
       "toml": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
           "aqua:tamasfe/taplo@0.10.0",
           "--",
@@ -472,7 +486,9 @@
       "typescript": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
+          "node@24",
           "npm:typescript@7.0.2",
           "--",
           "tsc",
@@ -527,7 +543,9 @@
       "yaml": {
         "command": "mise",
         "args": [
+          "--no-config",
           "x",
+          "node@24",
           "npm:yaml-language-server@2.0.0",
           "--",
           "yaml-language-server",

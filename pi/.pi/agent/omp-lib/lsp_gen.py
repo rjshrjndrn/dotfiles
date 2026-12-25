@@ -1,6 +1,6 @@
 """Write pi-lsp "lsp.servers" from a curated table and Helix languages.toml.
 
-Each server runs through "mise x <pinned tools> -- <command>", so mise installs it
+Each server runs through "mise --no-config x <pinned tools> -- <command>", so mise installs it
 on first use. Launch data (command, args, file types, roots) comes from Helix.
 Spec: __tests__/test_lsp_gen.py. Run: make pi-lsp-gen
 """
@@ -102,7 +102,8 @@ def build_servers(table: dict[str, Any], helix: dict[str, Any]) -> dict[str, Any
 
         servers[server_id] = {
             "command": "mise",
-            "args": ["x", *tools, "--", command, *args],
+            # Without the flag, mise runs exec() of the repo's mise.toml and then trusts the folder.
+            "args": ["--no-config", "x", *tools, "--", command, *args],
             "languages": mapped,
             "rootMarkers": [*roots, ".git"],
         }

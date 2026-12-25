@@ -29,25 +29,25 @@ def build(servers):
 
 
 class EntryShape(unittest.TestCase):
-    def test_entry_runs_server_through_mise_x(self):  # rule 1
+    def test_entry_runs_server_through_mise_x(self):  # rule 1; no config: a repo's mise.toml can run a command
         out = build({"go": {"tools": ["go:golang.org/x/tools/gopls@0.25.0"], "helix": "gopls", "languages": ["go"]}})
         self.assertEqual(out["go"]["command"], "mise")
-        self.assertEqual(out["go"]["args"], ["x", "go:golang.org/x/tools/gopls@0.25.0", "--", "gopls"])
+        self.assertEqual(out["go"]["args"], ["--no-config", "x", "go:golang.org/x/tools/gopls@0.25.0", "--", "gopls"])
 
     def test_helix_name_defaults_to_server_id(self):  # rule 1
         out = build({"ruff": {"tools": ["aqua:astral-sh/ruff@0.17.7"], "languages": ["python"]}})
-        self.assertEqual(out["ruff"]["args"], ["x", "aqua:astral-sh/ruff@0.17.7", "--", "ruff", "server"])
+        self.assertEqual(out["ruff"]["args"], ["--no-config", "x", "aqua:astral-sh/ruff@0.17.7", "--", "ruff", "server"])
 
     def test_table_overrides_command_and_args(self):  # rule 2
         out = build({"typescript": {"tools": ["npm:typescript@7.0.2"], "command": "tsc",
                                     "args": ["--lsp", "--stdio"], "languages": ["go"]}})
-        self.assertEqual(out["typescript"]["args"], ["x", "npm:typescript@7.0.2", "--", "tsc", "--lsp", "--stdio"])
+        self.assertEqual(out["typescript"]["args"], ["--no-config", "x", "npm:typescript@7.0.2", "--", "tsc", "--lsp", "--stdio"])
 
     def test_more_than_one_tool_keeps_order(self):  # rule 3
         out = build({"bash": {"tools": ["npm:bash-language-server@5.8.1", "aqua:koalaman/shellcheck@0.12.0"],
                               "helix": "bash-language-server", "languages": ["bash"]}})
-        self.assertEqual(out["bash"]["args"][:4],
-                         ["x", "npm:bash-language-server@5.8.1", "aqua:koalaman/shellcheck@0.12.0", "--"])
+        self.assertEqual(out["bash"]["args"][:5],
+                         ["--no-config", "x", "npm:bash-language-server@5.8.1", "aqua:koalaman/shellcheck@0.12.0", "--"])
 
 
 class ServerSettings(unittest.TestCase):
