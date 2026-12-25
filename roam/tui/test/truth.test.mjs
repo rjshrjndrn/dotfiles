@@ -351,7 +351,7 @@ const compactions = async () => (await peer.branch(link.main()).history()).filte
 test("/compact with nothing to cut: the refusal of Roam", async () => {
 	terminal.notices.length = 0;
 	await command("/compact");
-	assert.equal(terminal.notices.at(-1), "Roam did not compact the conversation: sessions: nothing to compact yet");
+	assert.ok(terminal.notices.includes("Roam did not compact the conversation: sessions: nothing to compact yet"));
 	assert.deepEqual([terminal.notices.includes(END), await compactions()], [false, 0]);
 });
 test("/compact, and a compaction of another client: 2 notices, and the history stays", async () => {

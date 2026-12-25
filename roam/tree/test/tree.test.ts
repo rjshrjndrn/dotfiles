@@ -205,6 +205,7 @@ test("branches of one session", async (t) => {
 			await until("the list of the owner", () => client.now.branches.length === 5);
 			assert.equal(client.now.branches[4].conversation, made);
 			await client.move("1");
+			for (const one of [client, editor]) await until("the 6th branch", () => one.now.branches.length === 6);
 			assert.deepEqual(editor.now.branches, client.now.branches);
 			editor.close();
 		});
