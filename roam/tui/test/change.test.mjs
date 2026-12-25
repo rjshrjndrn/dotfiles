@@ -123,3 +123,62 @@ test("the list of /resume: no text goes; after Esc and after a loss, texts go ag
 	await s.session.prompt("after a loss");
 	assert.deepEqual([await s.onRoam(), s.at()], [["after Esc", "after a loss"], s.roam.session]);
 });
+
+/** A terminal with pi's loop of prompts, and an extension that holds the prompt "a" until `letGo`. */
+async function openHeld(t, script) {
+	const { promise, resolve: letGo } = Promise.withResolvers();
+	let holds = false;
+	const holder = (api) =>
+		api.on("input", async ({ text }) => {
+			if (text !== "a") return;
+			holds = true;
+			await promise;
+		});
+	t.after(() => letGo());
+	const s = await open(t, script, { factories: [holder] });
+	let loop = Promise.resolve();
+	/** An Enter: pi gives a text to the session of now, after the prompt before it returned. */
+	const enter = (text) => {
+		s.editor.onSubmit = (own) => (loop = loop.then(() => s.session.prompt(own)));
+		return s.editor.onSubmit(text);
+	};
+	void enter("a");
+	await until("the extension", () => holds);
+	return Object.assign(s, { letGo, enter, loop: () => loop });
+}
+test("an extension holds a prompt past the change: this text and the next one do not go to the new session", async (t) => {
+	const s = await openHeld(t, ["ONE", "TWO"]);
+	void s.enter("b");
+	await s.enter("/new");
+	assert.notEqual(s.at(), s.roam.session);
+	s.letGo();
+	await s.loop();
+	assert.deepEqual([s.typed(), s.shown(), await s.saidIn(s.at()), await s.onRoam()], ["a\n\nb", [], [], []]);
+});
+test("a text typed in a change that failed, and held by pi: it stays in the editor, and the text before it goes", async (t) => {
+	const s = await openHeld(t, ["ONE", "TWO"]);
+	const free = s.hold();
+	const { link } = s.live;
+	const done = s.enter("/new");
+	void s.enter("b");
+	await until("the attach", () => s.live.link !== link);
+	free(new Error("no attach"));
+	await done;
+	s.letGo();
+	await s.loop();
+	assert.deepEqual([s.typed(), await s.onRoam()], ["b", ["a"]]);
+});
+test("a prompt that an extension lets go in the change: no run starts on the screen", async (t) => {
+	const s = await openHeld(t, ["ONE"]);
+	const free = s.hold();
+	const { link } = s.live;
+	const done = s.enter("/new");
+	await until("the attach", () => s.live.link !== link);
+	s.letGo();
+	await new Promise((r) => setTimeout(r, 200));
+	assert.deepEqual([s.events.filter(({ type }) => type === "agent_start"), s.session.isStreaming], [[], false]);
+	free();
+	await done;
+	await s.loop();
+	assert.deepEqual([s.typed(), await s.onRoam()], ["a", []]);
+});
