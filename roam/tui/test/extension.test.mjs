@@ -27,7 +27,7 @@ function tmux(t) {
 	t.after(() => {
 		delete process.env.TMUX_PANE;
 		delete process.env.PI_TMUX_BIN;
-		rmSync(dir, { recursive: true });
+		rmSync(dir, { recursive: true, maxRetries: 10 }); // the last call of the script can still write
 	});
 	const states = () => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : []);
 	return Object.assign(states, { are: (...want) => until(`the states ${want}, not ${states()}`, () => states().join() === want.join()) });
