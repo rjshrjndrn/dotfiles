@@ -57,6 +57,11 @@ const PAGES: Record<string, Page> = {
 	"/octet-image": ["application/octet-stream", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 1])],
 	"/bad-gzip": ["text/plain", "not gzip", 200, { "content-encoding": "gzip" }],
 	"/broken": ["text/plain", "START", 200, { "content-length": "1000" }],
+	"/xhtml": ["application/xhtml+xml", "<p>A</p>"],
+	"/yaml": ["application/x-yaml", "a: <b>"],
+	"/power": html("x<sup>2</sup> y"),
+	"/ten-mb": html("<p>A</p>".padEnd(10 * KB * KB)),
+	"/ten-mb-and-1": html("<p>A</p>".padEnd(10 * KB * KB + 1)),
 	"/image": ["image/png", "BODY"],
 	"/zip": ["application/zip", "BODY"],
 	"/false-type": ["text/html", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 1])],
@@ -137,6 +142,9 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 		["/meta-text", "charset=utf-16le\ncafé"],
 		["/meta-utf16", "café"],
 		["/octet", TEXT],
+		["/xhtml", "A"],
+		["/yaml", "a: <b>"],
+		["/power", "x2 y"],
 		["/to-text", TEXT],
 	]) assert.equal(await get(path), text, path);
 	assert.match(at("/html")?.headers.accept ?? "", /^text\/markdown, \*\/\*/);
@@ -146,6 +154,8 @@ test("web_fetch: at most 50 KB of text, and it says so", async () => {
 	assert.equal(await get("/fifty"), "a".repeat(50 * KB));
 	assert.equal(await get("/long"), `a${"é".repeat(25 * KB - 1)}\n${CUT}`);
 	assert.equal(await get("/late"), `A\n${OPEN}\n${CUT}`);
+	assert.equal(await get("/ten-mb"), "A");
+	assert.equal(await get("/ten-mb-and-1"), `A\n${CUT}`);
 	const endless = await get("/endless");
 	assert.equal(endless, `${"0123456789abcdef".repeat((50 * KB) / 16)}\n${CUT}`);
 	await until("the end of the request", () => at("/endless")?.closed);
@@ -172,7 +182,11 @@ test("web_fetch: what it refuses, with the reason", async () => {
 	await refused("/zip", /not text: application\/zip/);
 	await refused("/false-type", /not text: text\/html/);
 	for (const path of ["/to-file", "/to-data", "/to-itself"]) await refused(path, /^Error: fetch failed: ./);
-	await refused("http://127.0.0.1:1/", /^Error: fetch failed: ./);
+	const closed = createServer();
+	await new Promise<void>((ready) => closed.listen(0, "127.0.0.1", ready));
+	const { port } = closed.address() as AddressInfo;
+	await new Promise((ready) => closed.close(ready));
+	await refused(`http://127.0.0.1:${port}/`, /^Error: fetch failed: ECONNREFUSED$/);
 	await refused("/text", /^Error: no Work there$/, { send: () => Promise.reject(new Error("no Work there")) });
 	for (const path of ["/endless-404", "/endless-image"]) {
 		await refused(path, /HTTP 404|not text/);

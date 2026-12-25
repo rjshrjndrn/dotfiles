@@ -1,7 +1,7 @@
 // The header bridge: a program that Roam starts, between its pipes and an MCP server that needs a key in a header.
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -15,6 +15,7 @@ const headers = { "x-api-key": KEY };
 const folder = mkdtempSync(join(tmpdir(), "roam-bridge-"));
 
 const seen: { path: string; method: string; rpc?: string; headers: IncomingHttpHeaders }[] = [];
+const at = (path: string) => seen.findLast((request) => request.path === path);
 const server = createServer((request, answer) => {
 	let body = "";
 	request.on("data", (chunk) => (body += chunk));
@@ -58,9 +59,10 @@ after(() => {
 
 const children: ChildProcess[] = [];
 /** Starts the bridge as Roam does. */
-function start(config: object | string, mode = 0o600) {
-	const file = join(folder, `${Math.random()}.json`);
+function start(config: object | string, mode = 0o600, link = false) {
+	let file = join(folder, `${Math.random()}.json`);
 	writeFileSync(file, typeof config === "string" ? config : JSON.stringify(config), { mode });
+	if (link) symlinkSync(file, (file += ".link"));
 	const child = spawn(process.execPath, [BRIDGE, file]);
 	children.push(child);
 	const got = { out: "", err: "", code: undefined as number | null | undefined };
@@ -85,6 +87,7 @@ test("bridge: the server gets the header, Roam gets the answers", async () => {
 	x.end();
 	await x.ended();
 	assert.equal(x.got.code, 0);
+	assert.equal(at("/mcp")?.method, "DELETE", "the server keeps the session");
 	const posts = seen.filter(({ path, method }) => path === "/mcp" && method === "POST");
 	assert.deepEqual(posts.map(({ rpc }) => rpc).sort(), ["initialize", "notifications/initialized", "tools/list"]);
 	for (const { rpc, headers: sent } of posts) {
@@ -103,6 +106,11 @@ test("bridge: only a file of mode 0600", async () => {
 		assert.deepEqual([x.got.code, x.got.out, seen.length], [1, "", before]);
 		assert.match(x.got.err, /^bridge: the file must have mode 0600\n$/);
 	}
+	const x = start({ url: `http://${site}/mcp`, headers }, 0o600, true); // a link into a repo of dotfiles
+	x.send({ id: 1, method: "initialize", params: {} });
+	await until("the answer through a link", () => x.answers().length === 1);
+	x.end();
+	await x.ended();
 });
 
 test("bridge: a name in the place of a value is refused", async () => {
@@ -132,9 +140,9 @@ test("bridge: no output has the address or the key, and Roam does not wait", asy
 		const x = start(config);
 		x.send({ method: "notifications/initialized" });
 		x.send({ id: 6, result: {} }); // an answer of Roam: it gets no answer
-		x.send({ id: 7, method: "tools/list" });
+		x.send({ id: 0, method: "tools/list" }); // 0 is an id too
 		await until("an answer", () => x.answers().length === 1);
-		assert.deepEqual(x.answers(), [{ jsonrpc: "2.0", id: 7, error: { code: -32000, message: why } }]);
+		assert.deepEqual(x.answers(), [{ jsonrpc: "2.0", id: 0, error: { code: -32000, message: why } }]);
 		await until("the reasons in the log", () => x.got.err === `${why}\n`.repeat(3));
 		x.end();
 		await x.ended();
