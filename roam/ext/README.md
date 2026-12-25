@@ -157,6 +157,63 @@ Without step 3, the first edits say `not checked` during the download.
 - The limit is 30 seconds. The agent can ask for 120.
 - A page that a script draws in the browser has little text.
 
+## Your pi packages and MCP servers
+
+6 steps, the least risk first. Each one works alone. Do them on the machine where the sessions work. Before steps 1 to
+6: `mkdir -p ~/.agents/skills ~/.config/pi`.
+
+**1. Skills:** humanizer, diagram-design and ponytail. A new session has them.
+
+```sh
+G=~/.pi/agent/git/github.com
+ln -s $G/blader/humanizer/skills/humanizer $G/cathrynlavery/diagram-design/skills/diagram-design ~/.agents/skills/
+ln -s $G/DietrichGebert/ponytail/skills ~/.agents/skills/ponytail
+```
+
+**2. caveman and ponytail in each prompt.** The file has the text of both packages, level `full`, without updates. It
+is active for each agent and each member. If you have an `AGENTS.md` there, add the text by hand.
+
+```sh
+cp -n <path>/roam/ext/agents/AGENTS.md ~/.config/pi/
+```
+
+**3. The 6 servers without a key:** notion, cc, linear, tinyfish-docs, yahoo and dolly. This takes only the servers
+without `env` and `headers`. It refuses to overwrite a file. A server that asks for it needs **Sign in**, in the settings
+of a session.
+
+```sh
+(umask 077; set -C; jq '.mcpServers |= with_entries(select(.value | has("env") or has("headers") | not))' ~/.pi/agent/mcp.json > ~/.config/pi/mcp.json)
+```
+
+**4. exa and tinyfish:** add each one in Roam's settings with its address only, then **Sign in**. Roam keeps the key; no
+agent sees it.
+
+**In steps 5 and 6, the agent can read the key. Thus each member who can write to it can get the key.** Do them only where
+you are the only one who writes, with a key that can do as little as possible.
+
+**5. wanderlog, alpaca, slack and excalidraw:** put the value in the environment of the Roam server, not in the file. The
+name must be the same on both sides. Then start the server again from that environment. Each MCP program and `bash` of
+that machine can also read the value.
+
+```json
+"slack": { "command": "...", "args": ["..."], "env": { "SLACK_TOKEN": "${SLACK_TOKEN}" } }
+```
+
+**6. clockify-mcp, connector and atas:** Roam refuses `headers`, so a small program adds them. It needs `make install` in
+`roam/`. Make 1 file for each server with `install -m 600 /dev/null ~/.config/pi/clockify.json`, and write in it:
+
+```json
+{ "url": "https://...", "headers": { "x-api-key": "..." } }
+```
+
+Then add this to `mcp.json`, with full paths:
+
+```json
+"clockify-mcp": { "command": "node", "args": ["<path>/roam/ext/bridge/bridge.mjs", "/home/<you>/.config/pi/clockify.json"] }
+```
+
+The bridge stops if the file does not have mode 0600. An error shows only its name, never the address or the key.
+
 ## Turn a port off
 
 Delete its line in `worker.ts`, then run `pi-roam apply`. To turn all ports off, run `pi-roam plugin off roamtui.ext`.
