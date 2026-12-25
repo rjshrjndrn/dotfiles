@@ -10,7 +10,7 @@ fail=0 server= ext=
 PRINT="This text was in the editor:"
 # Not a mise shim: with this empty home, each call of a shim takes much time.
 tmux=$(type -ap tmux | grep -v /mise/shims/ | head -1)
-tm() { "$tmux" -L piroam-test -f /dev/null "$@"; }
+tm() { "$tmux" -S "$work/tmux" -f /dev/null "$@"; }
 key() { tm send-keys -t demo "$@"; }
 screen() { tm capture-pane -p -t demo 2>/dev/null; }
 result() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; fail=1; [ -z "$3" ] || screen | grep -v '^ *$' | tail -"$3"; fi; }
