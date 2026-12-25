@@ -35,24 +35,29 @@ function bench(t: TestContext, { mode = "ok", more = {}, program = process.execP
 		settings: { a: { b: 1 } },
 	};
 	const children: ReturnType<typeof spawn>[] = [];
-	const machine = { late: 0 };
+	const lives = () => children.filter(({ exitCode, signalCode }) => exitCode === null && signalCode === null).length;
+	const machine = { late: 0, most: 0 };
 	const start = async (env: any, { argv, onStdout }: any) => {
 		await sleep(machine.late);
 		const child = spawn(argv[0], argv.slice(1), { cwd: env.cwd, stdio: ["pipe", "pipe", "ignore"] });
 		child.stdin!.on("error", () => {});
 		await new Promise((done, fail) => child.once("spawn", done as any).once("error", fail));
 		children.push(child);
+		machine.most = Math.max(machine.most, lives());
 		child.stdout!.on("data", onStdout);
 		// As in Roam: it fails when the program was killed.
 		const { promise, resolve, reject } = Promise.withResolvers<number>();
 		child.once("exit", (code) => (code === null ? reject(new Error("killed")) : resolve(code)));
-		return { write: (data: any) => void child.stdin!.write(data), closeStdin() {}, close: () => void child.kill("SIGKILL"), exited: promise };
+		return { write: (data: any) => void child.stdin!.write(data), closeStdin: () => void child.stdin!.end(), close: () => void child.kill("SIGKILL"), exited: promise };
 	};
 	let env: any = new NodeExecutionEnv({ cwd: root });
 	const live = new AbortController();
+	let ended: Promise<void>;
 	const self = {
 		registry: (which: unknown) => ({ value: which === SessionHarness ? { location: async () => ({}), env: async () => env } : { start } }),
-		onLive: (routine: any) => void routine({ abortSignal: live.signal }),
+		onLive: (routine: any) => {
+			ended = routine({ abortSignal: live.signal });
+		},
 	};
 	const { hooks } = lsp("lsp", self as any, clean, { typescript, ...more } as any) as any;
 	t.after(() => {
@@ -77,7 +82,10 @@ function bench(t: TestContext, { mode = "ok", more = {}, program = process.execP
 		children,
 		setEnv: (change: object) => (env = Object.assign(new NodeExecutionEnv({ cwd: root }), change)),
 		noEnv: () => (env = undefined),
-		reload: () => live.abort(),
+		reload: () => {
+			live.abort();
+			return ended;
+		},
 		/** What the server got about a file, without `initialize`. */
 		about: (path: string) => log().filter(({ uri, changes }) => [uri, changes?.[0].uri].includes(pathToFileURL(join(root, path)).href)).map(({ method, changes }) => (changes ? `notice ${changes[0].type}` : method.replace("textDocument/", ""))),
 		starts: () => log().filter(({ method }) => method === "start").length,
@@ -420,6 +428,26 @@ test("lsp: a file that is gone is not checked", async (t) => {
 	await x.write("a.ts", "");
 	assert.match((await x.after("edit", { path: "gone.ts" })).text as string, /^\[lsp\] typescript: not checked \(.*gone\.ts.*\)$/);
 	assert.match((await x.edit("a.ts", "error: m")).text as string, /1 errors/);
+});
+
+test("lsp: a server ends by itself when its input closes; one that does not is killed after 0.5 s", async (t) => {
+	const x = bench(t, { mode: "soft" });
+	await x.write("a.ts", "");
+	await x.reload();
+	assert.deepEqual([x.children[0].exitCode, x.children[0].signalCode], [0, null]);
+	const y = bench(t);
+	await y.write("a.ts", "");
+	const from = Date.now();
+	await y.reload();
+	within(Date.now() - from, 490, 1000);
+	assert.equal(y.children[0].signalCode, "SIGKILL");
+});
+
+test("lsp: a new server starts after the end of the last one", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "say: garbage");
+	assert.match((await x.edit("a.ts", "error: m")).text as string, /1 errors/);
+	assert.deepEqual([x.starts(), x.machine.most], [2, 1]);
 });
 
 test("lsp: a reload of the plugin ends each server, also one that starts", async (t) => {

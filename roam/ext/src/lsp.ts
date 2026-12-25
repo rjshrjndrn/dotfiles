@@ -1,5 +1,6 @@
 // lsp: after a good `edit` or `write`, what the language servers find in that 1 file. The rules are in model/Lsp.tla.
 import { basename, dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { type Context, type StoreSelf, untilAborted } from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
@@ -30,7 +31,7 @@ const SERVERS = ["typescript", "basedpyright", "ruff"];
 /** The code that they look for by themselves. The settings have more endings: with them, a udev file gets errors of JavaScript. */
 const CODE = /\.([cm]?[jt]s|[jt]sx|pyi?)$/;
 const TAIL = " (view of other files can be old; the project's check decides)";
-const [LINES, CHARS, TRIES] = [20, 300, 3];
+const [LINES, CHARS, TRIES, GRACE] = [20, 300, 3, 500];
 
 function userServers() {
 	const { lsp } = library("settings.json") as { lsp?: { servers?: Record<string, Config> } };
@@ -73,6 +74,16 @@ function pool() {
 	/** The failed starts in a row, with no answer between them. A silent server is one too. */
 	const fails = new Map<string, number>();
 	let closed = false;
+	/** The end of all servers that were ended. A new one waits for it, so there is never 1 more. */
+	let ending: Promise<unknown> = Promise.resolve();
+
+	/** basedpyright leaves its temporary folder after a kill, but not after the end of its input. */
+	function quit(process: MachineProcess) {
+		const gone = process.exited.catch(() => {});
+		process.closeStdin();
+		const killed = Promise.race([gone, sleep(GRACE)]).then(() => process.close());
+		ending = Promise.all([ending, killed.then(() => gone)]);
+	}
 
 	/** No `await` here: between a test and a start, a second edit would start a second server. */
 	function get(key: string, machine: string, config: Config, root: string, starts: () => void, open: (options: MachineProcessOptions) => Promise<MachineProcess>) {
@@ -105,7 +116,7 @@ function pool() {
 			running.delete(key);
 			if (!server.live || waits.size >= TRIES) fails.set(key, (fails.get(key) ?? 0) + 1);
 			reject(new Error(server.live ? reason : `failed start: ${reason}`));
-			process?.close();
+			if (process) quit(process);
 		};
 		const setting = ({ section }: { section?: string }) =>
 			(section?.split(".") ?? []).reduce((value: unknown, part) => (value as Record<string, unknown> | undefined)?.[part], settings) ?? null;
@@ -134,10 +145,11 @@ function pool() {
 			}
 		};
 		async function start() {
+			await ending;
 			process = await open({ argv: argvOf(config), onStdout });
 			const ended = () => end("the server ended");
 			process.exited.then(ended, ended);
-			if (running.get(key) !== server) return process.close(); // ended while it was not there yet
+			if (running.get(key) !== server) return quit(process); // ended while it was not there yet
 			const uri = pathToFileURL(root).href;
 			const textDocument = { publishDiagnostics: {}, diagnostic: { dynamicRegistration: true } };
 			const capabilities = { workspace: { configuration: true }, textDocument };
@@ -154,6 +166,7 @@ function pool() {
 	const close = () => {
 		closed = true;
 		for (const server of running.values()) server.end("the plugin ended");
+		return ending;
 	};
 	return { running, get, close };
 }

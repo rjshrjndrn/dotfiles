@@ -1,5 +1,5 @@
 // A false language server. It writes each message to the file argv[2]. The file `mode` beside it says how it starts, and the
-// text of an opened file says what it finds and how it answers. It ignores the end of its input and each soft signal.
+// text of an opened file says what it finds and how it answers. It ignores each soft signal and, if it is not `soft`, the end of its input.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -10,6 +10,7 @@ const [mode, wait] = existsSync(file) ? readFileSync(file, "utf8").split(" ") : 
 note({ method: "start", mode });
 if (mode === "die") process.exit(1);
 for (const signal of ["SIGTERM", "SIGHUP", "SIGINT"]) process.on(signal, () => {});
+if (mode === "soft") process.stdin.on("end", () => process.exit(0));
 setInterval(() => {}, 1000);
 
 const frame = (message) => {

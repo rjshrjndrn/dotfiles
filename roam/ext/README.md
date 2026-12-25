@@ -124,7 +124,10 @@ After a good `edit` or `write`, the result has what the language servers find in
 - The `lsp` of your pi does read it: it runs the `mise.toml` of a repo at the first edit. To stop that, put
   `"--no-config"` before `"x"`, and `"node@26"` before `"npm:typescript@7.0.2"`, in the `args` of `settings.json`.
   This is not tested in pi.
-- After 3 failed starts in a row, the port says `not checked (off)` until the worker starts again.
+- After 3 failed starts in a row, the port says `not checked (off)` until the worker starts again. A server that does not
+  answer 3 questions is ended, and counts as a failed start.
+- At the end of a worker, Roam kills basedpyright before it can remove its temporary folder. 1 empty `pyright-*` folder
+  then stays in the temporary folder of the machine, for each Python root.
 
 Do this on each machine where the agent works:
 
