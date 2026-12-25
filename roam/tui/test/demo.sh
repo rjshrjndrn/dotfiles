@@ -58,9 +58,20 @@ peer wait "first, typed here"; result $? "the prompt is on Roam (read by another
 peer send "third, from another client"; see "another client's message and answer drawn" "THREE: the third answer."
 gone "idle after the answer" "Working"
 
+see "footer: Roam's model and name" "faux-1"; has "• Demo"; result $? "footer: the name of the session"
+key '/model' Enter; see "/model: the list" "Faux: faux-thinking"
+key Down Enter; see "/model: the footer shows the new model" "faux-thinking • thinking off"
+key BTab; see "Shift+Tab: the next level" "faux-thinking • minimal"
+key '/thinking high' Enter; see "/thinking: the footer shows the level" "faux-thinking • high"
+hasnt "Model: "; result $? "no line of pi that tells a success"
+peer model faux-1; gone "another client sets the model: the footer follows" "faux-thinking"
+key '/name Renamed' Enter; see "/name: the footer shows it" "• Renamed"
+peer name Renamed; result $? "/name: another client reads it"
+peer chat "a word between people"; see "a chat message is drawn" ": a word between people"
+key '/compact' Enter; see "/compact: the refusal of Roam" "nothing to compact yet"
+
 state=$(peer state)
-key '/name Renamed' Enter; refused /name "Not in pi-roam yet: /name"
-key '/compact' Enter; refused /compact "Not in pi-roam yet: /compact"
+key '/settings' Enter; refused /settings "Not in pi-roam yet: /settings"
 key '/new' Enter; refused /new "Not in pi-roam yet: /new"
 key '/resume' Enter; refused /resume "Not in pi-roam yet: /resume"
 key '!ls /' Enter; refused '!command' "Not in pi-roam yet: !command"

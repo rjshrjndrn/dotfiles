@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { attach } from "../src/link.mjs";
 import { messagesOf } from "../src/mirror.mjs";
+import { chat } from "./chat.mjs";
 import { said, until } from "./terminal.mjs";
 
 const conn = Object.fromEntries(readFileSync(process.env.CONN, "utf8").trim().split("\n").map((line) => line.split(/=(.*)/s)));
@@ -22,6 +23,13 @@ const other = async () => {
 const inbox = view.docs["pi.inbox"]?.items ?? [];
 const does = {
 	send: () => link.submit(arg, "followUp", crypto.randomUUID()).then(() => true),
+	chat: () => chat({ url: conn.ROAM_URL, token: conn.PI_ROAM_TOKEN, session: conn.SESSION }, link.main(), arg).then(() => true),
+	/** Sets a model without a level. */
+	model: async () => {
+		const { provider } = await until("the models", () => link.models()[0]);
+		return link.setModel({ provider, model: arg, thinking: "off" }).then(() => true);
+	},
+	name: () => until("the name", () => link.name() === arg),
 	stop: () => link.abort().then(() => true),
 	stray: async () => link.branch(await other()).submit(arg, "followUp", crypto.randomUUID()).then(() => true),
 	move: async () => {
