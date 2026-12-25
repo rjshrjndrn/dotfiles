@@ -47,8 +47,8 @@ async function read(answer: Response) {
 }
 
 /** The reason of undici is in the cause; its message says only "fetch failed" or "terminated". */
-const explain = (what: string) => ({ message, cause }: Error & { cause?: { code?: string; message?: string } }) =>
-	Promise.reject(new Error(cause ? `${what}: ${cause.code ?? cause.message}` : message));
+const explain = (what: string) => (error?: { cause?: { code?: string; message?: string } }) =>
+	Promise.reject(error?.cause ? new Error(`${what}: ${error.cause.code ?? error.cause.message}`) : error);
 
 export function webFetch(name: string, machine: { readonly value: MachineFetcher }): Extension {
 	const execute = async ({ url, timeout = 30 }: { url: string; timeout?: number }, { env }: ToolExecutionApi, context: Context) => {

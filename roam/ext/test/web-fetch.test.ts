@@ -193,6 +193,15 @@ test("web_fetch: the limit and a stop end the request", async () => {
 		await until(`the stop of ${path}`, () => at(path)?.closed);
 	}
 	await refused("/stalled-404", /^Error: HTTP 404/, { timeout: 0.2 });
+	for (const reason of ["by hand", null]) {
+		const path = "/silent";
+		const stop = new AbortController();
+		const asked = seen.length;
+		const answer = get(path, { signal: stop.signal }).then(() => "no error", (error: unknown) => error);
+		await until(path, () => seen.length > asked);
+		stop.abort(reason);
+		assert.equal(await answer, reason);
+	}
 });
 
 test("web_fetch: 30 seconds, if the model gives no limit", async (t) => {
