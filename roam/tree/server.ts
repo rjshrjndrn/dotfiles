@@ -1,6 +1,7 @@
 // The copy of a session, in 1 call: no client sends entries. ../model/Fork.tla has the steps and the reasons for them.
 import {
 	allow,
+	BACKGROUND_CONTEXT,
 	constant,
 	defineFacet,
 	deny,
@@ -37,7 +38,10 @@ export default defineFacet((host) => {
 					const made = await place.makeWorkspace({ kind: SessionWorkspace.name, name, input: own }, ctx);
 					const copy = sessionOf(made.workspace);
 					try {
-						await runtime.value?.host.root(async (root) => (await root.get(Fill, { session: copy })).fill({ entries }, root), ctx);
+						// Not with `ctx`: the end of the caller's link would stop the fill, and an empty session would stay.
+						await runtime.value?.host.root(async (root) => {
+							await (await root.get(Fill, { session: copy })).fill({ entries }, root);
+						}, BACKGROUND_CONTEXT);
 					} catch (error) {
 						// The fill can be done. A delete here could remove a message of another client.
 						console.error(treePlugin.id("fork"), error);
