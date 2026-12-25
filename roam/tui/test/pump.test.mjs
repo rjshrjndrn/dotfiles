@@ -168,6 +168,26 @@ test("pump: a compaction of this terminal: no notice of it, but of the next one"
 	const views = [live(7, "manual"), { entries: [], docs: {} }, live(8, "manual"), { entries: [], docs: {} }];
 	assert.deepEqual(views.flatMap((view) => pump.read(view)).map(({ text }) => text), [START, NONE]);
 });
+/** [what, the answer: "ok" or "refused", what comes before it, what comes after it, the notices] */
+const OWN = [
+	["cancelled, its end before the answer", "ok", ["live", "end"], [], [NONE]],
+	["cancelled, its end after the answer", "ok", ["live", "live"], ["end"], [NONE]],
+	["refused, its end before the answer", "refused", ["live", "end"], [], []],
+	["refused, its end after the answer", "refused", ["live"], ["end"], []],
+	["good", "ok", ["live", "summary"], [], [END]],
+	["good, the summary after the answer", "ok", ["live"], ["summary"], [END]],
+	["refused without a view, then one of another person", "refused", [], ["live"], [START]],
+];
+for (const [what, answer, before, after, notices] of OWN)
+	test(`pump: a /compact of this terminal, ${what}`, () => {
+		const pump = new Pump([]);
+		const docs = { "pi.live": { compactions: [{ taskId: 7, trigger: "manual" }] } };
+		const views = { live: { entries: [], docs }, end: { entries: [], docs: {} }, summary: { entries: [{ ...COMPACTION, id: 2 }], docs: {} } };
+		pump.quiet = "next";
+		const read = (names) => names.flatMap((name) => pump.read(views[name]));
+		const events = [...read(before), ...pump.answered(answer === "ok"), ...read(after)];
+		assert.deepEqual(events.filter((e) => e.type === "roam_notice").map(({ text }) => text), notices);
+	});
 for (const [what, views, notices] of COMPACTIONS)
 	test(`pump: a compaction, ${what}: notices, no run and no message`, () => {
 		const pump = new Pump([1]);

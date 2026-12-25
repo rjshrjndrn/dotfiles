@@ -30,7 +30,8 @@ for (const [what, table, pattern] of SCANS)
 	});
 test("deny: what Roam does for a command, a key or pi's runtime has an action, and only that", () => {
 	const roam = (table) => Object.keys(table).filter((name) => table[name] === "roam");
-	assert.deepEqual([...roam(deny.COMMANDS), ...roam(deny.KEYS), ...roam(deny.RUNTIME)].sort(), Object.keys(actions({})).sort());
+	const escape = "app.interrupt"; // pi has no onAction for it
+	assert.deepEqual([escape, ...roam(deny.COMMANDS), ...roam(deny.KEYS), ...roam(deny.RUNTIME)].sort(), Object.keys(actions({})).sort());
 });
 test("deny: a refused member shows its name, gives its empty value and never throws", async () => {
 	for (const table of [deny.SESSION, deny.RUNTIME, deny.STATICS, deny.SESSION_MANAGER]) {

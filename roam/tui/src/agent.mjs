@@ -236,10 +236,26 @@ export class RoamAgent {
 			if (pump.quiet !== "next") this.#notice(COMPACTS);
 			pump.quiet = undefined;
 		}, 500);
-		await this.orFail(this.#link.branch(this.#key).compact(instructions)).finally(() => {
+		// After the views that wait: the one of the end can be there.
+		const answered = (done) => {
 			clearTimeout(starts);
-			if (pump.quiet === "next") pump.quiet = undefined;
-		});
+			this.#show(() => pump.answered(done));
+		};
+		try {
+			await this.orFail(this.#link.branch(this.#key).compact(instructions));
+			answered(true);
+		} catch (error) {
+			answered(false);
+			throw error;
+		}
+	}
+	/** The id of the compaction that Esc cancels; undefined in a run, which Esc stops. */
+	get compaction() {
+		if (!this.state.isStreaming) return this.#views.get(this.#key)?.docs["pi.live"]?.compactions?.[0]?.taskId;
+	}
+	/** Roam's answer tells nothing. The end comes from the view. */
+	cancelCompaction(task) {
+		return this.orFail(this.#link.branch(this.#key).cancelCompaction(task));
 	}
 	/** Roam's model for pi. One that Roam does not list has no context window here. */
 	#shown({ provider, model }) {

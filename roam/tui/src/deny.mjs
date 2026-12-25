@@ -148,6 +148,7 @@ export class RoamEditor extends CustomEditor {
 		let escape;
 		const onEscape = () => {
 			if (shut() === NO_LINK) notice(NO_LINK);
+			else if (does["app.interrupt"]()) return;
 			escape();
 		};
 		Object.defineProperty(this, "onEscape", { get: () => escape && onEscape, set: (handler) => (escape = handler) });

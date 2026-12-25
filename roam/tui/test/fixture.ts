@@ -29,13 +29,14 @@ export function treeCopy(t: TestContext) {
 
 export const slowTool = callAnswer("spike_slow", { ms: 60000 });
 
-/** The answers go by the number of answers the conversation has; the last one repeats. No script: no model. */
-export async function startRoam(script?: Parameters<typeof testModelProvider>[1]["script"], { plugins = [] as string[] } = {}) {
+/** The answers go by the number of answers the conversation has; the last one repeats. No script: no model. `compactMs`: how long a compaction waits. */
+export async function startRoam(script?: Parameters<typeof testModelProvider>[1]["script"], { plugins = [] as string[], compactMs = 0 } = {}) {
 	const slowplug = fileURLToPath(new URL("./slowplug/", import.meta.url));
 	// slowplug writes each model request to this file. A worker is a process of the server, so it gets the variable.
 	const folder = mkdtempSync(join(tmpdir(), "roam-requests-"));
 	const requests = join(folder, "requests");
 	process.env.ROAMTUI_REQUESTS = requests;
+	process.env.ROAMTUI_COMPACT = String(compactMs);
 	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER, ...plugins] }, context);
 	const owner = await machineOwner(server, context);
 	const { pi, model, session } = await server.host.root(async (ctx) => {
@@ -88,7 +89,7 @@ if (import.meta.main) {
 		...["ONE: the **first** answer.", "TWO: the second answer.", "THREE: the third answer.", slowTool],
 		...["FIVE: an answer after the stop.", slowTool, "SEVEN: the last answer."],
 	];
-	const roam = await startRoam(script, { plugins });
+	const roam = await startRoam(script, { plugins, compactMs: Number(process.env.COMPACT_MS ?? 0) });
 	const { url, token, session } = roam;
 	const reader = await roam.tokenOf("viewer");
 	const proxy = await startProxy(url);

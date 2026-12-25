@@ -2,6 +2,7 @@
 import { messagesOf } from "./mirror.mjs";
 
 export const COMPACTS = "Roam compacts the conversation.";
+const NONE = "A compaction on Roam ended without a summary.";
 const COMPACTED = "Roam compacted the conversation. The model now gets a summary of the older messages.";
 
 /** The messages that wait in Roam's queue. A write is not one: it is a summary that waits for the next step of a run. */
@@ -17,8 +18,10 @@ export class Pump {
 	aborted = false;
 	#known;
 	#failed;
-	/** The compaction of this terminal: "next" until a view has it, then its id. No notice of it, except its summary. */
+	/** The compaction of this terminal: "next" until a view has it, then its id. No notice of it before the answer, except its summary. */
 	quiet;
+	/** It ended without a summary, and Roam did not answer yet. */
+	#unsaid = false;
 	/** The compactions that go on, and the entries that wait for the end of a step of the run. */
 	#compactions = new Set();
 	#writes = new Set();
@@ -83,6 +86,14 @@ export class Pump {
 		return this.pending === 0 && seen && view.docs["pi.live"]?.run === undefined && queued(view).length === 0;
 	}
 
+	/** Roam answered the /compact of this terminal. `done`: also if a client cancelled it. A refusal has its own notice. */
+	answered(done) {
+		const tells = done && this.#unsaid;
+		this.#unsaid = false;
+		if (done || this.quiet === "next") this.quiet = undefined;
+		return tells ? [{ type: "roam_notice", text: NONE }] : [];
+	}
+
 	/** The summary comes in the view of the end. In a run, that view has a new queued write, and the summary comes later. */
 	#compacts({ docs }, fresh) {
 		const [tasks, writes] = [this.#compactions, this.#writes];
@@ -94,7 +105,8 @@ export class Pump {
 		const summary = fresh.some((entry) => entry.kind === "pi.compaction") || [...this.#writes].some(isNew(writes));
 		const texts = [];
 		if ([...this.#compactions].some(isNew(tasks))) texts.push(COMPACTS);
-		if (!summary && [...tasks].some(isNew(this.#compactions))) texts.push("A compaction on Roam ended without a summary.");
+		if (!summary && [...tasks].some(isNew(this.#compactions))) texts.push(NONE);
+		if (!summary && tasks.has(this.quiet) && !this.#compactions.has(this.quiet)) this.#unsaid = true;
 		return texts.map((text) => ({ type: "roam_notice", text }));
 	}
 

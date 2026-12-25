@@ -38,7 +38,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 - **Esc with queued messages:** Roam keeps them; take them back on the web page. A Stop during an attach can hide some.
 - **Lost connection:** found in 45 s. The program attaches again, and ends only if Roam refuses you. Menus close; the editor text stays.
 - **Messages that Roam did not confirm** come back before your draft. They can still come late: look first. The first Enter shows a notice; the next Enter sends them. Before that, you cannot change the session.
-- **Compaction:** the screen keeps all messages; the model gets a summary. The percent in the footer is old until the next answer.
+- **Compaction:** the screen keeps all messages; the model gets a summary. Without a run, Esc cancels it for all, also one of another person. The percent in the footer is old until the next answer.
 - **While the session changes,** no text goes to Roam. It waits in the editor, and you send it with Enter. Esc still stops the run of the old session.
   A call that Roam does not answer ends after 45 s: you stay here, and `/resume` shows a session that came late. A command that you type after such a text is a part of it, so it goes to the model.
 - **A command in a lost connection:** a notice after the new attach tells you to look if Roam did it.

@@ -30,6 +30,7 @@ const does = {
 		return link.setModel({ provider, model: arg, thinking: "off" }).then(() => true);
 	},
 	name: () => until("the name", () => link.name() === arg),
+	compact: () => link.compact().then(() => true),
 	stop: () => link.abort().then(() => true),
 	stray: async () => link.branch(await other()).submit(arg, "followUp", crypto.randomUUID()).then(() => true),
 	move: async () => {

@@ -85,6 +85,13 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 		await agent.setModel((now) => ({ ...now, thinking: after(now.thinking) }));
 	});
 	const compact = configure("compact the conversation", (words) => agent.compact(words || undefined));
+	const cancel = attempt("cancel the compaction", (task) => agent.cancelCompaction(task), () => true);
+	/** Esc: true if it was for a compaction. */
+	const cancelCompaction = () => {
+		const task = agent.compaction;
+		if (task !== undefined) void cancel(task);
+		return task !== undefined;
+	};
 	const rename = configure("rename this session", (words) => agent.orFail(link.rename(line(words))), () => link.mayRename());
 	/** For a call that goes to another session. The run here goes on. */
 	const leave = (does) => {
@@ -151,7 +158,7 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 	};
 	return {
 		...{ "/new": makeNew, "app.session.new": () => makeNew(), "/resume": resume, "app.session.resume": () => resume() },
-		fork,
+		...{ fork, "app.interrupt": cancelCompaction },
 		...{ "/compact": compact, "/name": (words) => (words ? rename(words) : notice(`Session name: ${link.name()}`)) },
 		...{ "/model": selectModel, "app.model.select": () => selectModel() },
 		...{ "/thinking": selectLevel, "app.thinking.cycle": () => nextLevel() },

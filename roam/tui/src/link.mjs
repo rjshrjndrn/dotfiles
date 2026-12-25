@@ -166,6 +166,7 @@ export async function attach({ session, limit, ...server }) {
 			},
 			setModel: (model) => agent.setModel({ conversation: key, model }, ctx),
 			compact: (instructions) => conversation.compact({ instructions }, ctx),
+			cancelCompaction: async (task) => (conversation.cancelCompaction ?? readOnly)({ task }, ctx),
 			submit: async (text, whenBusy, requestId) =>
 				(conversation.submit ?? readOnly)({ parts: [text], whenBusy, requestId }, ctx),
 			abort: async () => (conversation.abort ?? readOnly)(ctx),
