@@ -15,6 +15,7 @@ const headers = { "x-api-key": KEY };
 const folder = mkdtempSync(join(tmpdir(), "roam-bridge-"));
 
 const seen: { path: string; method: string; rpc?: string; headers: IncomingHttpHeaders }[] = [];
+const away: string[] = [];
 const at = (path: string) => seen.findLast((request) => request.path === path);
 const server = createServer((request, answer) => {
 	let body = "";
@@ -26,7 +27,10 @@ const server = createServer((request, answer) => {
 		if (path === "/silent") return;
 		if (path === "/restarted" && rpc !== "initialize") return answer.writeHead(404).end();
 		if (path === "/garbage") return answer.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${KEY}\n\n`);
-		if (path === "/away") return answer.writeHead(307, { location: "/other" }).end();
+		if (path.startsWith("/away")) { // its body has no end
+			answer.on("close", () => away.push(path));
+			return answer.writeHead(Number(path.slice(-3)), { location: "/other" }).write("x");
+		}
 		const told = `no ${KEY} at http://${site}${path}`;
 		if (path.startsWith("/drop") && request.method === "GET") {
 			if (path === "/drop-type") return answer.writeHead(200, { "content-type": `text/${KEY}` }).end();
@@ -134,7 +138,8 @@ test("bridge: no output has the address or the key, and Roam does not wait", asy
 	for (const [config, why] of [
 		[{ url: `http://${dead}/mcp`, headers }, "TypeError ECONNREFUSED"],
 		[{ url: `http://${site}/refuses`, headers }, "McpAuthRequiredError"],
-		[{ url: `http://${site}/away`, headers }, "bridge: the server redirects, write its final address in the file"],
+		[{ url: "http://127.0.0.1:1/mcp", headers }, "TypeError"], // the reason "bad port" has no code, and a reason can have an address
+		...[301, 302, 303, 307, 308].map((status) => [{ url: `http://${site}/away-${status}`, headers }, "bridge: the server redirects, write its final address in the file"] as const),
 		[{ url: `http://${site}/mcp`, headers: { "x-api-key": `${KEY}\n${KEY}` } }, "TypeError"],
 	] as const) {
 		const x = start(config);
@@ -144,6 +149,7 @@ test("bridge: no output has the address or the key, and Roam does not wait", asy
 		await until("an answer", () => x.answers().length === 1);
 		assert.deepEqual(x.answers(), [{ jsonrpc: "2.0", id: 0, error: { code: -32000, message: why } }]);
 		await until("the reasons in the log", () => x.got.err === `${why}\n`.repeat(3));
+		if (config.url.includes("/away")) await until("the end of the redirect", () => away.filter((path) => config.url.endsWith(path)).length === 3);
 		x.end();
 		await x.ended();
 		clean(x);

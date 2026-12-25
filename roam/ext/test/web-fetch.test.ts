@@ -30,14 +30,14 @@ const PAGES: Record<string, Page> = {
 	"/empty": ["text/plain", "", 204],
 	"/html": html(PAGE),
 	"/charset-text": ["text/html", "<p>charset=iso-8859-1 é</p>"],
-	"/attribute": html('<p>A</p><a title="<script>">B</a><input value=\'<style> <!--\'><p>C</p><i data-x = "a > b">D</i><p title=it\'s>E</p>'),
+	"/attribute": html('<p>A</p><a title="<script>">B</a><input value=\'<style> <!--\'><p>C</p><i data-x = "a > b">D</i><p title=it\'s>E</p><a href="/a" class=\'b\' title="a > b" rel=c>F</a>'),
 	"/custom": html("<p>A</p><script-loader src=a>B</script-loader><style-guide>C</style-guide>"),
 	"/links": html('<nav><a href="/">Home</a><a href="/a"><b>About</b></a><A>Blog</A></nav><abbr>x</abbr><abbr>y</abbr>'),
 	"/words": html("H<sub>2</sub>O <i>H</i><sub>2</sub>O <b>un</b><i>believable</i> <span>10</span><span>px</span> <span>日本</span><span>語</span> <ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby> <dfn>a</dfn><samp>b</samp>"),
 	"/pre": html('<pre class="a"><a href="#1">10</a><a href="#2">px</a>\n<a>x</a><a>y</a></pre><a>B</a><a>C</a>'),
 	"/entities": html("don&#8217;t &#x2014; &#X41; &#0; &#x110000; &#99999999999; &#60;b&#62; &#65"),
 	"/latin": ["text/html; charset=ISO-8859-1", Buffer.from("<p>caf\xe9</p>", "latin1")],
-	"/latin-meta": ["text/html", Buffer.from('<meta charset="windows-1252"><p>caf\xe9 \x80</p>', "latin1")],
+	"/latin-meta": ["text/html", Buffer.from('<!-- a long start of the page -->'.padEnd(900) + '<meta charset="windows-1252"><p>caf\xe9 \x80</p>', "latin1")],
 	"/utf16": ["text/plain; charset=utf-16le", Buffer.from("café", "utf16le")],
 	"/no-charset": ["text/plain; charset=none-such", "café"],
 	"/word": html("OK"), // the header's charset and the first word of the page
@@ -71,6 +71,7 @@ const PAGES: Record<string, Page> = {
 	"/to-itself": ["", "", 302, { location: "/to-itself" }],
 	// Each start of these has no end: a pattern that looks for it again and again blocks the worker for hours.
 	...Object.fromEntries(["<script></script", "<a ", "<!--", "</", "&#", " ", '<a b="', "<a b='", "=", "<a =", "<i></i>", "<", "<script ", "<!-- >"].map((part, n) => [`/slow${n}`, html(part.repeat((10 * KB * KB) / part.length))])),
+	"/slow-tag": html(`<a ${'x="y" '.repeat(1_700_000)}`), // 1 tag; without a limit, the search throws a RangeError
 };
 
 const seen: { path: string; headers: IncomingMessage["headers"]; closed: boolean }[] = [];
@@ -126,7 +127,7 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 		["/empty", ""],
 		["/html", PAGE_TEXT],
 		["/charset-text", "charset=iso-8859-1 é"],
-		["/attribute", "A\nB\nC\nD\nE"],
+		["/attribute", "A\nB\nC\nD\nE\nF"],
 		["/custom", "A\nB\nC"],
 		["/entities", "don’t — A &#0; &#x110000; &#99999999999; <b> &#65"],
 		["/latin", "café"],
