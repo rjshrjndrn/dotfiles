@@ -2,9 +2,10 @@
 // As a program, for demo.sh: `fixture.ts [tree]` starts it without or with the tree plugin, writes the address and the tokens to the file CONN (mode 0600) and ends on SIGTERM.
 // The terminal gets the address of a proxy: SIGUSR2 takes its network away and gives it back; after SIGHUP, its token is wrong;
 // after SIGALRM, the answers of the server do not come, until the next cut.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, sessionOf } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
@@ -16,6 +17,15 @@ import { startProxy } from "./proxy.mjs";
 
 /** The tree plugin, as a user installs it. */
 export const TREE = fileURLToPath(new URL("../../tree/", import.meta.url));
+
+/** A copy of the plugin, for a test that changes a file of it. */
+export function treeCopy(t: TestContext) {
+	const folder = mkdtempSync(join(tmpdir(), "roam-tree-"));
+	t.after(() => rmSync(folder, { recursive: true }));
+	cpSync(TREE, join(folder, "tree"), { recursive: true });
+	symlinkSync(fileURLToPath(new URL("../../node_modules", import.meta.url)), join(folder, "node_modules"));
+	return join(folder, "tree/");
+}
 
 export const slowTool = callAnswer("spike_slow", { ms: 60000 });
 
@@ -46,6 +56,8 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 		const by = { kind: "person", person: owner.person } as const;
 		return (await thingsStore(server.host, context)).makeWorkspace({ kind, workspace: place, name, input, by } as never, context);
 	};
+	const remove = async (workspace: string) =>
+		(await thingsStore(server.host, context)).removeWorkspace({ workspace, parent: pi } as never, context);
 	/** A person who may write to the session, and `leave`: it takes the right away. */
 	const guest = async () => {
 		const who = await person(server, { name: "guest", in: [session as never], role: "participant" }, context);
@@ -64,7 +76,7 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	/** What a plugin of the server can do. */
 	const asServer = <T>(work: Parameters<typeof server.host.root<T>>[0]) => server.host.root(work, context);
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, guest, page, pi, model, session, requests, asServer, close };
+	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, remove, guest, page, pi, model, session, requests, asServer, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */

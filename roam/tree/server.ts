@@ -25,14 +25,15 @@ export default defineFacet((host) => {
 				ready: constant(true),
 				// `ctx` is the caller: Roam checks its right to read the source and to make a session.
 				fork: async ({ session, conversation, at, name, input }, ctx) => {
-					const { part } = await ctx.get(Source, { session });
-					if (part === undefined) throw forbidden("You have no right to read this session.");
-					const entries = await part({ conversation, at }, ctx);
 					const { info } = await ctx.get(Workspace, { workspace: session });
-					const source = await until(info, (value) => value !== undefined, ctx);
-					const place = source?.parent && (await ctx.get(Workspace, { workspace: source.parent }));
+					const parent = (await until(info, (value) => value !== undefined, ctx))?.parent;
+					const place = parent && (await ctx.get(Workspace, { workspace: parent }));
 					if (!place || !place.makeWorkspace) throw forbidden("You have no right to make a session here.");
-					const open = source.present && !source.private;
+					const { part } = await ctx.get(Source, { session });
+					const entries = await part({ conversation, at }, ctx);
+					// The last wait before the make: a session made private after it is as a copy made a moment sooner.
+					const source = await until(info, (value) => value !== undefined, ctx);
+					const open = source?.present && !source.private;
 					// Without `shared: false`, all people of the place could read the copy of a private session.
 					const own = open ? input : { ...(input as object), shared: false };
 					const made = await place.makeWorkspace({ kind: SessionWorkspace.name, name, input: own }, ctx);

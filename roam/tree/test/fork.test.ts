@@ -1,12 +1,13 @@
 // The copy of a session on Roam's real server (test build) with a faux model. The proof is the request that the model gets.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, before, test } from "node:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { after, before, type TestContext, test } from "node:test";
 import { BACKGROUND_CONTEXT as context, Workspace } from "@earendil-works/pi-roam/v1";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { attach } from "../../tui/src/link.mjs";
-import { page } from "../../tui/test/chat.mjs";
-import { requestsOf, slowTool, startRoam, TREE } from "../../tui/test/fixture.ts";
+import { page, setPrivate } from "../../tui/test/chat.mjs";
+import { requestsOf, slowTool, startRoam, TREE, treeCopy } from "../../tui/test/fixture.ts";
 import { until } from "../../tui/test/terminal.mjs";
 import { Fill, Fork, Source } from "../contract.ts";
 
@@ -54,8 +55,8 @@ const names = async () => (await on<any[]>(roam.session, (link) => link.sessions
 
 type Target = { session?: string; at?: number; name?: string; input?: object; conversation?: string };
 /** `/fork` as the terminal calls it, by the person with this token. */
-const fork = async ({ session = roam.session, at = 0, name = "copy", input, conversation = "1" }: Target, token = roam.token) =>
-	page({ url: roam.url, token }, async (host: any) => {
+const fork = async ({ session = roam.session, at = 0, name = "copy", input, conversation = "1" }: Target, token = roam.token, url = roam.url) =>
+	page({ url, token }, async (host: any) => {
 		const { fork } = await host.get(Fork, {}, context);
 		const own = { model: roam.model, ...input };
 		return (await fork({ session, conversation, at, name, input: own }, context)).session as string;
@@ -125,7 +126,7 @@ test("Roam checks the rights of the caller, and a refusal makes no session", asy
 	const [{ id: first }] = await entriesOf(secret);
 	const before = await names();
 	const byEditor = fork({ session: secret, at: first }, await roam.tokenOf("editor", roam.pi));
-	await assert.rejects(byEditor, { code: "forbidden", message: /no access to this session/ });
+	await assert.rejects(byEditor, { code: "forbidden", message: /nothing given here/ });
 	const refused: [string, string, string][] = [
 		["editor of another place", "editor", place],
 		["viewer of all", "viewer", roam.pi],
@@ -145,16 +146,52 @@ test("Roam checks the rights of the caller, and a refusal makes no session", asy
 	await fork({ at, name: "by an editor" }, await roam.tokenOf("editor", roam.pi));
 	assert.deepEqual(await names(), [...before, "by an editor"].sort());
 });
+const infoOf = (session: string, { asServer } = roam) =>
+	asServer(async (ctx) => {
+		const { info } = (await ctx.get(Workspace, { workspace: session } as any)) as any;
+		return until("the info", () => info.value);
+	});
+test("a session that is not there any more: refused, and no session is made", async () => {
+	const session = await newSession("removed");
+	await ask(session, "a");
+	const [{ id: at }] = await entriesOf(session);
+	await roam.remove(session);
+	const before = await names();
+	await assert.rejects(fork({ session, at }), { code: "forbidden" });
+	assert.deepEqual(await names(), before);
+});
 test("the copy of a private session is private, whatever the client says", async () => {
 	const session = await newSession("private", { shared: false });
 	await fill(session, [{ kind: "pi.user", model: [{ role: "user", content: "a secret", timestamp: 1 }] }]);
 	const [{ id: at }] = await entriesOf(session);
 	const copy = await fork({ session, at, input: { shared: true } });
-	const info = await roam.asServer(async (ctx) => {
-		const { info } = (await ctx.get(Workspace, { workspace: copy } as any)) as any;
-		return until("the info", () => info.value);
-	});
-	assert.equal(info.private, true);
+	assert.equal((await infoOf(copy)).private, true);
+});
+/** A server whose plugin has a fault: in `file`, `code` is `fault`. */
+async function withFault(t: TestContext, ...faults: [file: string, code: string, fault: string][]) {
+	const folder = treeCopy(t);
+	for (const [file, code, fault] of faults) {
+		const text = readFileSync(folder + file, "utf8");
+		assert.equal(text.split(code).length, 2, code);
+		writeFileSync(folder + file, text.replace(code, fault));
+	}
+	const own = await startRoam(["ONE"], { plugins: [folder] });
+	t.after(() => own.close());
+	const link: any = await attach(own as any);
+	t.after(() => link.close());
+	await link.submit("first", "followUp", randomUUID());
+	await until("the answer", async () => (await link.history()).some(({ kind }: any) => kind === "pi.assistant"));
+	const copy = async () => fork({ session: own.session, at: await link.newest(), input: { model: own.model } }, own.token, own.url);
+	return { own, link, copy };
+}
+test("a session made private while the copy is read: the copy is private", async (t) => {
+	const slow = "await new Promise((r) => setTimeout(r, 2000));";
+	const { own, link, copy } = await withFault(t, ["worker.ts", "// Roam writes the system prompt", `${slow}\n// Roam writes the system prompt`]);
+	const made = copy();
+	await new Promise((r) => setTimeout(r, 1000));
+	assert.equal((await link.sessions()).length, 1);
+	await setPrivate(own, true);
+	assert.equal((await infoOf(await made, own)).private, true);
 });
 test("a copy of 8 MB: more than 1 frame of the link", async () => {
 	const session = await newSession("large");

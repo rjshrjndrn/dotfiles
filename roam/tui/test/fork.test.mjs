@@ -1,12 +1,9 @@
 // /fork and /clone on the real server, with a second client that reads what Roam has.
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
-import { requestsOf, slowTool, TREE } from "./fixture.ts";
+import { requestsOf, slowTool, TREE, treeCopy } from "./fixture.ts";
 import { CHANGES, open as openLive } from "./live.mjs";
 import { fork, select, until } from "./terminal.mjs";
 
@@ -74,12 +71,9 @@ test("/fork on another branch: the copy has that branch", async (t) => {
 });
 /** The plugin of before: `/tree` only. */
 function oldPlugin(t) {
-	const folder = mkdtempSync(join(tmpdir(), "roam-old-tree-"));
-	t.after(() => rmSync(folder, { recursive: true }));
-	const old = join(folder, "tree");
-	cpSync(TREE, old, { recursive: true, filter: (path) => !path.endsWith("server.ts") });
-	symlinkSync(fileURLToPath(new URL("../../node_modules", import.meta.url)), join(folder, "node_modules"));
-	return `${old}/`;
+	const old = treeCopy(t);
+	rmSync(`${old}server.ts`);
+	return old;
 }
 for (const [what, list] of [["no plugin", () => []], ["the old plugin", (t) => [oldPlugin(t)]]])
 	test(`${what}: /fork and /clone are refused, and nothing changes`, async (t) => {
