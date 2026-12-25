@@ -93,7 +93,7 @@ test("skill-filter: the prompt has the alwaysLoad skills and a pointer; the sear
 		assert.match(wrong, /limit/);
 		assert.match(x.log(), /^roam\/ext skill-filter: .*"typo".*$/);
 
-		// A person still uses each skill, by `@` or `/skill:`.
+		// A person still uses each skill, by `@`.
 		const mention = { kind: "mention", type: "pi.prompt.skill", subject: { name: "films" }, label: "films" };
 		await (await x.branch()).submit(mention, "followUp", crypto.randomUUID());
 		const third = await until("the request with the skill", () => x.requests()[2]);
