@@ -41,7 +41,7 @@ const server = createServer((request, answer) => {
 		if (request.method !== "POST") return answer.writeHead(405).end();
 		if (id === undefined) return answer.writeHead(202).end();
 		const result = rpc === "initialize" ? { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "false", version: "1" } } : { rpc };
-		answer.writeHead(200, { "content-type": "application/json", "mcp-session-id": "one" }).end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+		answer.writeHead(200, { "content-type": "application/json", "mcp-session-id": "one", location: "/not-a-redirect" }).end(JSON.stringify({ jsonrpc: "2.0", id, result }));
 	});
 });
 let site = "";
@@ -105,15 +105,28 @@ test("bridge: only a file of mode 0600", async () => {
 	}
 });
 
+test("bridge: a name in the place of a value is refused", async () => {
+	const before = seen.length;
+	for (const config of [{ url: `http://${site}/mcp`, headers: { "x-api-key": "${FALSE_KEY}" } }, { url: "http://${HOST}/mcp" }]) {
+		const x = start(config);
+		x.send({ id: 1, method: "initialize", params: {} });
+		await x.ended();
+		assert.deepEqual([x.got.code, x.got.out, x.got.err, seen.length], [1, "", "bridge: the file has a ${NAME}, write the real value\n", before]);
+	}
+});
+
 test("bridge: no output has the address or the key, and Roam does not wait", async () => {
-	const dead = "127.0.0.1:1";
+	const closed = createServer();
+	await new Promise<void>((ready) => closed.listen(0, "127.0.0.1", ready));
+	const dead = `127.0.0.1:${(closed.address() as AddressInfo).port}`;
+	await new Promise((ready) => closed.close(ready));
 	const clean = ({ got }: ReturnType<typeof start>) => {
 		for (const secret of [KEY, site, dead]) assert.ok(!(got.out + got.err).includes(secret), got.out + got.err);
 	};
 	for (const [config, why] of [
-		[{ url: `http://${dead}/mcp`, headers }, "TypeError"],
+		[{ url: `http://${dead}/mcp`, headers }, "TypeError ECONNREFUSED"],
 		[{ url: `http://${site}/refuses`, headers }, "McpAuthRequiredError"],
-		[{ url: `http://${site}/away`, headers }, "TypeError"],
+		[{ url: `http://${site}/away`, headers }, "bridge: the server redirects, write its final address in the file"],
 		[{ url: `http://${site}/mcp`, headers: { "x-api-key": `${KEY}\n${KEY}` } }, "TypeError"],
 	] as const) {
 		const x = start(config);
