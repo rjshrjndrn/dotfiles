@@ -3,7 +3,7 @@ import * as v1 from "@earendil-works/pi-roam/v1";
 import { builtInKindOf, CompatibleKind, ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { AgentConversation, AgentKind, ConversationChoice, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { WebSocket } from "ws";
-import { Tree } from "../../tree/contract.ts";
+import { Fork, Tree } from "../../tree/contract.ts";
 import { line } from "./mirror.mjs";
 
 const ctx = v1.BACKGROUND_CONTEXT;
@@ -30,6 +30,9 @@ async function valueOf(member) {
 	await watch.stop();
 	return value;
 }
+/** For a new session. No folder: Roam makes a scratch folder. */
+const inputOf = (model, folder) => ({ model, location: folder && { kind: "folder", location: folder } });
+
 /** The sessions that this person may see, also in projects, with the time of the last change. */
 async function sessionsOf(host) {
 	const all = { under: v1.PI_WORKSPACE, kind: SessionWorkspace.name, containers: false, makes: "", activity: true };
@@ -177,6 +180,10 @@ export async function attach({ session, ...server }) {
 	const branch = (key) => branches.get(key) ?? branches.set(key, conversationOf(key)).get(key);
 	const tree = host.hold(Tree, { session }, ctx);
 
+	const forks = host.hold(Fork, {}, ctx);
+	let hasFork = false;
+	follow(forks.ready, () => (hasFork = true), onError).catch(onError);
+
 	const workspace = host.hold(v1.Workspace, { workspace: session }, ctx);
 	let name = "";
 	let named = () => {};
@@ -220,11 +227,18 @@ export async function attach({ session, ...server }) {
 		async makeSession(model, folder) {
 			const { parent } = await valueOf(workspace.info);
 			const place = await host.get(v1.Workspace, { workspace: parent }, ctx);
-			const location = folder && { kind: "folder", location: folder }; // null: a new scratch folder
-			const input = { model, location, nameFromFirstMessage: true };
+			const input = { ...inputOf(model, folder), nameFromFirstMessage: true };
 			const made = await place.makeWorkspace?.({ kind: SessionWorkspace.name, name: "New session", input }, ctx);
 			place.release();
 			return made?.workspace;
+		},
+		/** The server has the plugin with the copy. */
+		hasFork: () => hasFork,
+		/** Copies the branch `from` up to entry `at` into a session beside this one. Answers its id. */
+		async fork({ from, at }, model, folder) {
+			const source = { session, conversation: from, at };
+			const answer = await forks.fork({ ...source, name: `${name.slice(0, 190)} (fork)`, input: inputOf(model, folder) }, ctx);
+			return answer.session;
 		},
 		close: () => socket.close(),
 		isOpen: () => socket.readyState === WebSocket.OPEN,

@@ -53,12 +53,12 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 		const leave = () => store.unsetRole({ workspace: session as never, party: { kind: "person", person: who.person } }, context);
 		return { token: server.token(who), leave };
 	};
-	/** The session on Roam's web page, and a token of the owner for a browser. */
-	const page = async () => {
+	/** A session on Roam's web page, and a token of the owner for a browser. */
+	const page = async (of: string = session) => {
 		const who = { person: owner.person, subject: owner.person, name: owner.name, provider: "test" };
 		const signIn = { ...who, label: "page test", kind: "browser" } as const;
 		const issued = await server.host.root(async (ctx) => (await ctx.get(SignIns, {})).issue(signIn, ctx), context);
-		const path = `/w/${pi}/${session}?app=pi.coding.app`;
+		const path = `/w/${pi}/${of}?app=pi.coding.app`;
 		return { origin: `http://127.0.0.1:${server.port}`, path, token: issued.token };
 	};
 	/** What a plugin of the server can do. */

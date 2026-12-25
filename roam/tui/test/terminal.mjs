@@ -93,6 +93,13 @@ export async function select(session, id) {
 	return session.navigateTree(id, { summarize: false, customInstructions: undefined });
 }
 
+/** A select in /fork, or /clone without an id: the calls of pi's showUserMessageSelector and handleCloneCommand. */
+export async function fork(s, id) {
+	const result = id ? await s.runtime.fork(id) : await s.runtime.fork(s.sessionManager.getLeafId(), { position: "at" });
+	if (!result.cancelled) s.type(result.selectedText ?? "");
+	return result;
+}
+
 /** The words of the user messages in pi's copy, or in Roam's entries. */
 export const said = (messages) =>
 	messages.filter((m) => m.role === "user").map((m) => m.content.map((c) => c.text).join(""));

@@ -28,9 +28,9 @@ for (const [what, table, pattern] of SCANS)
 		for (const [name, rule] of Object.entries(table))
 			assert.ok(rule === "roam" || rule === "read" || typeof rule.text === "string", name);
 	});
-test("deny: the commands and keys of Roam have an action, and only they", () => {
+test("deny: what Roam does for a command, a key or pi's runtime has an action, and only that", () => {
 	const roam = (table) => Object.keys(table).filter((name) => table[name] === "roam");
-	assert.deepEqual([...roam(deny.COMMANDS), ...roam(deny.KEYS)].sort(), Object.keys(actions({})).sort());
+	assert.deepEqual([...roam(deny.COMMANDS), ...roam(deny.KEYS), ...roam(deny.RUNTIME)].sort(), Object.keys(actions({})).sort());
 });
 test("deny: a refused member shows its name, gives its empty value and never throws", async () => {
 	for (const table of [deny.SESSION, deny.RUNTIME, deny.STATICS, deny.SESSION_MANAGER]) {
@@ -46,14 +46,14 @@ test("deny: a refused member shows its name, gives its empty value and never thr
 		}
 	}
 	assert.equal(deny.SESSION.compact.text, "Not in pi-roam yet: compaction by an extension");
-	assert.deepEqual(await deny.RUNTIME.fork.answer(), { cancelled: true });
+	assert.deepEqual(await deny.RUNTIME.importFromJsonl.answer(), { cancelled: true });
 	assert.deepEqual(await deny.STATICS.list.answer(), []);
 });
 test("deny: typed commands", () => {
-	for (const text of ["/fork", " /import now ", "/clone", "/settings"])
+	for (const text of ["/share", " /import now ", "/settings"])
 		assert.equal(deny.refusedInput(text), `Not in pi-roam yet: ${text.trim().split(" ")[0]}`);
 	assert.equal(deny.refusedInput("!ls /"), "Not in pi-roam yet: !command");
-	for (const text of ["hello", "/tree", "/quit", "/ping", "say /new", "", "/constructor", "/names"])
+	for (const text of ["hello", "/tree", "/fork", "/clone", "/quit", "/ping", "say /new", "", "/constructor", "/names"])
 		assert.equal(deny.refusedInput(text), undefined);
 });
 

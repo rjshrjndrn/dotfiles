@@ -137,7 +137,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		const told = { notice, unanswered, giveBack, known, moved: move };
 		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...told });
 		agent.streamFunction = blocked;
-		does = actions({ link, agent, notice, ui: () => ui, later: (text) => late.push(text), unconfirmed, go });
+		const before = (id) => ({ ...branches.target(id), text: textOf(sessionManager.getEntry(id).message) });
+		does = actions({ link, agent, notice, ui: () => ui, later: (text) => late.push(text), unconfirmed, go, before });
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
@@ -149,6 +150,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const runtime = await pi.createAgentSessionRuntime(create, { cwd, agentDir, sessionManager });
 	const newSession = runtime.newSession.bind(runtime);
 	apply(runtime, RUNTIME, notice);
+	runtime.fork = (id, options) => does.fork(id, options);
 	const dispose = runtime.dispose.bind(runtime);
 	// pi stops the run first, but here the run belongs to the session and other people watch it.
 	runtime.dispose = () => {

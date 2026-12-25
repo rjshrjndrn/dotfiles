@@ -38,8 +38,8 @@ export function find(rows, words) {
 	return rows.filter(([label]) => text.split(/\s+/).every((word) => label.toLowerCase().includes(word)));
 }
 
-/** The rows of deny.mjs with "roam", by command or key. Each gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. `unconfirmed()`: a refusal while a text waits for Roam. `go(id)`: to another session. */
-export function actions({ link, agent, notice, ui, later, unconfirmed, go }) {
+/** What deny.mjs has as "roam". A command or a key gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. `unconfirmed()`: a refusal while a text waits for Roam. `go(id)`: to another session. `before(id)`: where the branch ends before a prompt of pi, and its text. */
+export function actions({ link, agent, notice, ui, later, unconfirmed, go, before }) {
 	const configure = (what, does, may = () => link.mayConfigure()) => async (words = "") => {
 		await agent.moving; // a command typed during a move is for the new branch
 		if (!agent.connected) return notice(NO_LINK);
@@ -98,17 +98,48 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go }) {
 		const id = await choose("session", sessionRows(others), words);
 		if (id) await go(id);
 	});
-	const makeNew = leave(async () => {
+	/** To the session that `make` makes with the model and the folder of this one. True: it is on the screen. */
+	const goToNew = async (command, make, failed = (error) => Promise.reject(error)) => {
 		const model = await agent.choice();
-		if (!model) return notice("This session has no model. Use /model, then /new.");
+		if (!model) return notice(`This session has no model. Use /model, then ${command}.`);
 		const folder = await agent.orFail(link.folder());
-		const id = await agent.orFail(link.makeSession(model, folder));
-		if (!id) return notice("You have no right to make a session here.");
-		await go(id);
+		let id;
+		try {
+			id = await agent.orFail(make(model, folder));
+			if (!id) return notice("You have no right to make a session here.");
+			await go(id);
+		} catch (error) {
+			return failed(error, id);
+		}
 		if (!folder) notice("The old session has no folder. This one works in a new empty folder.");
-	});
+		return true;
+	};
+	const makeNew = leave(() => goToNew("/new", link.makeSession));
+	/** 1 call only: after an error, the copy can be there (model/Fork.tla). Roam sends these 2 codes before it makes one. */
+	const unknown = (error, id) => {
+		if (!id && ["forbidden", "invalid"].includes(error.code)) throw error;
+		(agent.connected ? notice : later)("Fork result unknown. See /resume: an empty session can exist.");
+	};
+	/** pi's `runtime.fork`: up to the newest entry (/clone), or up to the prompt `piId`, which goes to the editor (/fork). */
+	const fork = async (piId, { position } = {}) => {
+		const result = { cancelled: true };
+		await leave(async () => {
+			if (!link.hasFork()) return notice("This server has no fork. Use /tree for a branch in this session.");
+			const key = link.main();
+			const newest = async () => ({ from: key, at: await agent.orFail(link.branch(key).newest()) });
+			const [command, place] = position === "at" ? ["/clone", await newest()] : ["/fork", before(piId)];
+			// Before the first prompt there is nothing to copy.
+			const make = place.at ? (...own) => link.fork(place, ...own) : link.makeSession;
+			if (!(await goToNew(command, make, unknown))) return;
+			// pi puts it in place of the editor text, also of a draft from the time of the change.
+			const selectedText = [place.text, ui().getEditorText()].filter(Boolean).join("\n\n");
+			Object.assign(result, { cancelled: false, selectedText });
+		})();
+		return result;
+	};
 	return {
 		...{ "/new": makeNew, "app.session.new": () => makeNew(), "/resume": resume, "app.session.resume": () => resume() },
+		fork,
 		...{ "/compact": compact, "/name": (words) => (words ? rename(words) : notice(`Session name: ${link.name()}`)) },
 		...{ "/model": selectModel, "app.model.select": () => selectModel() },
 		...{ "/thinking": selectLevel, "app.thinking.cycle": () => nextLevel() },

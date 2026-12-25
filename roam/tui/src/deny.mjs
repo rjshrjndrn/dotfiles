@@ -34,7 +34,7 @@ export const SESSION = {
 };
 export const RUNTIME = {
 	...rules("read", ["dispose", "setBeforeSessionInvalidate", "setRebindSession", "takeUnreportedDiagnostics"]),
-	fork: refuse("/fork", cancelled),
+	fork: "roam",
 	importFromJsonl: refuse("/import", cancelled),
 	newSession: refuse("/new", cancelled),
 	switchSession: refuse("/resume", cancelled),
@@ -54,20 +54,19 @@ export const SESSION_MANAGER = {
 	appendLabelChange: refuse("labels"),
 };
 export const COMMANDS = {
-	...rules("read", ["/arminsayshi", "/changelog", "/copy", "/debug", "/dementedelves", "/hotkeys", "/quit"]),
-	...rules("read", ["/session", "/tree"]),
+	...rules("read", ["/arminsayshi", "/changelog", "/clone", "/copy", "/debug", "/dementedelves", "/fork"]),
+	...rules("read", ["/hotkeys", "/quit", "/session", "/tree"]),
 	...rules("roam", ["/compact", "/model", "/name", "/new", "/resume", "/thinking"]),
-	...refused(["/bug", "/clone", "/export", "/fork", "/import", "/login", "/logout", "/radius"]),
+	...refused(["/bug", "/export", "/import", "/login", "/logout", "/radius"]),
 	...refused(["/reload", "/scoped-models", "/settings", "/share", "/trust"]),
 };
 export const KEYS = {
 	...rules("read", ["app.clear", "app.editor.external", "app.message.copy", "app.message.followUp", "app.session.tree"]),
-	...rules("read", ["app.suspend", "app.thinking.toggle", "app.tools.expand"]),
+	...rules("read", ["app.session.fork", "app.suspend", "app.thinking.toggle", "app.tools.expand"]),
 	...rules("roam", ["app.model.select", "app.session.new", "app.session.resume", "app.thinking.cycle"]),
 	"app.message.dequeue": refuse("take back queued messages"),
 	"app.model.cycleBackward": refuse("model change"),
 	"app.model.cycleForward": refuse("model change"),
-	"app.session.fork": refuse("/fork"),
 };
 
 export const NO_LINK = "No connection to Roam.";
