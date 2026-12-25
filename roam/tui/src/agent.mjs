@@ -175,6 +175,8 @@ export class RoamAgent {
 	showName() {
 		this.#show(() => [{ type: "session_info_changed" }]);
 	}
+	/** Ends when Roam compacted the active branch. The notices come from its view (pump.mjs). */
+	compact = (instructions) => this.orOver(this.#link.branch(this.#key).compact(instructions));
 	/** Roam's model for pi. One that Roam does not list has no context window here. */
 	#shown({ provider, model }) {
 		const listed = this.#link.models().find((info) => info.provider === provider && info.model === model);
@@ -339,6 +341,7 @@ export class RoamAgent {
 	async #emit(event) {
 		const { state } = this;
 		if (event.type === "roam_entry") return this.#branches.note(this.#key, event.id);
+		if (event.type === "roam_notice") return this.#notice(event.text);
 		if (event.type === "roam_chat") {
 			for (const listener of this.#listeners) await listener({ type: "message_start", message: event.message });
 			return this.#branches.chat(event.message);

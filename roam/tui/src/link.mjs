@@ -120,6 +120,7 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 				return follow(choice.model, on, onError, true);
 			},
 			setModel: (model) => agent.setModel({ conversation: key, model }, ctx),
+			compact: (instructions) => conversation.compact({ instructions }, ctx),
 			submit: async (text, whenBusy, requestId) =>
 				(conversation.submit ?? readOnly)({ parts: [text], whenBusy, requestId }, ctx),
 			abort: async () => (conversation.abort ?? readOnly)(ctx),

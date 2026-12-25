@@ -205,9 +205,10 @@ test("a person without the right: each command and Shift+Tab are refused, and Ro
 	await command("/thinking low", other);
 	other.editor.onAction("app.thinking.cycle", () => assert.fail());
 	other.editor.actionHandlers.get("app.thinking.cycle")();
+	await command("/compact", other);
 	await command("/name x", other);
-	await until("the notices", () => other.notices.length === 4);
-	const what = ["change the model", "change the thinking level", "change the thinking level", "rename this session"];
+	await until("the notices", () => other.notices.length === 5);
+	const what = ["change the model", "change the thinking level", "change the thinking level", "compact the conversation", "rename this session"];
 	assert.deepEqual(other.notices, what.map((text) => `You cannot ${text}: ${why}`));
 	assert.equal(peer.name(), "Demo");
 	assert.equal(await onRoam(), "faux-1 medium");
@@ -258,7 +259,32 @@ test("/name: the footer shows Roam's name, live; /name alone tells it", async ()
 	assert.match(footer(), /• Other name/);
 });
 
-test("a new attach: the name of now", async () => {
+const START = "Roam compacts the conversation.";
+const END = "Roam compacted the conversation. The model now gets a summary of the older messages.";
+const compactions = async () => (await peer.branch(link.main()).history()).filter((e) => e.kind === "pi.compaction").length;
+test("/compact with nothing to cut: the refusal of Roam", async () => {
+	terminal.notices.length = 0;
+	await command("/compact");
+	assert.equal(terminal.notices.at(-1), "Roam did not compact the conversation: sessions: nothing to compact yet");
+	assert.deepEqual([terminal.notices.includes(END), await compactions()], [false, 0]);
+});
+test("/compact, and a compaction of another client: 2 notices, and the history stays", async () => {
+	for (const text of ["a", `long ${"y ".repeat(60000)}`, "b", "c"]) await session.prompt(text);
+	const before = rows().length;
+	terminal.notices.length = 0;
+	await command("/compact only the names");
+	await until("the end", () => terminal.notices.includes(END));
+	assert.deepEqual([terminal.notices, await compactions()], [[START, END], 1]);
+	assert.equal(rows().length, before);
+
+	for (const text of [`long ${"y ".repeat(60000)}`, "d", "e"]) await session.prompt(text);
+	terminal.notices.length = 0;
+	await peer.branch(link.main()).compact();
+	await until("the end", () => terminal.notices.includes(END));
+	assert.deepEqual([terminal.notices, await compactions()], [[START, END], 2]);
+	assert.equal(session.isStreaming, false);
+});
+test("a new attach: the name of now, and no notice of an old compaction", async () => {
 	link.close();
 	await link.closed;
 	terminal.lose();

@@ -337,7 +337,7 @@ test("a new session has the same refusals, and a model call from it counts", asy
 	await t.runtime.newSession();
 	await t.session.compact();
 	t.session.sessionManager.appendLabelChange("x", "y");
-	assert.deepEqual(t.notices, ["Not in pi-roam yet: /new", "Not in pi-roam yet: /compact", "Not in pi-roam yet: labels"]);
+	assert.deepEqual(t.notices, ["Not in pi-roam yet: /new", "Not in pi-roam yet: compaction by an extension", "Not in pi-roam yet: labels"]);
 	for (const { modelRuntime, agent } of [old, t.session]) {
 		await assert.rejects(modelRuntime.completeSimple(), /never calls a model/);
 		assert.throws(() => agent.streamFunction(), /never calls a model/);

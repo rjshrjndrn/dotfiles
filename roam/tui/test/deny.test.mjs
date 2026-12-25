@@ -44,7 +44,7 @@ test("deny: a refused member shows its name, gives its empty value and never thr
 			else assert.deepEqual(said, [rule.text], name);
 		}
 	}
-	assert.equal(deny.SESSION.compact.text, "Not in pi-roam yet: /compact");
+	assert.equal(deny.SESSION.compact.text, "Not in pi-roam yet: compaction by an extension");
 	assert.deepEqual(await deny.RUNTIME.fork.answer(), { cancelled: true });
 	assert.deepEqual(await deny.STATICS.list.answer(), []);
 });

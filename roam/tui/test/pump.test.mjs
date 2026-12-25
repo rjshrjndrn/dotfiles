@@ -146,3 +146,25 @@ for (const [name, views, want] of FAILURES)
 		const pump = new Pump([]);
 		assert.deepEqual(views.map((v) => pump.failure(v)), want);
 	});
+const COMPACTION = { kind: "pi.compaction", model: [{ role: "user", content: "the summary" }] };
+const START = "Roam compacts the conversation.";
+const END = "Roam compacted the conversation. The model now gets a summary of the older messages.";
+/** [what, the views as [compaction tasks, newest entry], the notices of each view] */
+const COMPACTIONS = [
+	["one", [[[7], 1], [[7], 1], [[], 2]], [[START], [], [END]]],
+	["too fast for a view of its start", [[[], 1], [[], 2]], [[], [END]]],
+	["refused: Roam makes no entry", [[[7], 1], [[], 1]], [[START], []]],
+	["2 one after the other", [[[7], 1], [[8], 2]], [[START], [START, END]]],
+	["one that was there at the attach", [[[7], 1]], [[START]]],
+];
+for (const [what, views, notices] of COMPACTIONS)
+	test(`pump: a compaction, ${what}: notices, no run and no message`, () => {
+		const pump = new Pump([1]);
+		const entry = { id: 1, kind: "pi.user", model: [] };
+		const got = views.map(([tasks, newest]) => {
+			const live = tasks.length > 0 ? { compactions: tasks.map((taskId) => ({ taskId })) } : {};
+			const entries = [entry, { ...COMPACTION, id: 2 }].slice(0, newest);
+			return pump.read({ entries, docs: { "pi.live": live } }).filter((e) => e.type !== "roam_entry");
+		});
+		assert.deepEqual(got, notices.map((texts) => texts.map((text) => ({ type: "roam_notice", text }))));
+	});

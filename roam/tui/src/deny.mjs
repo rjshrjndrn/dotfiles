@@ -15,7 +15,7 @@ export const SESSION = {
 	...rules("read", ["getAvailableThinkingLevels", "getContextUsage", "getFollowUpMessages", "getLastAssistantText"]),
 	...rules("read", ["getSessionStats", "getSteeringMessages", "getToolDefinition", "getUserMessagesForForking"]),
 	...rules("read", ["subscribe", "waitForIdle"]),
-	compact: refuse("/compact", later),
+	compact: refuse("compaction by an extension", later),
 	cycleModel: refuse("model change", later),
 	cycleThinkingLevel: refuse("thinking level"),
 	executeBash: refuse("!command", async () => ({ output: "", exitCode: undefined, cancelled: true, truncated: false })),
@@ -56,8 +56,8 @@ export const SESSION_MANAGER = {
 export const COMMANDS = {
 	...rules("read", ["/arminsayshi", "/changelog", "/copy", "/debug", "/dementedelves", "/hotkeys", "/quit", "/radius"]),
 	...rules("read", ["/session", "/tree"]),
-	...rules("roam", ["/model", "/name", "/thinking"]),
-	...refused(["/bug", "/clone", "/compact", "/export", "/fork", "/import", "/login", "/logout", "/new"]),
+	...rules("roam", ["/compact", "/model", "/name", "/thinking"]),
+	...refused(["/bug", "/clone", "/export", "/fork", "/import", "/login", "/logout", "/new"]),
 	...refused(["/reload", "/resume", "/scoped-models", "/settings", "/share", "/trust"]),
 };
 export const KEYS = {

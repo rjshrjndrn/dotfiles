@@ -1,6 +1,8 @@
 // Views of a Roam conversation -> the events of pi's agent. Pure: the caller sends the events on.
 import { messagesOf } from "./mirror.mjs";
 
+const COMPACTED = "Roam compacted the conversation. The model now gets a summary of the older messages.";
+
 export class Pump {
 	running = false;
 	/** Submits of this terminal that have no answer yet, or whose newest entry id is not read yet. */
@@ -9,6 +11,8 @@ export class Pump {
 	newest = 0;
 	#known;
 	#failed;
+	/** The compactions that go on. */
+	#compactions = new Set();
 	#streaming = false;
 	#last;
 
@@ -26,16 +30,19 @@ export class Pump {
 	/**
 	 * What is new in `view`. The same view again gives only the end, when it settles now. "roam_entry" is not for pi:
 	 * it tells that all messages of this entry went out. "roam_chat" is a message between people: it is not a part of a run.
+	 * "roam_notice" tells of a compaction. One that Roam refuses has no end here: Roam tells only the client that asked.
 	 */
 	read(view) {
 		const live = view.docs["pi.live"] ?? {};
 		const fresh = view.entries.filter((e) => !this.#known.has(e.id));
 		for (const entry of fresh) this.#known.add(entry.id);
 		const messages = fresh.map(messagesOf);
-		const events = live.run !== undefined || messages.flat().some((m) => m.role !== "custom") ? this.start() : [];
+		const events = this.#compacts(live.compactions ?? []);
+		if (live.run !== undefined || messages.flat().some((m) => m.role !== "custom")) events.push(...this.start());
 		for (const [i, entry] of fresh.entries()) {
 			for (const message of messages[i]) events.push(...this.#whole(message));
 			events.push({ type: "roam_entry", id: entry.id });
+			if (entry.kind === "pi.compaction") events.push({ type: "roam_notice", text: COMPACTED });
 		}
 		if (live.run !== undefined && live.generation?.message?.content)
 			events.push(...this.#update(messagesOf({ model: [live.generation.message] })[0]));
@@ -62,6 +69,13 @@ export class Pump {
 	#settled({ entries, docs }) {
 		const seen = (entries.at(-1)?.id ?? 0) >= this.newest;
 		return this.pending === 0 && seen && docs["pi.live"]?.run === undefined && !docs["pi.inbox"]?.items?.length;
+	}
+
+	#compacts(tasks) {
+		const old = this.#compactions;
+		this.#compactions = new Set(tasks.map((task) => task.taskId));
+		const isNew = tasks.some((task) => !old.has(task.taskId));
+		return isNew ? [{ type: "roam_notice", text: "Roam compacts the conversation." }] : [];
 	}
 
 	#update(message) {

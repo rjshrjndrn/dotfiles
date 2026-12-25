@@ -63,9 +63,10 @@ export function actions({ link, agent, notice, ui }) {
 		const after = (level) => THINKING_LEVELS[(THINKING_LEVELS.indexOf(level) + 1) % THINKING_LEVELS.length];
 		await agent.setModel((now) => ({ ...now, thinking: after(now.thinking) }));
 	});
+	const compact = configure("compact the conversation", (words) => agent.compact(words || undefined));
 	const rename = configure("rename this session", (words) => agent.orOver(link.rename(line(words))), () => link.mayRename());
 	return {
-		...{ "/name": (words) => (words ? rename(words) : notice(`Session name: ${link.name()}`)) },
+		...{ "/compact": compact, "/name": (words) => (words ? rename(words) : notice(`Session name: ${link.name()}`)) },
 		...{ "/model": selectModel, "app.model.select": () => selectModel() },
 		...{ "/thinking": selectLevel, "app.thinking.cycle": () => nextLevel() },
 	};
