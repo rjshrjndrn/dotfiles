@@ -1,8 +1,12 @@
-// What the ports share.
+// What the ports share: a reason in the log, and the user's own library files.
+import { createRequire } from "node:module";
+import { realpathSync } from "node:fs";
+import { pluginFile } from "@earendil-works/chord/plugins";
+
 const told = new Set<string>();
 /** Writes why a port does less, 1 time, to the log of the worker. */
 export function tell(port: string, error: unknown) {
-	const line = `roam/ext ${port}: ${error instanceof Error ? error.message : error}`;
+	const [line] = `roam/ext ${port}: ${error instanceof Error ? error.message : error}`.split("\n");
 	if (!told.has(line)) console.error(line);
 	told.add(line);
 }
@@ -16,3 +20,6 @@ export function safe<T>(port: string, work: () => T, other: T): T {
 		return other;
 	}
 }
+
+/** A file of the user's pi folder. Roam links the plugin's folder, so the real path is in the repository. */
+export const library = (path: string) => createRequire(realpathSync(pluginFile("plugin.json")))(`../../pi/.pi/agent/${path}`);
