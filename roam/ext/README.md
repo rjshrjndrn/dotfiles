@@ -5,10 +5,19 @@ A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 l
 | Port | You get | You lose against pi |
 |---|---|---|
 | `intent` | The agent says in the field `i` why each call runs | The working line does not show it. A call without `i` runs |
+| `todo` | A step list for each conversation, above the input of the terminal | The web page shows it only as a call. The list goes away when its last task closes |
+| `compact-row` | 1 row for each call, in the terminal only | Nothing found |
 | `skill-filter` | A short skill list in the prompt; the agent finds the others with `skill_search` | Nothing |
 | `acm` | A large result costs 1000 characters in each request; the agent reads the rest with `acm_read` | Pins, notes, the clear at 40 %, search in other sessions |
 
 If a port has a fault, Roam works as without that port. The reason is 1 time in the log of the worker.
+
+## `todo` and `compact-row`
+
+The rows and the list are in the terminal: `pi-roam-tui --extension <path>/roam/ext/terminal/omp.ts`.
+
+- The list is the last good `todo` result of the present branch. It follows a move, a copy and a stop of the worker.
+- After a compaction, the model does not see the list. The next `todo` call gives it again, for example `view`.
 
 ## `skill-filter`
 
@@ -51,5 +60,5 @@ pi-roam plugin remove <path>/roam/ext
 **Keep the whole repository.** Roam makes a link to this folder, and the ports read files in `pi/.pi/agent`. Do not
 install from a git worktree that you will remove.
 
-**After a removal,** old sessions work. Their old calls keep the field `i`, and old results of `skill_search` and
-`acm_read` stay. The model gets large results whole again.
+**After a removal,** old sessions work. Their old calls keep the field `i`, and old results of `todo`, `skill_search`
+and `acm_read` stay. The model gets large results whole again.
