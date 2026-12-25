@@ -22,6 +22,9 @@ It is off until you make `roam/ext/skill-filter.json`, in the format of the pi e
 In a message, `@` still offers all skills. Roam does not look in `~/.pi/agent/skills`. Link your skills into
 `~/.agents/skills` on the machine of the session.
 
+At a high load, the first request of a session can have no skill list. This is a fault of Roam, also without this
+plugin. The next request has the list.
+
 ## `acm`
 
 - The limits are in `pi/.pi/agent/extensions/acm.json`: `cacheTools`, `cacheMinChars` and `previewChars`.

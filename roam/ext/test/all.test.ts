@@ -41,8 +41,8 @@ async function works(t: TestContext, more: string[], off: Port[] = []) {
 		// The field `i` is in the tools of the other ports too.
 		for (const { name, parameters } of first.tools) if (!/^spy_(own|union)$/.test(name)) assert.equal("i" in parameters.properties, has("intent"), name);
 		for (const { tools } of requests) assert.equal(JSON.stringify(tools), JSON.stringify(first.tools), "the same tools in the same order");
-		const system = JSON.stringify(first.messages[0]);
-		assert.equal(system.includes("1 skill is hidden"), has("skill-filter"));
+		// The last request: at a high load, Roam can send the first one before its worker has the skill list.
+		assert.equal(JSON.stringify(requests.at(-1)?.messages).includes("1 skill is hidden"), has("skill-filter"));
 		const results = requests.at(-1)?.messages.filter(({ role }) => role === "toolResult") ?? [];
 		const text = (name: string) => textOf(results.find(({ toolName }) => toolName === name));
 		assert.equal(text("bash").length < 2000, has("acm"));
