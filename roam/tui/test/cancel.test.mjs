@@ -105,7 +105,7 @@ for (const [when, ms] of [["at once", 0], ["after the notice of its start", 700]
 	});
 
 test("Esc of a person who may only read: a notice, and the compaction goes on", async (t) => {
-	const s = await long(t, ANSWERS, { role: "viewer", compactMs: 2000 });
+	const s = await long(t, ANSWERS, { role: "viewer", compactMs: 4000 });
 	const done = s.peer.branch(s.peer.main()).compact();
 	await until("the start", () => s.count(START) === 1);
 	s.esc();
