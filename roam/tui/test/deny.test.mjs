@@ -58,12 +58,12 @@ test("deny: typed commands", () => {
 });
 
 /** What a text does: [who got it, what]. `key`: Alt+Enter in a run, where pi sends each text as a prompt. */
-function typed(text, key) {
+function typed(text, key, connected = true) {
 	const got = [];
 	const does = Object.fromEntries(Object.keys(actions({})).map((name) => [name, (words) => got.push([name, words])]));
 	const back = [];
 	const held = { count: 0, set() {} };
-	const editor = new deny.RoamEditor(...SCREEN, { notice: (why) => got.push(["notice", why]), back, held, connected: () => true, does });
+	const editor = new deny.RoamEditor(...SCREEN, { notice: (why) => got.push(["notice", why]), back, held, connected: () => connected, does });
 	editor.onSubmit = (own) => got.push(["pi's Enter", own]);
 	editor.onAction("app.message.followUp", () => got.push(["queue", editor.getText()]));
 	editor.setText(text);
@@ -88,4 +88,9 @@ test("deny: a command that takes no words, with words: a notice, and the text co
 		assert.deepEqual([got, back], [[["notice", `${text.split(" ")[0]} takes no words.`]], [text]]);
 	}
 	assert.equal(deny.refusedInput("/radius"), "Not in pi-roam yet: /radius"); // pi sends it as a text
+});
+test("deny: a command of Roam with words, without a connection: the words come back", () => {
+	for (const key of [false, true]) assert.deepEqual(typed("/compact keep the 3 decisions", key, false).back, ["/compact keep the 3 decisions"]);
+	assert.deepEqual(typed("/model", false, false).back, []);
+	assert.deepEqual(typed("/compact x").back, []);
 });

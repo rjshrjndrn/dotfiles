@@ -110,7 +110,10 @@ export class RoamEditor extends CustomEditor {
 			const why = refusedInput(text);
 			if (why) return notice(why);
 			const [, word, words] = text.trim().match(/^(\S*)\s*(.*)$/s);
-			if (COMMANDS[word] === "roam") return does[word](words);
+			if (COMMANDS[word] === "roam") {
+				if (words && !connected()) back.push(text);
+				return does[word](words);
+			}
 			if (COMMANDS[word] !== "read" || !words) return submit(text);
 			back.push(text); // pi sends such a text to the model
 			notice(`${word} takes no words.`);
