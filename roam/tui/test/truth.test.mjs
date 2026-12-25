@@ -154,7 +154,8 @@ test("/model <words>: 1 row left is set without a list; no row gives a notice", 
 	await sees("faux-thinking • high");
 	await command("/model nothing like it");
 	await until("the notice", () => terminal.notices.at(-1) === 'No model has "nothing like it".');
-	assert.deepEqual([terminal.lists, await onRoam()], [[], "faux-thinking high"]);
+	assert.deepEqual(terminal.lists, []);
+	await got("faux-thinking high");
 });
 test("/thinking: a list of the levels; a select sets it with the model of now", async () => {
 	terminal.lists.length = 0;
@@ -297,7 +298,7 @@ test("a branch without a model: /model takes the level medium", async () => {
 	await peer.branch(link.main()).setModel(null);
 	await sees("no-model");
 	await command("/model thinking");
-	assert.equal(await onRoam(), "faux-thinking medium");
+	await got("faux-thinking medium");
 	await sees("faux-thinking • medium");
 });
 /** A branch whose first change of the model meets a faster client: the value of that client comes, and ours never. */
