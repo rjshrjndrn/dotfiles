@@ -74,3 +74,143 @@ test("a loss in the first read is an error, not a wait for all time", async () =
 	link.branch = (key) => ({ ...branch(key), history });
 	await assert.rejects(openTerminal(link), /The connection to Roam is lost/);
 });
+
+const LOST = "The connection to Roam is lost. Trying again.";
+const NO_LINK = "No connection to Roam.";
+const AGAIN = "Connected again.";
+const unconfirmed = (n) =>
+	`Roam did not confirm ${n} messages. They can still come. Look in the session before you send them again.`;
+const never = () => new Promise(() => {});
+const pause = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+/** The loss of `link` and the new screen on `next`, as connection.mjs does them. */
+async function reattach(t, link, next) {
+	link.cut();
+	t.lose();
+	await t.show(await t.read(next));
+	await pause();
+}
+
+test("Enter without a connection: refused, the text stays before the draft, and Roam gets nothing", async () => {
+	const link = fakeLink({ views: { 1: view([user(1)]) } });
+	const t = await openTerminal(link);
+	link.cut();
+	await t.session.prompt("before the notice");
+	t.lose();
+	assert.deepEqual(t.notices, [NO_LINK, LOST]);
+	t.type("draft");
+	await t.session.prompt("in the wait");
+	await t.session.prompt("queued", { streamingBehavior: "followUp" });
+	assert.equal(t.typed(), "before the notice\n\nin the wait\n\nqueued\n\ndraft");
+	assert.deepEqual([link.sent, t.unsent(), t.notices.slice(2)], [[], [], [NO_LINK, NO_LINK]]);
+	assert.deepEqual(await t.session.navigateTree("x"), { cancelled: true });
+	assert.equal(t.notices.at(-1), NO_LINK);
+	await t.close();
+});
+test("a text without an answer: it goes to the editor of the new screen, never to Roam, and the next Enter works", async () => {
+	const link = fakeLink({ views: { 1: view([user(1)]) } });
+	const { branch } = link;
+	const late = Promise.withResolvers();
+	link.branch = (key) => ({ ...branch(key), submit: () => late.promise });
+	const t = await openTerminal(link);
+	const wait = t.session.prompt("one");
+	await until("the run", () => t.session.isStreaming);
+	await t.session.prompt("two");
+	t.type("draft");
+	link.cut();
+	t.lose();
+	await wait;
+	assert.deepEqual([t.unsent(), t.session.isStreaming], [["one", "two"], false]);
+	const next = fakeLink({ views: { 1: view([user(1), user(2)]) } });
+	await t.show(await t.read(next));
+	assert.deepEqual(shown(t), ["u1", "u2"]);
+	assert.deepEqual(t.notices, [LOST, AGAIN, unconfirmed(2)]);
+	assert.equal(t.typed(), "one\n\ntwo\n\ndraft");
+	late.resolve();
+	await pause();
+	assert.deepEqual([t.typed(), t.unsent(), next.sent], ["one\n\ntwo\n\ndraft", [], []]);
+	void t.session.prompt("one");
+	await until("the send", () => next.sent.length > 0);
+	assert.deepEqual(next.sent, ["one"]);
+	await t.close();
+});
+test("the old link: its views, its main and its late errors change nothing", async () => {
+	const link = fakeLink({ views: { 1: view([user(1)]) } });
+	const { branch } = link;
+	const late = Promise.withResolvers();
+	link.branch = (key) => ({ ...branch(key), submit: () => late.promise });
+	const t = await openTerminal(link);
+	void t.session.prompt("mine");
+	await until("the run", () => t.session.isStreaming);
+	let moved = false;
+	void t.moved.then(() => (moved = true));
+	await reattach(t, link, fakeLink({ views: { 1: view([user(1)]) } }));
+	const before = [t.typed(), t.events.length, t.notices.length];
+	link.open = true;
+	link.see[1](view([user(1), user(2)], { live: { run: { taskId: 5 } } }));
+	link.setMain("2");
+	late.reject(new Error("the link closed"));
+	await pause();
+	assert.deepEqual([t.typed(), t.events.length, t.notices.length], before);
+	assert.deepEqual([shown(t), t.session.isStreaming, moved], [["u1"], false, false]);
+	await t.close();
+});
+test("a move in the cut: the new main shows. A move after it ends the program", async () => {
+	const link = fakeLink({ views: { 1: view([user(1), user(2)]) } });
+	const t = await openTerminal(link);
+	let moved = false;
+	void t.moved.then(() => (moved = true));
+	const next = fakeLink({ main: "7", views: { 7: view([user(1), user(8)]) } });
+	await reattach(t, link, next);
+	assert.deepEqual([shown(t), moved], [["u1", "u8"], false]);
+	next.setMain("1");
+	await pause();
+	assert.equal(moved, true);
+	await t.close();
+});
+test("other branches: a notice from before the loss does not come again, but news of the cut does", async () => {
+	const list = [{ conversation: "1" }, { conversation: "2", parent: { conversation: "1", at: 1 } }];
+	const held = { 2: [{ said: "withdrawn" }] };
+	const link = fakeLink({ list, returned: held, views: { 1: view([user(1)]), 2: view([user(1), user(2)]) } });
+	const t = await openTerminal(link);
+	await pause();
+	link.see[2](view([user(1), user(2), user(3)], { live: { run: { taskId: 5 } } }));
+	await until("the notices", () => t.notices.length === 2);
+	assert.match(t.notices.join(), /withdrawn.*"u3"/);
+	const views = { 1: view([user(1)]), 2: view([user(1), user(2), user(3)], { live: { run: { taskId: 5 } } }) };
+	const next = fakeLink({ list, returned: held, views });
+	await reattach(t, link, next);
+	assert.deepEqual(t.notices.slice(2), [LOST, AGAIN]);
+	const news = { list: [...list, { conversation: "4", parent: { conversation: "1", at: 1 } }], returned: held };
+	const later = { 1: view([user(1)]), 2: view([user(1), user(2), user(3), user(5)]), 4: view([user(1), user(6)]) };
+	await reattach(t, next, fakeLink({ ...news, views: later }));
+	const [, , , , , , ...rest] = t.notices;
+	assert.equal(rest.length, 2);
+	assert.match(rest.join(), /: "u5".*: "u6"/);
+	await t.close();
+});
+test("a new session has the same refusals, and a model call from it counts", async () => {
+	const link = fakeLink({ views: { 1: view([user(1)]) } });
+	const t = await openTerminal(link);
+	const old = t.session;
+	await reattach(t, link, fakeLink({ views: { 1: view([user(1)]) } }));
+	assert.notEqual(t.session, old);
+	t.notices.length = 0;
+	await t.runtime.newSession();
+	await t.session.compact();
+	t.session.sessionManager.appendLabelChange("x", "y");
+	assert.deepEqual(t.notices, ["Not in pi-roam yet: /new", "Not in pi-roam yet: /compact", "Not in pi-roam yet: labels"]);
+	for (const { modelRuntime, agent } of [old, t.session]) {
+		await assert.rejects(modelRuntime.completeSimple(), /never calls a model/);
+		assert.throws(() => agent.streamFunction(), /never calls a model/);
+	}
+	assert.equal(t.blockedCalls(), 4);
+	await t.close();
+});
+test("a follow that fails on an open link: the link closes, so that the program attaches again", async () => {
+	const link = fakeLink({ views: { 1: view([user(1)]) } });
+	const { branch } = link;
+	link.branch = (key) => ({ ...branch(key), onReturned: async () => Promise.reject(new Error("a crash")) });
+	const t = await openTerminal(link);
+	assert.equal(link.isOpen(), false);
+	await t.close();
+});

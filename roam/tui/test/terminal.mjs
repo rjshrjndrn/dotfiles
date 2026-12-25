@@ -38,9 +38,14 @@ export async function openTerminal(link, extensionFactories = []) {
 			type(draft);
 		},
 	};
-	const { session } = terminal.runtime;
-	session.subscribe((event) => void events.push(event));
-	await session.bindExtensions({ uiContext, mode: "tui", onError: (e) => notices.push(`extension: ${e.error}`) });
+	const { runtime } = terminal;
+	// pi does the same for its first session and for each new one.
+	const bind = () => {
+		runtime.session.subscribe((event) => void events.push(event));
+		return runtime.session.bindExtensions({ uiContext, mode: "tui", onError: (e) => notices.push(`extension: ${e.error}`) });
+	};
+	runtime.setRebindSession(bind);
+	await bind();
 	await terminal.start();
 	/** The text in the editor after the screen drew it. */
 	const typed = () => {
@@ -48,10 +53,21 @@ export async function openTerminal(link, extensionFactories = []) {
 		return editor.getExpandedText();
 	};
 	const close = async () => {
-		await terminal.runtime.dispose();
+		await runtime.dispose();
 		rmSync(dir, { recursive: true, force: true });
 	};
-	return { ...terminal, session, notices, events, dir, type, typed, close };
+	return {
+		...{ ...terminal, notices, events, dir, type, typed, close },
+		get session() {
+			return runtime.session;
+		},
+		get agent() {
+			return runtime.session.agent;
+		},
+		get sessionManager() {
+			return runtime.session.sessionManager;
+		},
+	};
 }
 
 /** A select in /tree: the calls of pi's showTreeSelector, in its order. */

@@ -43,28 +43,38 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		back.push(text);
 		notice(why);
 	};
-	const onStart = (_event, ctx) => {
+	const onStart = ({ reason }, ctx) => {
 		ui = ctx.ui;
-		ui.setEditorComponent((tui, theme, keybindings) => new RoamEditor(tui, theme, keybindings, notice, back));
+		ui.setEditorComponent((tui, theme, keybindings) => {
+			const editor = new RoamEditor(tui, theme, keybindings, notice, back);
+			// pi itself fills the history of Up only at its start.
+			if (reason === "new")
+				for (const { message } of ctx.sessionManager.buildContextEntries())
+					if (message?.role === "user") editor.addToHistory(textOf(message));
+			return editor;
+		});
 	};
 	const roam = (api) => {
 		api.registerProvider("roam", { ...PROVIDER, streamSimple: noModel });
 		api.on("session_start", onStart);
 	};
 
-	const sessionManager = pi.SessionManager.inMemory(cwd);
-	const branches = new Branches(sessionManager);
-	const { key, entries, queue } = await read(link);
-	branches.add(key, entries.slice(0, historyEnd(entries)));
-	branches.show(key);
-
+	let now = await read(link);
+	const known = { told: new Map(), runs: new Map(), entries: new Set(), tree: false };
+	const { promise: moved, resolve: move } = Promise.withResolvers();
 	let agent;
 	let calls = 0;
 	const blocked = () => {
 		calls++;
 		return noModel();
 	};
+	/** pi calls it for its first session, and for the new one after a loss. */
 	const create = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
+		const { link, key, entries } = now;
+		const branches = new Branches(sessionManager);
+		branches.add(key, entries.slice(0, historyEnd(entries)));
+		branches.show(key);
+		apply(sessionManager, SESSION_MANAGER, notice);
 		const settingsManager = pi.SettingsManager.inMemory({
 			...{ compaction: { enabled: false }, retry: { enabled: false } },
 			...{ branchSummary: { skipPrompt: true }, quietStartup: true },
@@ -79,7 +89,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		const { modelRuntime, resourceLoader } = services;
 		for (const name of MODEL_CALLS) modelRuntime[name] = name.startsWith("stream") ? blocked : async () => blocked();
 		const [model] = modelRuntime.getAllModels("roam");
-		agent = new RoamAgent({ link, key, branches, model, sessionManager, notice, unanswered, giveBack });
+		const told = { notice, unanswered, giveBack, known, moved: move };
+		agent = new RoamAgent({ link, key, branches, model, sessionManager, ...told });
 		agent.streamFunction = blocked;
 		const session = new pi.AgentSession({
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
@@ -88,36 +99,61 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		joinRoam({ session, agent, link, notice });
 		return { session, services, extensionsResult: resourceLoader.getExtensions(), diagnostics: services.diagnostics };
 	};
+	const sessionManager = pi.SessionManager.inMemory(cwd);
 	const runtime = await pi.createAgentSessionRuntime(create, { cwd, agentDir, sessionManager });
+	const newSession = runtime.newSession.bind(runtime);
 	apply(runtime, RUNTIME, notice);
 	const dispose = runtime.dispose.bind(runtime);
+	// pi stops the run first, but here the run belongs to the session and other people watch it.
 	runtime.dispose = () => {
-		agent.leaving = true;
+		agent.end();
 		return dispose();
 	};
-	apply(sessionManager, SESSION_MANAGER, notice);
 	apply(pi.SessionManager, STATICS, notice);
 
+	/** Follows Roam. Only after pi drew the history, or the first changes show 2 times. */
+	const start = async () => {
+		const [{ link, key, queue }, mine] = [now, agent];
+		const texts = queue.map((text) => `"${text}"`).join(", ");
+		if (texts) notice(`Roam has ${queue.length} messages in its queue: ${texts}. Do not send them again.`);
+		const failed = (error) => mine.over || notice(`Roam does not send a branch: ${error.message}`);
+		try {
+			await mine.follow(key);
+		} catch {
+			return link.close(); // a screen that does not follow is as a loss
+		}
+		link.onMain(() => mine.checkMain());
+		mine.checkMain();
+		link.tree?.onBranches((list) => {
+			if (list.length === 0) return; // the plugin starts, and did not read the session yet
+			for (const { conversation, parent } of list) mine.follow(conversation, parent?.at).catch(failed);
+			mine.hasTree = true;
+		});
+	};
 	return {
-		...{ runtime, agent, sessionManager, services: runtime.services },
+		...{ runtime, start, read },
+		/** The refused model calls of all sessions. */
 		blockedCalls: () => calls,
 		/** The texts that Roam did not confirm and the editor did not show. */
 		unsent: () => [...unanswered.values(), ...back],
 		/** Resolves when another client moved the session to another branch. */
-		moved: agent.moved,
-		/** Follows Roam. Only after pi drew the history, or the first changes show 2 times. */
-		async start() {
-			const texts = queue.map((text) => `"${text}"`).join(", ");
-			if (texts) notice(`Roam has ${queue.length} messages in its queue: ${texts}. Do not send them again.`);
-			await agent.follow(key);
-			link.onMain(() => agent.checkMain());
-			agent.checkMain();
-			link.tree?.onBranches((list) => {
-				if (list.length === 0) return; // the plugin starts, and did not read the session yet
-				for (const { conversation, parent } of list)
-					agent.follow(conversation, parent?.at).catch((error) => notice(`Roam does not send a branch: ${error.message}`));
-				agent.hasTree = true;
-			});
+		moved,
+		lose() {
+			agent.end();
+			notice("The connection to Roam is lost. Trying again.");
+		},
+		/** The new screen after a loss, from what `read` gave. Only the editor text stays. */
+		async show(screen) {
+			now = screen;
+			const lost = [...unanswered.values()];
+			// Before the new session: from then on, an Enter goes to the new link.
+			unanswered.clear();
+			back.push(...lost);
+			await newSession();
+			notice("Connected again.");
+			const look = "They can still come. Look in the session before you send them again.";
+			if (lost.length > 0) notice(`Roam did not confirm ${lost.length} messages. ${look}`);
+			void start();
 		},
 	};
 }

@@ -42,7 +42,8 @@ test("leak: no model call from this machine, with a key in the environment and a
 		});
 	};
 	const terminal = await openTerminal(link, [other]);
-	const { session, services, notices } = terminal;
+	const { session, notices } = terminal;
+	const { services } = terminal.runtime;
 	const target = session.modelRuntime.getAllModels("other")[0];
 	const context = { messages: [{ role: "user", content: "SECRET WORDS", timestamp: 1 }] };
 
