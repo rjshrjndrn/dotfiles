@@ -11,6 +11,8 @@ PRINT="This text was in the editor:"
 # Not a mise shim: with this empty home, each call of a shim takes much time.
 tmux=$(type -ap tmux | grep -v /mise/shims/ | head -1)
 tm() { "$tmux" -S "$work/tmux" -f /dev/null "$@"; }
+# The next start needs the end of the old server.
+tm_end() { local pid; pid=$(tm display -p '#{pid}'); tm kill-server; while kill -0 "$pid" 2>/dev/null; do sleep 0.05; done; }
 key() { tm send-keys -t demo "$@"; }
 screen() { tm capture-pane -p -t demo 2>/dev/null; }
 result() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; fail=1; [ -z "$3" ] || screen | grep -v '^ *$' | tail -"$3"; fi; }
@@ -122,7 +124,7 @@ hasnt "Working" || gone "idle again" "Working"
 result $? "Roam has the prompts, without the 2 withdrawn texts"
 key '/quit' Enter; see "quit" "EXIT 0"
 calls=$(screen | grep -o 'local model calls = [0-9]*')
-tm kill-server
+tm_end
 
 [ "$calls" = "local model calls = 0" ]; result $? "no model call"
 echo "$calls"
@@ -131,12 +133,12 @@ echo "== a start without a session id"
 for answer in 9 ''; do
 	start list; see "the list" "1. Renamed · "; has "2. for the new one · "; result $? "the list has both sessions" 20
 	key "$answer" Enter; see "the answer '$answer': the program ends" "EXIT 1"; see "it says why" "This is not a number of the list."
-	tm kill-server
+	tm_end
 done
-start list; see "the list" "1. Renamed · "; key C-c; see "Ctrl+C in the list: the program ends" "EXIT 1"; tm kill-server
+start list; see "the list" "1. Renamed · "; key C-c; see "Ctrl+C in the list: the program ends" "EXIT 1"; tm_end
 start list; see "the list" "1. Renamed · "; key 1 Enter; see "the session is drawn" "FIVE: an answer after the stop."
 key '/quit' Enter; see "the id of the session at the exit" "Session: $(. "$CONN"; echo "$SESSION")"
-tm kill-server
+tm_end
 
 echo "== a lost connection"
 # network: takes the network of the terminal away, or gives it back
@@ -196,7 +198,7 @@ network; see "the last cut" "The connection to Roam is lost. Trying again."
 key Escape; see "Esc in the cut" "No connection to Roam."
 key '/quit' Enter; see "/quit in the cut" "EXIT 0"
 see "no model call in all these sessions" "local model calls = 0"
-tm kill-server
+tm_end
 network
 
 start; see "start again" "SEVEN: the last answer."
@@ -205,7 +207,7 @@ kill -HUP "$server"
 see "a refusal of Roam: the program ends" "EXIT 1"
 see "a refusal of Roam: it says why" "Roam closed the connection. Check --url and PI_ROAM_TOKEN."
 see "a refusal of Roam: the draft is in the print" "$PRINT"
-tm kill-server
+tm_end
 kill "$server"; wait "$server" 2>/dev/null; server=
 
 echo "== the user's keys (--pi-dir)"
@@ -228,14 +230,14 @@ wait "$compact"; result $? "the other client gets its answer"
 hasnt "Session Tree"; result $? "that Esc does not count for the tree" 20
 agent=$(ls -d "${TMPDIR:-/tmp}/$(screen | grep -o 'pi-roam-tui-[A-Za-z0-9]*' | tail -1)/agent")
 [ -s "$agent/keybindings.json" ] && ! grep -rqs -e sk-false-key -e his "$agent" && [ ! -e "$work/ran" ]; result $? "nothing else of his folder is here"
-key '/quit' Enter; see "quit" "EXIT 0"; tm kill-server
+key '/quit' Enter; see "quit" "EXIT 0"; tm_end
 # With his keys, no key shows the thinking. This key tells the state at the start.
 echo '{"app.thinking.toggle":["ctrl+y"]}' >"$his/keybindings.json"
 start; see "history drawn" "THREE: the third answer."; key C-y; see "the thinking was hidden" "Thinking blocks: visible"
-key '/quit' Enter; see "quit" "EXIT 0"; tm kill-server; ext=
+key '/quit' Enter; see "quit" "EXIT 0"; tm_end; ext=
 start; see "history drawn" "THREE: the third answer."; key C-t; see "without --pi-dir it was visible" "Thinking blocks: hidden"
-key '/quit' Enter; see "quit" "EXIT 0"; tm kill-server
-ext="--pi-dir $work/none"; start; see "a wrong folder: the program ends" "EXIT 1"; see "it says why" "No keybindings.json and no settings.json in"; tm kill-server; ext=
+key '/quit' Enter; see "quit" "EXIT 0"; tm_end
+ext="--pi-dir $work/none"; start; see "a wrong folder: the program ends" "EXIT 1"; see "it says why" "No keybindings.json and no settings.json in"; tm_end; ext=
 kill "$server"; wait "$server" 2>/dev/null; server=
 
 echo "== a server with the tree plugin"
@@ -280,18 +282,18 @@ key '/clone' Enter; see "/clone: pi tells it" "Cloned to new session"; see "/clo
 
 key '/quit' Enter; see "quit" "EXIT 0"
 see "no model call" "local model calls = 0"
-tm kill-server
+tm_end
 
 start reader; see "a reader: the history is drawn" "TWO: the second answer."
 state=$(peer state); key 'not allowed' Enter; refused "a reader sends" "you may only read this session"
-tm kill-server
+tm_end
 
 start; see "attach again: the active branch" "TWO: the second answer."
 key 'not sent yet'; until_ok typed 'not sent yet'
 peer move; see "move by another client: the program ends" "EXIT 1"
 see "move by another client: it says why" "Another client moved the session. Start again."
 see "move by another client: the draft is in the print" "$PRINT"
-tm kill-server
+tm_end
 kill "$server"; wait "$server" 2>/dev/null; server=
 
 echo "== the user's own footer.ts and tmux-attention.ts"
@@ -306,7 +308,7 @@ key 'mine' Enter; see "an own run" "ONE: the first answer."; states "start runni
 peer send "of another client"; see "a run of another client" "TWO: the second answer."; states "running done" "a run of another client"
 key '/quit' Enter; see "quit" "EXIT 0"; states "exit" "quit"
 see "no model call" "local model calls = 0"
-tm kill-server
+tm_end
 start; see "start again" "TWO: the second answer."; kill -HUP "$server"; see "a refusal of Roam: the program ends" "EXIT 1"
 states "start exit" "an end by the program"
 exit $fail
