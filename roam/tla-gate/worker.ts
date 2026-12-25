@@ -92,7 +92,8 @@ export default defineFacet((host) => {
 				if (!translate && call.name !== "edit" && call.name !== "write") return;
 				const path = await place(args.path ?? ".", api, ctx);
 				// `edit` tries other spellings of a path that does not exist, and the gate would not see the file.
-				if (call.name === "edit" && !existsSync(path)) return { block: "Write the path exactly as it is on disk." };
+				if (call.name === "edit" && !existsSync(path))
+					return { block: `No file at ${path}. Write the path exactly as it is on disk.` };
 
 				// No `await` from here to the end: with one, a call of another conversation passes between the decision and
 				// the lock (model/RoamGate-bugSplit.cfg).

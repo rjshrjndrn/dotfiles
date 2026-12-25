@@ -289,6 +289,9 @@ test("each way to write the path of a guarded file is blocked", async (t) => {
 	];
 	for (const path of paths) await say([edit(path)]);
 	for (const file of files) assert.equal(read(file), "old", file);
+	const missing = await say([edit("it's/f.ts"), edit("nope.ts")]);
+	for (const [n, path] of ["it's/f.ts", "nope.ts"].entries())
+		assert.ok(missing[n]!.text.includes(`No file at ${join(root, path)}. Write the path exactly as it is on disk.`), missing[n]!.text);
 	for (const path of paths.filter((path) => !/my\u00a0|c d|it's|@src/.test(path))) await say([write(path)]); // the other 4 are new files
 	for (const file of files) assert.equal(read(file), "old", file);
 });
