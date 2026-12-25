@@ -122,7 +122,7 @@ test("a part with each set of its characters in URL form, 1 or 2 times, cut at e
 					}
 			}
 	const both = [{ name: "SHORT", value: "FAKE-abcd" }, { name: "LONG", value: "FAKE-abcd/efgh" }];
-	assert.deepEqual(cleanResult(lib, { output: [{ type: "text", text: "FAKE-abcd%2Fefgh FAKE-abcd%2Fx" }] } as never, both), { output: [{ type: "text", text: "[sec:LONG] [sec:SHORT]%2Fx" }] });
+	assert.deepEqual(cleanResult(lib, { output: [{ type: "text", text: "FAKE-abcd%252Fefgh FAKE-abcd%2Fx FAKE-abcdFAKE-abcd%2Fefgh" }] } as never, both), { output: [{ type: "text", text: "[sec:LONG] [sec:SHORT]%2Fx [sec:SHORT][sec:LONG]" }] });
 	const clean = cleaner(lib, () => K);
 	assert.equal(clean.push("100% 5%2B5 %41"), "100% 5%2B5 %41", "a code that is not in a value does not wait or change");
 });
