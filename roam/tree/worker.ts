@@ -1,23 +1,31 @@
 // The tree on the session's worker. A branch is a Durable fork without an owner; the active branch is the agent's `main`.
-// ../model/TreeMove.tla has the steps of `move` and the reasons for their order. At the end: the 2 sides of a copy.
+// ../model/TreeMove.tla has the steps of `move` and the reasons for their order. The question after it is in summary.ts.
+// At the end: the 2 sides of a copy.
 import {
 	allow,
 	BACKGROUND_CONTEXT,
 	type Context,
 	constant,
+	contribute,
 	defineFacet,
 	deny,
+	int,
 	invalid,
+	method,
+	obj,
+	opt,
 	PluginError,
 	type Static,
+	str,
 	until,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { ConversationKey, conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { admitBySessionAccess, type EntryRecord, InboxDoc, LiveDoc } from "@earendil-works/pi-roam/v1/worker";
-import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
-import { BranchList, Fill, Move, Source, Tree } from "./contract.ts";
+import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { BranchList, Fill, Source, Summary, Tree } from "./contract.ts";
 import { treePlugin } from "./plugin.ts";
+import { Summaries } from "./summary.ts";
 
 const LIVE = ["pending", "running", "sleeping", "waiting", "completing"] as const;
 const OWNERLESS = { ownership: { kind: "ownerless" } } as const;
@@ -38,10 +46,21 @@ async function all<T>(scan: (cursor: never) => Promise<Page<T>>): Promise<T[]> {
 
 const busy = (what: string) => new PluginError(treePlugin.id("busy"), `The session is busy: ${what}.`);
 
+/** `ask`: the id of the question after the move; none without it. */
+const Move = method(obj({ ask: opt(str()), from: ConversationKey, at: opt(int({ min: 1 })) }), ConversationKey);
 /** Exists 1 time in the session. Roam makes the object of `Tree` for each person, and all persons need the same list. */
 const Branches = treePlugin.local("branches", { version: 1, params: {}, members: { list: BranchList, move: Move } });
 
 export default defineFacet((host) => {
+	const summaries = new Summaries();
+	contribute(host, treePlugin.id("summaries"), (self) => {
+		self.contribute(HarnessPlugins, [summaries.extension]);
+		// After a new load of the plugin, the calls of the old one add nothing.
+		self.open(
+			async () => summaries,
+			() => void summaries.moved(undefined),
+		);
+	});
 	host.serve(Branches, (_params, self) => {
 		const harness = self.registry(SessionHarness);
 		const settings = self.registry(SessionSettings);
@@ -69,7 +88,7 @@ export default defineFacet((host) => {
 
 		return {
 			list: self.derive([branches], ([list]) => list),
-			move: async ({ from, at }, ctx) => {
+			move: async ({ ask, from, at }, ctx) => {
 				const { durable, objects } = await open(ctx);
 				// The check and the fork are 1 commit: no run can start between them.
 				const conversation = await durable.commit(async (tx) => {
@@ -94,12 +113,13 @@ export default defineFacet((host) => {
 						throw invalid("args", `tree: no entry ${at} in conversation ${from}`);
 
 					// Ids are unique in a session, so 2 branches with the same newest entry have the same history.
-					for (const id of [source, ...top]) if ((await tx.latestEntryId(id)) === at) return conversationKey(id);
-					const made =
-						at === undefined
-							? await tx.createConversation(OWNERLESS)
-							: await tx.forkConversation(source, at as never, OWNERLESS);
-					return conversationKey(made.id);
+					const leaf = await tx.latestEntryId(main);
+					let to: typeof main | undefined;
+					for (const id of [source, ...top]) if (to === undefined && (await tx.latestEntryId(id)) === at) to = id;
+					to ??= (at === undefined ? await tx.createConversation(OWNERLESS) : await tx.forkConversation(source, at as never, OWNERLESS)).id;
+					const active = () => (settings.value?.known ? conversationId(settings.value.main) : undefined);
+					summaries.moved(ask === undefined ? undefined : { id: ask, from: main, leaf, to, at: at as never, main: active });
+					return conversationKey(to);
 				}, ctx);
 				await refresh(ctx);
 				const agent = withTicks(objects?.agent, "configure");
@@ -117,6 +137,30 @@ export default defineFacet((host) => {
 			return { branches: () => self.derive([list], ([value]) => value), move: (target, ctx) => move(target, ctx) };
 		},
 		{ admit: admitBySessionAccess(Tree) },
+	);
+	host.serve(
+		Summary,
+		(_params, _principal, _admitted, self) => {
+			const { move } = self.get(Branches, {});
+			const harness = self.registry(SessionHarness);
+			const durable = async (ctx: Context) => {
+				const found = await until(harness, (value) => value !== undefined, ctx);
+				if (found === undefined) throw busy("it starts");
+				return found.durable;
+			};
+			return {
+				ready: () => constant(true),
+				move: ({ id, ...target }, ctx) => move({ ask: id, ...target }, ctx),
+				// Not with `ctx` for the call: the end of the caller's link must not end it.
+				start: async (question, ctx) => summaries.start(question, await durable(ctx), BACKGROUND_CONTEXT),
+				ended: async ({ id, to, at }, ctx) => summaries.ended({ id, to: conversationId(to), at: at as never }, await durable(ctx), ctx),
+				cancel: async ({ id }) => {
+					summaries.cancel(id);
+					return null;
+				},
+			};
+		},
+		{ admit: admitBySessionAccess(Summary) },
 	);
 	host.serve(
 		Source,

@@ -32,6 +32,36 @@ export const Tree = treePlugin.remote("tree", {
 	},
 });
 
+/** The kind of the entry with a summary. `data`: `{ id, summary, usage }`, with the `id` of its question. */
+export const SUMMARY = treePlugin.id("summary");
+/** The end of a question. `why`: the reason for no summary. */
+export const End = obj({ done: bool(), why: opt(str()) });
+
+/**
+ * The summary of the branch that a move leaves. `id` names the move and its question; the caller makes it. A contract of
+ * its own: a change of `Tree` would take `/tree` from each older terminal.
+ */
+export const Summary = treePlugin.remote("summary", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	state: { ready: bool() },
+	methods: {
+		/** `move` of `Tree`, and the question after it. */
+		move: method(obj({ id: str({ min: 1, max: 100 }), from: ConversationKey, at: opt(int({ min: 1 })) }), ConversationKey),
+		/** Calls the model of the new branch and adds 1 entry there, at `at`. Answers at the end, only 1 call for an id. */
+		start: method(obj({ id: str(), instructions: opt(str({ max: 20_000 })) }), End),
+		/** For a lost answer: the end of the question. One that did not start never starts after this. */
+		ended: method(obj({ id: str(), to: ConversationKey, at: opt(int({ min: 1 })) }), End),
+		cancel: method(obj({ id: str() })),
+	},
+	ticks: {
+		read: { gives: ["ready"] },
+		configure: { gives: ["read", "move", "start", "ended", "cancel"] },
+	},
+});
+
 /**
  * Copies a session up to entry `at` of `conversation` into a new session beside it. `input` is that of a new session.
  * The errors `forbidden` and `invalid` tell that nothing was made. After another error, look in the list of sessions.

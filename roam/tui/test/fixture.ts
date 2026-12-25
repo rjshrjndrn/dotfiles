@@ -2,7 +2,7 @@
 // As a program, for demo.sh: `fixture.ts [tree]` starts it without or with the tree plugin, writes the address and the tokens to the file CONN (mode 0600) and ends on SIGTERM.
 // The terminal gets the address of a proxy: SIGUSR2 takes its network away and gives it back; after SIGHUP, its token is wrong;
 // after SIGALRM, the answers of the server do not come, until the next cut.
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -37,6 +37,12 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	const requests = join(folder, "requests");
 	process.env.ROAMTUI_REQUESTS = requests;
 	process.env.ROAMTUI_COMPACT = String(compactMs);
+	const answers = (process.env.ROAMTUI_SUMMARY = join(folder, "summary"));
+	/** What the calls for a branch summary get from now on: `text` or `error` after `ms`, or `hang`: nothing. */
+	const summary = (answer: { text?: string; error?: string; ms?: number; hang?: boolean }) => writeFileSync(answers, JSON.stringify(answer));
+	summary({});
+	/** The calls for a branch summary until now: `{ pid, model, cacheRetention, reasoning, system, text }`. */
+	const summaries = () => (existsSync(`${answers}.calls`) ? readFileSync(`${answers}.calls`, "utf8").trim().split("\n").map((call) => JSON.parse(call)) : []);
 	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER, ...plugins] }, context);
 	const owner = await machineOwner(server, context);
 	const { pi, model, session } = await server.host.root(async (ctx) => {
@@ -77,7 +83,7 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	/** What a plugin of the server can do. */
 	const asServer = <T>(work: Parameters<typeof server.host.root<T>>[0]) => server.host.root(work, context);
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, remove, guest, page, pi, model, session, requests, asServer, close };
+	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, remove, guest, page, pi, model, session, requests, summary, summaries, asServer, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */
