@@ -68,6 +68,9 @@ pi-lsp-gen: ## Write lsp.servers in pi settings.json from omp-lib/lsp-servers.to
 sk-test: ## Run sk SSH key loader tests (temp HOME, real gopass store untouched)
 	@zsh/tests/test_sk.sh
 
+secrets-test: ## Run tests for secrets in pi, opencode, claude, mise (temp HOME)
+	@zsh/tests/test_secrets.sh
+
 kk-test: ## Run kk kubeconfig loader and Tab tests (temp HOME, real gopass store untouched)
 	@zsh/tests/test_kk.sh
 

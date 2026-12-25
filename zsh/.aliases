@@ -710,6 +710,33 @@ alias lcsh='limactl shell'
 # Mise
 ###############################################################################
 
+# Secrets for some tools: they are in gopass (files/shell.sh), not in the shell.
+# Each tool gets only the variables that match its pattern.
+function _with_secrets() {
+  local names=$1 s
+  shift
+  # /dev/tty: gopass asks for the PIN there, and piped input would overwrite the entry
+  s=$(gopass cat files/shell.sh </dev/tty) || return 1
+  (
+    eval "$(print -r -- $s | grep -E "^export ($names)=")"
+    command "$@"
+  )
+}
+function pi() { _with_secrets 'EXA_API_KEY|APCA_[A-Z_]+' pi "$@" }
+function opencode() { _with_secrets 'EXA_API_KEY|CONTEXT7_API_KEY|OPENCODE_API_KEY' opencode "$@" }
+function claude() { _with_secrets 'EXA_API_KEY|CONTEXT7_API_KEY' claude "$@" }
+# keep the function that `mise activate` made; the check makes a second load safe
+if (( $+functions[mise] && ! $+functions[_mise_activate] )); then
+  functions -c mise _mise_activate
+  function mise() {
+    case $1 in
+      install|i|upgrade|up|use|u) _with_secrets MISE_GITHUB_TOKEN mise "$@" ;;
+      *) _mise_activate "$@" ;;
+    esac
+  }
+fi
+# End of secrets
+
 alias mc='vim ~/.config/mise/config.toml'
 alias muu='mise up'
 alias mug='mise use -g'
