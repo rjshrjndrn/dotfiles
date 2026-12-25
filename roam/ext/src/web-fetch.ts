@@ -13,15 +13,15 @@ const ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"'
 const INLINE = /^(a|abbr|b|bd[io]|big|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|q|r[bpt]|ruby|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)$/i;
 // No part can fail (`$`, `{0,1000}` and then all up to `>`): linear time and a small stack, also for a hostile page.
 const ATTRIBUTES = `(?:=\\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>=]+|=){0,1000}[^>]*`;
-const TOKEN = new RegExp(`<!--[^]*?(?:-->|$)|<(script|style)(?=[\\s/>])${ATTRIBUTES}(?:>[^]*?(?=</\\1|$)|$)|<(?=[a-z/!?])/?(?<name>[a-z][^\\s/>]*)?${ATTRIBUTES}(?:(?<link>(?<=</a)>(?=<a[\\s>]))|>|$)`, "gi");
+const TOKEN = new RegExp(`<!--[^]*?(?:-->|(?<open>$))|<(?<raw>script|style)(?=[\\s/>])${ATTRIBUTES}(?:>|$)[^]*?(?:(?=</\\k<raw>)|(?<open>$))|<(?=[a-z/!?])/?(?<name>[a-z][^\\s/>]*)?${ATTRIBUTES}(?:(?<link>(?<=</a)>(?=<a[\\s>]))|>|(?<open>$))`, "gi");
 
 // shortcut: tag strip, no Markdown; upgrade if pages read badly.
 function plain(html: string) {
 	let pre = false;
 	return html
 		.replace(TOKEN, (token, ...found) => {
-			const { name, link } = found.at(-1);
-			if (found.at(-3) + token.length === html.length && !token.endsWith(">")) return OPEN;
+			const { name, link, open } = found.at(-1);
+			if (open === "") return OPEN;
 			if (/^pre$/i.test(name)) pre = token[1] !== "/";
 			if (link && !pre) return " "; // the links of a menu
 			return !name || INLINE.test(name) ? "" : "\n";

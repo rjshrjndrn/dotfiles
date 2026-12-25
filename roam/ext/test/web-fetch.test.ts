@@ -29,9 +29,6 @@ const PAGES: Record<string, Page> = {
 	"/none": ["", TEXT],
 	"/empty": ["text/plain", "", 204],
 	"/html": html(PAGE),
-	"/open-script": html("<p>A</p><script>var secret"),
-	"/open-comment": html("<p>A</p><!-- b > c"),
-	"/open-tag": html('<p>A</p><a href="secret'),
 	"/charset-text": ["text/html", "<p>charset=iso-8859-1 é</p>"],
 	"/attribute": html('<p>A</p><a title="<script>">B</a><input value=\'<style> <!--\'><p>C</p><i data-x = "a > b">D</i><p title=it\'s>E</p>'),
 	"/custom": html("<p>A</p><script-loader src=a>B</script-loader><style-guide>C</style-guide>"),
@@ -128,9 +125,6 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 		["/none", TEXT],
 		["/empty", ""],
 		["/html", PAGE_TEXT],
-		["/open-script", `A\n${OPEN}`],
-		["/open-comment", `A\n${OPEN}`],
-		["/open-tag", `A\n${OPEN}`],
 		["/charset-text", "charset=iso-8859-1 é"],
 		["/attribute", "A\nB\nC\nD\nE"],
 		["/custom", "A\nB\nC"],
@@ -165,6 +159,18 @@ test("web_fetch: no character inside a word or in code", async () => {
 	for (const [lang, code] of Object.entries(CODE)) {
 		PAGES["/code"] = html(await codeToHtml(code, { lang, theme: "github-dark" }));
 		assert.equal(await get("/code"), code, lang);
+	}
+});
+
+test("web_fetch: what only the end of the page closes gives a line", async () => {
+	for (const end of ["", "\n", "</body></html>"])
+		for (const open of ["<!-- b", "<script>b", "<style>b", '<a href="b>c</a>', "<a title='b>c</a>", "<a href"]) {
+			PAGES["/open"] = html(`<p>A</p>${open}${open === "<a href" ? end.trim().slice(0, -1) : end}`);
+			assert.equal(await get("/open"), `A\n${OPEN}`, open + end);
+		}
+	for (const closed of ["<!-- b -->", "<script>b</script>", '<a href="b>c">', "<a title='b>c'>"]) {
+		PAGES["/open"] = html(`<p>A</p>${closed}`);
+		assert.equal(await get("/open"), "A", closed);
 	}
 });
 
