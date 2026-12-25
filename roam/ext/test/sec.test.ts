@@ -41,13 +41,24 @@ test("the cleaner: a value cut at each place over 3 chunks", () => {
 	}
 });
 
+test("the cleaner: each form of a value, cut at each place", () => {
+	for (const value of [V, ODD])
+		for (const form of redact.forms(value))
+			for (let i = 0; i <= form.length; i++) assert.equal(through([form.slice(0, i), form.slice(i)], [{ name: "K", value }]).join(""), "[sec:K]", `${form} cut at ${i}`);
+});
+
 test("the cleaner: what Roam removes from the output later does not join a value again", () => {
 	const K = [{ name: "K", value: V }];
 	const [a, b] = [V.slice(0, 9), V.slice(9)];
-	for (const between of ["\x1b[01;31m\x1b[K", "\x1b]0;title\x07", "\x1b(B", "\x00", "\r", "\ufff9"]) {
+	for (const between of ["\x1b[01;31m\x1b[K", "\x1b]0;a title of a window\x07", "\x1b(B", "\x00", "\r", "\ufff9"]) {
 		const text = `${a}${between}${b}.`;
 		for (let i = 0; i <= text.length; i++) assert.equal(through([text.slice(0, i), text.slice(i)], K).join(""), "[sec:K].", JSON.stringify([between, i]));
 	}
+});
+
+test("the cleaner: an escape sequence without its end does not hide the end of a value from it", () => {
+	const value = "FAKE-value///";
+	assert.equal(through(["FAKE-value\x1b///"], [{ name: "K", value }]).join(""), "[sec:K]");
 });
 
 test("the copy of Roam's `sanitizeOutput` does the same", () => {
