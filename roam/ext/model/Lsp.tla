@@ -12,6 +12,9 @@
    - After a close, the server takes the text from the disk.
    - A question whose file is closed before the answer can come back empty.
    - A killed worker leaves no server: Roam's daemon ends it.
+   - A server reads the disk at some time of its start. The worst case is the
+     earliest one.
+   - Each server ends when its input closes. The port kills it after a limit.
 
    Always:
    - Truth: a result that makes a claim (findings or "no finding")
@@ -29,7 +32,9 @@
    - Again (only with a server that answers): an edit that starts after the
      port knows of the last death makes a claim.
 
-   Not here, tested only: the count of failed starts, the text of a result. *)
+   Not here, tested only: the count of failed starts, the limit of 4 servers,
+   the text of a result, the new port of a reload (its first server can start
+   before the last one of the old port has ended). *)
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANTS MaxBash, MaxDeath, MaxStop, MaxAlone,
@@ -39,6 +44,8 @@ CONSTANTS MaxBash, MaxDeath, MaxStop, MaxAlone,
           Close,   \* FALSE: the file stays open after the question
           Turn,    \* FALSE: 2 edits can have a file open at the same time
           Notice,  \* FALSE: the server is not told of an edited file
+          Queue,   \* FALSE: an edit during a start tells nobody
+          Wait,    \* FALSE: a start does not wait for the end of the last server
           Atomic,  \* FALSE: an await between "no process" and the start
           Sweep    \* FALSE: a reload forgets a server that is starting
 
@@ -55,7 +62,8 @@ Not  == [kind |-> "notChecked"]
     up = TRUE, proc = "none", gen = 0, busy = 0,
     res = [e \in Edit |-> None], wrote = [e \in Edit |-> 0],
     \* the machine and the server
-    spawning = {}, alive = {}, said = <<>>, back = {},
+    \* `late`: the notices for a server that starts. `ending`: its input is closed.
+    spawning = {}, alive = {}, ending = {}, said = <<>>, late = <<>>, back = {},
     seen = [f \in File |-> 0], open = {}, twice = FALSE,
     deaths = 0, lastDeath = [e \in Edit |-> 0];
 
@@ -87,11 +95,15 @@ Not  == [kind |-> "notChecked"]
       wrote[self] := disk[target[self]]; lastDeath[self] :=
         IF proc \in {"starting", "ready"} /\ gen \notin alive \cup spawning THEN -1 ELSE deaths;
    \* The awaits before the server is known: folder, path, root.
-   look: either { skip } or { giveUp() };
+   \* The machine can refuse the path: then nobody can tell the server.
+   look: either { skip } or { giveUp() }
+         or { await up /\ Late; res[self] := Not; last[target[self]] := "untold"; goto done };
    \* No await: the notice, then find or start the server.
    find: if (~up) { goto done }
       else {
         if (proc = "ready" /\ Notice) { said := Tell(<<[m |-> "notice", f |-> target[self]]>>) };
+        if (proc = "starting" /\ Notice /\ Queue) {
+          late := Append(late, [m |-> "notice", f |-> target[self]]) };
         if (~Waits(self)) { goto done }
         else if (proc \notin {"none", "dead"}) { mine := gen; goto ready }
         else if (Atomic) { mine := gen + 1; start(); goto ready };
@@ -105,7 +117,11 @@ Not  == [kind |-> "notChecked"]
          or { await ~up; goto done }
          or { await mine # gen \/ proc = "dead"; res[self] := Not; goto done }
          or { giveUp(); goto done };
-   read: either { text := disk[target[self]] } or { giveUp(); goto free };
+   \* The port ends a server that did not answer the last questions.
+   read: either { text := disk[target[self]] } or { giveUp(); goto free }
+         or { await up /\ mine = gen /\ proc = "ready" /\ Late;
+              res[self] := IF Waits(self) THEN Not ELSE res[self];
+              proc := "dead"; ending := ending \cup ({gen} \cap alive); goto free };
    \* No await: the open and the question.
    ask: if (~up) { goto done }
         else if (mine # gen \/ proc = "dead") { res[self] := Not; goto free }
@@ -128,13 +144,13 @@ Not  == [kind |-> "notChecked"]
   \* The start of a process, and its first answer. Not fair: it can hang.
   process (starter = 11) {
    st: while (TRUE) {
-      either { with (g \in spawning) {
+      either { await ending = {} \/ ~Wait; with (g \in spawning) {
           spawning := spawning \ {g};
           \* The program is not there, or the port ended before it was.
-          either { await ~Answers; if (g = gen /\ up) { proc := "dead" } }
-          or { if (up \/ ~Sweep) { alive := alive \cup {g} } } } }
+          either { await ~Answers; if (g = gen /\ up) { proc := "dead"; late := <<>> } }
+          or { if (up \/ ~Sweep) { alive := alive \cup {g}; seen := disk } } } }
       or { await up /\ proc = "starting" /\ gen \in alive;
-           proc := "ready"; said := <<>>; back := {}; open := {}; seen := disk };
+           proc := "ready"; said := late; late := <<>>; back := {}; open := {} };
       }
   }
 
@@ -176,24 +192,30 @@ Not  == [kind |-> "notChecked"]
   \* A death, and then the port hears of it.
   process (death = 15) {
    de: while (deaths < MaxDeath) {
-      with (g \in alive) { alive := alive \ {g} }; deaths := deaths + 1 }
+      with (g \in alive) { alive := alive \ {g}; ending := ending \ {g} }; deaths := deaths + 1 }
   }
   fair process (exit = 16) {
    ex: while (TRUE) {
       await up /\ proc \in {"starting", "ready"} /\ gen \notin alive /\ gen \notin spawning;
-      proc := "dead" }
+      proc := "dead"; late := <<>> }
+  }
+
+  \* The end of a server whose input is closed, or the kill after the limit.
+  fair process (end = 18) {
+   en: while (TRUE) { with (g \in ending) { ending := ending \ {g}; alive := alive \ {g} } }
   }
 
   \* A stop or a reload of the plugin. The port ends the server that it has;
   \* the starter ends one that comes later. After a kill, the daemon does it.
   process (stop = 17) variables s = 0; {
    so: while (s < MaxStop) {
-      s := 1; up := FALSE; alive := alive \ {gen} }
+      s := 1; up := FALSE; ending := ending \cup ({gen} \cap alive) }
   }
 } *)
 \* BEGIN TRANSLATION
 VARIABLES pc, target, disk, last, up, proc, gen, busy, res, wrote, spawning, 
-          alive, said, back, seen, open, twice, deaths, lastDeath
+          alive, ending, said, late, back, seen, open, twice, deaths, 
+          lastDeath
 
 (* define statement *)
 Waits(e) == res[e] = None
@@ -206,10 +228,10 @@ Late == ~Answers
 VARIABLES mine, text, asked, work, a, b, s
 
 vars == << pc, target, disk, last, up, proc, gen, busy, res, wrote, spawning, 
-           alive, said, back, seen, open, twice, deaths, lastDeath, mine, 
-           text, asked, work, a, b, s >>
+           alive, ending, said, late, back, seen, open, twice, deaths, 
+           lastDeath, mine, text, asked, work, a, b, s >>
 
-ProcSet == (Edit) \cup {11} \cup {12} \cup {13} \cup {14} \cup {15} \cup {16} \cup {17}
+ProcSet == (Edit) \cup {11} \cup {12} \cup {13} \cup {14} \cup {15} \cup {16} \cup {18} \cup {17}
 
 Init == (* Global variables *)
         /\ target \in {[e \in Edit |-> "F"], [e \in Edit |-> IF e = 1 THEN "F" ELSE "O"]}
@@ -223,7 +245,9 @@ Init == (* Global variables *)
         /\ wrote = [e \in Edit |-> 0]
         /\ spawning = {}
         /\ alive = {}
+        /\ ending = {}
         /\ said = <<>>
+        /\ late = <<>>
         /\ back = {}
         /\ seen = [f \in File |-> 0]
         /\ open = {}
@@ -249,6 +273,7 @@ Init == (* Global variables *)
                                         [] self = 14 -> "ba"
                                         [] self = 15 -> "de"
                                         [] self = 16 -> "ex"
+                                        [] self = 18 -> "en"
                                         [] self = 17 -> "so"]
 
 write(self) == /\ pc[self] = "write"
@@ -259,30 +284,41 @@ write(self) == /\ pc[self] = "write"
                /\ lastDeath' = [lastDeath EXCEPT ![self] = IF proc \in {"starting", "ready"} /\ gen \notin alive \cup spawning THEN -1 ELSE deaths]
                /\ pc' = [pc EXCEPT ![self] = "look"]
                /\ UNCHANGED << target, up, proc, gen, busy, res, spawning, 
-                               alive, said, back, seen, open, twice, deaths, 
-                               mine, text, asked, work, a, b, s >>
+                               alive, ending, said, late, back, seen, open, 
+                               twice, deaths, mine, text, asked, work, a, b, s >>
 
 look(self) == /\ pc[self] = "look"
               /\ \/ /\ TRUE
-                    /\ res' = res
+                    /\ pc' = [pc EXCEPT ![self] = "find"]
+                    /\ UNCHANGED <<last, res>>
                  \/ /\ Waits(self) /\ up /\ Late
                     /\ res' = [res EXCEPT ![self] = IF Take = "empty"
                                                     THEN [kind |-> "claim", scope |-> Scope, id |-> 0, ver |-> -1, other |-> TRUE]
                                                     ELSE Not]
-              /\ pc' = [pc EXCEPT ![self] = "find"]
-              /\ UNCHANGED << target, disk, last, up, proc, gen, busy, wrote, 
-                              spawning, alive, said, back, seen, open, twice, 
-                              deaths, lastDeath, mine, text, asked, work, a, b, 
-                              s >>
+                    /\ pc' = [pc EXCEPT ![self] = "find"]
+                    /\ last' = last
+                 \/ /\ up /\ Late
+                    /\ res' = [res EXCEPT ![self] = Not]
+                    /\ last' = [last EXCEPT ![target[self]] = "untold"]
+                    /\ pc' = [pc EXCEPT ![self] = "done"]
+              /\ UNCHANGED << target, disk, up, proc, gen, busy, wrote, 
+                              spawning, alive, ending, said, late, back, seen, 
+                              open, twice, deaths, lastDeath, mine, text, 
+                              asked, work, a, b, s >>
 
 find(self) == /\ pc[self] = "find"
               /\ IF ~up
                     THEN /\ pc' = [pc EXCEPT ![self] = "done"]
-                         /\ UNCHANGED << proc, gen, busy, spawning, said, mine >>
+                         /\ UNCHANGED << proc, gen, busy, spawning, said, late, 
+                                         mine >>
                     ELSE /\ IF proc = "ready" /\ Notice
                                THEN /\ said' = Tell(<<[m |-> "notice", f |-> target[self]]>>)
                                ELSE /\ TRUE
                                     /\ said' = said
+                         /\ IF proc = "starting" /\ Notice /\ Queue
+                               THEN /\ late' = Append(late, [m |-> "notice", f |-> target[self]])
+                               ELSE /\ TRUE
+                                    /\ late' = late
                          /\ IF ~Waits(self)
                                THEN /\ pc' = [pc EXCEPT ![self] = "done"]
                                     /\ UNCHANGED << proc, gen, busy, spawning, 
@@ -305,9 +341,9 @@ find(self) == /\ pc[self] = "find"
                                                                           busy, 
                                                                           spawning, 
                                                                           mine >>
-              /\ UNCHANGED << target, disk, last, up, res, wrote, alive, back, 
-                              seen, open, twice, deaths, lastDeath, text, 
-                              asked, work, a, b, s >>
+              /\ UNCHANGED << target, disk, last, up, res, wrote, alive, 
+                              ending, back, seen, open, twice, deaths, 
+                              lastDeath, text, asked, work, a, b, s >>
 
 split(self) == /\ pc[self] = "split"
                /\ mine' = [mine EXCEPT ![self] = gen + 1]
@@ -316,9 +352,9 @@ split(self) == /\ pc[self] = "split"
                /\ busy' = 0
                /\ spawning' = (spawning \cup {gen'})
                /\ pc' = [pc EXCEPT ![self] = "ready"]
-               /\ UNCHANGED << target, disk, last, up, res, wrote, alive, said, 
-                               back, seen, open, twice, deaths, lastDeath, 
-                               text, asked, work, a, b, s >>
+               /\ UNCHANGED << target, disk, last, up, res, wrote, alive, 
+                               ending, said, late, back, seen, open, twice, 
+                               deaths, lastDeath, text, asked, work, a, b, s >>
 
 ready(self) == /\ pc[self] = "ready"
                /\ \/ /\ ~up \/ (proc = "ready" /\ mine[self] = gen)
@@ -335,9 +371,9 @@ ready(self) == /\ pc[self] = "ready"
                                                      ELSE Not]
                      /\ pc' = [pc EXCEPT ![self] = "done"]
                /\ UNCHANGED << target, disk, last, up, proc, gen, busy, wrote, 
-                               spawning, alive, said, back, seen, open, twice, 
-                               deaths, lastDeath, mine, text, asked, work, a, 
-                               b, s >>
+                               spawning, alive, ending, said, late, back, seen, 
+                               open, twice, deaths, lastDeath, mine, text, 
+                               asked, work, a, b, s >>
 
 turn(self) == /\ pc[self] = "turn"
               /\ \/ /\ up /\ mine[self] = gen /\ (busy = 0 \/ ~Turn)
@@ -358,23 +394,30 @@ turn(self) == /\ pc[self] = "turn"
                     /\ pc' = [pc EXCEPT ![self] = "done"]
                     /\ busy' = busy
               /\ UNCHANGED << target, disk, last, up, proc, gen, wrote, 
-                              spawning, alive, said, back, seen, open, twice, 
-                              deaths, lastDeath, mine, text, asked, work, a, b, 
-                              s >>
+                              spawning, alive, ending, said, late, back, seen, 
+                              open, twice, deaths, lastDeath, mine, text, 
+                              asked, work, a, b, s >>
 
 read(self) == /\ pc[self] = "read"
               /\ \/ /\ text' = [text EXCEPT ![self] = disk[target[self]]]
                     /\ pc' = [pc EXCEPT ![self] = "ask"]
-                    /\ res' = res
+                    /\ UNCHANGED <<proc, res, ending>>
                  \/ /\ Waits(self) /\ up /\ Late
                     /\ res' = [res EXCEPT ![self] = IF Take = "empty"
                                                     THEN [kind |-> "claim", scope |-> Scope, id |-> 0, ver |-> -1, other |-> TRUE]
                                                     ELSE Not]
                     /\ pc' = [pc EXCEPT ![self] = "free"]
+                    /\ UNCHANGED <<proc, ending, text>>
+                 \/ /\ up /\ mine[self] = gen /\ proc = "ready" /\ Late
+                    /\ res' = [res EXCEPT ![self] = IF Waits(self) THEN Not ELSE res[self]]
+                    /\ proc' = "dead"
+                    /\ ending' = (ending \cup ({gen} \cap alive))
+                    /\ pc' = [pc EXCEPT ![self] = "free"]
                     /\ text' = text
-              /\ UNCHANGED << target, disk, last, up, proc, gen, busy, wrote, 
-                              spawning, alive, said, back, seen, open, twice, 
-                              deaths, lastDeath, mine, asked, work, a, b, s >>
+              /\ UNCHANGED << target, disk, last, up, gen, busy, wrote, 
+                              spawning, alive, said, late, back, seen, open, 
+                              twice, deaths, lastDeath, mine, asked, work, a, 
+                              b, s >>
 
 ask(self) == /\ pc[self] = "ask"
              /\ IF ~up
@@ -390,8 +433,9 @@ ask(self) == /\ pc[self] = "ask"
                                    /\ pc' = [pc EXCEPT ![self] = "answer"]
                                    /\ res' = res
              /\ UNCHANGED << target, disk, last, up, proc, gen, busy, wrote, 
-                             spawning, alive, back, seen, open, twice, deaths, 
-                             lastDeath, mine, text, work, a, b, s >>
+                             spawning, alive, ending, late, back, seen, open, 
+                             twice, deaths, lastDeath, mine, text, work, a, b, 
+                             s >>
 
 answer(self) == /\ pc[self] = "answer"
                 /\ \/ /\ \E a \in {b \in back : (b.id = self \/ Take = "next") /\ b.g = mine[self]}:
@@ -410,9 +454,9 @@ answer(self) == /\ pc[self] = "answer"
                       /\ back' = back
                 /\ pc' = [pc EXCEPT ![self] = "free"]
                 /\ UNCHANGED << target, disk, last, up, proc, gen, busy, wrote, 
-                                spawning, alive, said, seen, open, twice, 
-                                deaths, lastDeath, mine, text, asked, work, a, 
-                                b, s >>
+                                spawning, alive, ending, said, late, seen, 
+                                open, twice, deaths, lastDeath, mine, text, 
+                                asked, work, a, b, s >>
 
 free(self) == /\ pc[self] = "free"
               /\ IF up /\ mine[self] = gen
@@ -428,46 +472,51 @@ free(self) == /\ pc[self] = "free"
                          /\ UNCHANGED << busy, said >>
               /\ pc' = [pc EXCEPT ![self] = "done"]
               /\ UNCHANGED << target, disk, last, up, proc, gen, res, wrote, 
-                              spawning, alive, back, seen, open, twice, deaths, 
-                              lastDeath, mine, text, asked, work, a, b, s >>
+                              spawning, alive, ending, late, back, seen, open, 
+                              twice, deaths, lastDeath, mine, text, asked, 
+                              work, a, b, s >>
 
 done(self) == /\ pc[self] = "done"
               /\ TRUE
               /\ pc' = [pc EXCEPT ![self] = "Done"]
               /\ UNCHANGED << target, disk, last, up, proc, gen, busy, res, 
-                              wrote, spawning, alive, said, back, seen, open, 
-                              twice, deaths, lastDeath, mine, text, asked, 
-                              work, a, b, s >>
+                              wrote, spawning, alive, ending, said, late, back, 
+                              seen, open, twice, deaths, lastDeath, mine, text, 
+                              asked, work, a, b, s >>
 
 edit(self) == write(self) \/ look(self) \/ find(self) \/ split(self)
                  \/ ready(self) \/ turn(self) \/ read(self) \/ ask(self)
                  \/ answer(self) \/ free(self) \/ done(self)
 
 st == /\ pc[11] = "st"
-      /\ \/ /\ \E g \in spawning:
+      /\ \/ /\ ending = {} \/ ~Wait
+            /\ \E g \in spawning:
                  /\ spawning' = spawning \ {g}
                  /\ \/ /\ ~Answers
                        /\ IF g = gen /\ up
                              THEN /\ proc' = "dead"
+                                  /\ late' = <<>>
                              ELSE /\ TRUE
-                                  /\ proc' = proc
-                       /\ alive' = alive
+                                  /\ UNCHANGED << proc, late >>
+                       /\ UNCHANGED <<alive, seen>>
                     \/ /\ IF up \/ ~Sweep
                              THEN /\ alive' = (alive \cup {g})
+                                  /\ seen' = disk
                              ELSE /\ TRUE
-                                  /\ alive' = alive
-                       /\ proc' = proc
-            /\ UNCHANGED <<said, back, seen, open>>
+                                  /\ UNCHANGED << alive, seen >>
+                       /\ UNCHANGED <<proc, late>>
+            /\ UNCHANGED <<said, back, open>>
          \/ /\ up /\ proc = "starting" /\ gen \in alive
             /\ proc' = "ready"
-            /\ said' = <<>>
+            /\ said' = late
+            /\ late' = <<>>
             /\ back' = {}
             /\ open' = {}
-            /\ seen' = disk
-            /\ UNCHANGED <<spawning, alive>>
+            /\ UNCHANGED <<spawning, alive, seen>>
       /\ pc' = [pc EXCEPT ![11] = "st"]
-      /\ UNCHANGED << target, disk, last, up, gen, busy, res, wrote, twice, 
-                      deaths, lastDeath, mine, text, asked, work, a, b, s >>
+      /\ UNCHANGED << target, disk, last, up, gen, busy, res, wrote, ending, 
+                      twice, deaths, lastDeath, mine, text, asked, work, a, b, 
+                      s >>
 
 starter == st
 
@@ -503,8 +552,8 @@ sv == /\ pc[12] = "sv"
             /\ UNCHANGED <<said, seen, open, twice>>
       /\ pc' = [pc EXCEPT ![12] = "sv"]
       /\ UNCHANGED << target, disk, last, up, proc, gen, busy, res, wrote, 
-                      spawning, alive, deaths, lastDeath, mine, text, asked, a, 
-                      b, s >>
+                      spawning, alive, ending, late, deaths, lastDeath, mine, 
+                      text, asked, a, b, s >>
 
 server == sv
 
@@ -517,8 +566,8 @@ al == /\ pc[13] = "al"
             ELSE /\ pc' = [pc EXCEPT ![13] = "Done"]
                  /\ UNCHANGED << back, a >>
       /\ UNCHANGED << target, disk, last, up, proc, gen, busy, res, wrote, 
-                      spawning, alive, said, seen, open, twice, deaths, 
-                      lastDeath, mine, text, asked, work, b, s >>
+                      spawning, alive, ending, said, late, seen, open, twice, 
+                      deaths, lastDeath, mine, text, asked, work, b, s >>
 
 alone == al
 
@@ -532,55 +581,69 @@ ba == /\ pc[14] = "ba"
             ELSE /\ pc' = [pc EXCEPT ![14] = "Done"]
                  /\ UNCHANGED << disk, last, b >>
       /\ UNCHANGED << target, up, proc, gen, busy, res, wrote, spawning, alive, 
-                      said, back, seen, open, twice, deaths, lastDeath, mine, 
-                      text, asked, work, a, s >>
+                      ending, said, late, back, seen, open, twice, deaths, 
+                      lastDeath, mine, text, asked, work, a, s >>
 
 bash == ba
 
 de == /\ pc[15] = "de"
       /\ IF deaths < MaxDeath
             THEN /\ \E g \in alive:
-                      alive' = alive \ {g}
+                      /\ alive' = alive \ {g}
+                      /\ ending' = ending \ {g}
                  /\ deaths' = deaths + 1
                  /\ pc' = [pc EXCEPT ![15] = "de"]
             ELSE /\ pc' = [pc EXCEPT ![15] = "Done"]
-                 /\ UNCHANGED << alive, deaths >>
+                 /\ UNCHANGED << alive, ending, deaths >>
       /\ UNCHANGED << target, disk, last, up, proc, gen, busy, res, wrote, 
-                      spawning, said, back, seen, open, twice, lastDeath, mine, 
-                      text, asked, work, a, b, s >>
+                      spawning, said, late, back, seen, open, twice, lastDeath, 
+                      mine, text, asked, work, a, b, s >>
 
 death == de
 
 ex == /\ pc[16] = "ex"
       /\ up /\ proc \in {"starting", "ready"} /\ gen \notin alive /\ gen \notin spawning
       /\ proc' = "dead"
+      /\ late' = <<>>
       /\ pc' = [pc EXCEPT ![16] = "ex"]
       /\ UNCHANGED << target, disk, last, up, gen, busy, res, wrote, spawning, 
-                      alive, said, back, seen, open, twice, deaths, lastDeath, 
-                      mine, text, asked, work, a, b, s >>
+                      alive, ending, said, back, seen, open, twice, deaths, 
+                      lastDeath, mine, text, asked, work, a, b, s >>
 
 exit == ex
+
+en == /\ pc[18] = "en"
+      /\ \E g \in ending:
+           /\ ending' = ending \ {g}
+           /\ alive' = alive \ {g}
+      /\ pc' = [pc EXCEPT ![18] = "en"]
+      /\ UNCHANGED << target, disk, last, up, proc, gen, busy, res, wrote, 
+                      spawning, said, late, back, seen, open, twice, deaths, 
+                      lastDeath, mine, text, asked, work, a, b, s >>
+
+end == en
 
 so == /\ pc[17] = "so"
       /\ IF s < MaxStop
             THEN /\ s' = 1
                  /\ up' = FALSE
-                 /\ alive' = alive \ {gen}
+                 /\ ending' = (ending \cup ({gen} \cap alive))
                  /\ pc' = [pc EXCEPT ![17] = "so"]
             ELSE /\ pc' = [pc EXCEPT ![17] = "Done"]
-                 /\ UNCHANGED << up, alive, s >>
+                 /\ UNCHANGED << up, ending, s >>
       /\ UNCHANGED << target, disk, last, proc, gen, busy, res, wrote, 
-                      spawning, said, back, seen, open, twice, deaths, 
-                      lastDeath, mine, text, asked, work, a, b >>
+                      spawning, alive, said, late, back, seen, open, twice, 
+                      deaths, lastDeath, mine, text, asked, work, a, b >>
 
 stop == so
 
-Next == starter \/ server \/ alone \/ bash \/ death \/ exit \/ stop
+Next == starter \/ server \/ alone \/ bash \/ death \/ exit \/ end \/ stop
            \/ (\E self \in Edit: edit(self))
 
 Spec == /\ Init /\ [][Next]_vars
         /\ \A self \in Edit : WF_vars(edit(self))
         /\ WF_vars(exit)
+        /\ WF_vars(end)
 
 \* END TRANSLATION
 
@@ -602,7 +665,7 @@ Settled == (up /\ ~Open /\ proc = "ready" /\ gen \in alive /\ said = <<>>) =>
   /\ \A f \in File : last[f] = "tool" => seen[f] = disk[f]
 
 OneOpen == ~twice
-OneProcess == Cardinality(alive \cup spawning) <= 1
+OneProcess == Cardinality(alive) <= 1
 
 Returns  == \A e \in Edit : (pc[e] # "write") ~> (~Waits(e) \/ ~up)
 NoOrphan == (~up) ~> (alive = {} /\ spawning = {} /\ ~Open)
