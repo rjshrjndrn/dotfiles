@@ -119,6 +119,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const roam = (api) => {
 		api.registerProvider("roam", { ...PROVIDER, streamSimple: noModel });
 		api.on("session_start", onStart);
+		api.events.on("pi-roam:hold", (give) => give(now.link.hold)); // all that a terminal part gets
 	};
 
 	let now = await read(link);

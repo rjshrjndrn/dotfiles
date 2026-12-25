@@ -272,6 +272,11 @@ export async function attach({ session, limit, ...server }) {
 			providers.flatMap(({ provider, name }) => (modelsOf.get(provider) ?? []).map((info) => ({ ...info, provider, from: name }))),
 		mayConfigure: () => v1.withTicks(agent, "configure") !== undefined,
 		onModels: (on) => (offered = on),
+		/** For the terminal part of a plugin: the plugin's own remote of this session. Roam's own have no guards of a send. */
+		hold(contract) {
+			if (contract.name.startsWith("pi.")) throw new Error(`An extension cannot hold ${contract.name}.`);
+			return host.hold(contract, { session }, ctx);
+		},
 		tree: {
 			isServed: servedBy(tree),
 			/** Without the plugin, `on` is never called. */

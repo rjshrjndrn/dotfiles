@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { RoamEditor } from "../src/deny.mjs";
+import { AgentConversation, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { Tree } from "../../tree/contract.ts";
 import { slowTool, startRoam, TREE } from "./fixture.ts";
 import { open } from "./live.mjs";
 import { select, until } from "./terminal.mjs";
@@ -291,4 +293,14 @@ test("--extension with a file that does not load: exit 1, the error on stderr, n
 	}
 	rmSync(dir, { recursive: true });
 	await roam.close();
+});
+
+test("an extension holds the remote of its own plugin, and none of Roam: its calls would go around the guards of a send", async (t) => {
+	let hold;
+	const s = await open(t, [], { plugins: [TREE], factories: [(api) => api.events.emit("pi-roam:hold", (give) => (hold = give))] });
+	const held = hold(Tree);
+	await until("the remote", () => held.state.value.kind === "live");
+	held.release();
+	for (const own of [AgentConversation, SessionControl]) assert.throws(() => hold(own), /^Error: An extension cannot hold pi\.sessions\./);
+	assert.ok(s.live.link.isOpen());
 });

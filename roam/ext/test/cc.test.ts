@@ -2,12 +2,11 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { attach } from "../../tui/src/link.mjs";
 import { openTerminal } from "../../tui/test/terminal.mjs";
 import { EXT, open, textOf, until } from "./open.ts";
-import { hostOf, PROVE, secretsOf, sha } from "./secrets.ts";
+import { PROVE, secretsOf, sha } from "./secrets.ts";
 
 const V = "hunter2-FAKE-9f8e7d6c5b4a";
 const CC = fileURLToPath(new URL("../terminal/cc.ts", import.meta.url));
@@ -20,12 +19,9 @@ async function start(t: TestContext, { role, plugins = [EXT], link = true }: Opt
 	const x = await open([callAnswer("bash", { command: PROVE }), "end"], plugins);
 	const token = role ? await x.roam.tokenOf(role) : x.roam.token;
 	const own: any = await attach({ url: x.roam.url, session: x.roam.session, token } as any);
-	const { host, socket } = await hostOf(x.roam, token);
-	const hold = (contract: any) => host.hold(contract, { session: x.roam.session } as any, context);
-	const roam = (api: any) => link && api.events.on("pi-roam:hold", (give: (it: typeof hold) => void) => give(hold));
-	const terminal: any = await openTerminal(own, [roam] as never[], [CC] as never[]);
+	if (!link) own.hold = undefined;
+	const terminal: any = await openTerminal(own, [], [CC] as never[]);
 	t.after(async () => {
-		socket.close();
 		own.close();
 		await terminal.close();
 		await x.close();
@@ -51,7 +47,7 @@ async function start(t: TestContext, { role, plugins = [EXT], link = true }: Opt
 		await extensionRunner.getCommand("cc").handler(args, { ...ctx, hasUI: true, ui: { ...ctx.ui, custom, notify: (text: string) => terminal.notices.push(text) } });
 		return terminal.notices.slice(from).join("\n") as string;
 	};
-	return { ...x, terminal, cc, screens, state, socket };
+	return { ...x, terminal, cc, screens, state, own };
 }
 // biome-ignore-end lint/suspicious/noExplicitAny: see above
 
@@ -102,7 +98,7 @@ test("/cc does not ask for a value that it cannot give", async (t) => {
 
 test("/cc: a loss during the prompt; the value is not in the notice", async (t) => {
 	const x = await start(t);
-	const lose = async () => x.socket.close();
+	const lose = async () => x.own.close();
 	const told = await x.cc("K", [...V, ENTER], lose);
 	assert.match(told, /not sure/);
 	assert.ok(!told.includes(V));
