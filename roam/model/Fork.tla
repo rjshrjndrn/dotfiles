@@ -14,7 +14,12 @@
    - A server crash cuts the terminal. A fill that is on its way can land later.
    - A worker crash gives an error to the server, before or after the commit.
    - A lost link gives no answer. The server can go on.
-   - The user can send a text at each moment. pi can keep it until a run ends.
+   - A call can stay without an answer on a good link, and an answer can be late. The
+     terminal waits 45 s for each answer; the server waits 30 s for the fill, which can
+     land later.
+   - The user can send a text at each moment. pi can keep it until the prompt before it
+     returns: at the end of a run, or in the change, because the old session ends there.
+     An extension that holds that prompt can delay this to a moment after the change.
    - A person can make the source private at each moment.
 
    "Read" is 4 awaits in the code: 2 for the right to make, 2 for the entries. They
@@ -30,11 +35,12 @@
    - OwnSession: a text goes only to the session that the user meant at the Enter. In
      a change that is the new one, but it can fail to come: the text stays in the editor.
    - Settled:   no text waits for an answer of Roam when the command calls Roam.
+   - Stays:     after an unknown result, a late answer does not move the terminal.
    - Readers:   a session from a private one is private. `truth` is the value at the
      last await before the make.
 
    True in the end:
-   - Ends: each command ends, also after a crash or a loss.
+   - Ends: each change ends, also after a crash, a loss or a call without an answer.
    - Texts: each text gets an answer, or is in the editor.
    - Copy: with no fault and no other client, the terminal is on a copy. *)
 EXTENDS Integers, Sequences, FiniteSets
@@ -53,7 +59,10 @@ CONSTANTS MaxCall, MaxFault, MaxOther, MaxRun, MaxText,
           Ticket,     \* TRUE: a text goes only to the session of its Enter
           KeepPrivate, \* TRUE: a session from a private one is private
           LateLook,   \* TRUE: "is it private?" is the last read before the make
-          TellNoFill  \* TRUE: no fill is told as "unknown"
+          TellNoFill, \* TRUE: no fill is told as "unknown"
+          Limit,      \* TRUE: the terminal waits for an answer for a limited time
+          LateMove,   \* TRUE: a late answer moves the terminal
+          Holds       \* TRUE: an extension can hold a prompt of pi
 
 Call  == 1..MaxCall
 Text  == 1..MaxText
@@ -77,6 +86,7 @@ variables
   \* terminal
   state = "ready", cur = 0, at = 0,    \* at = 0: on the source
   up = TRUE, told = [c \in Call |-> "none"], commands = 0,
+  mute = FALSE,                        \* the new session gives no first view
   changing = FALSE,                    \* from the Enter of the command until its end
   agent = 0,                           \* the session of pi's AgentSession
   \* texts of the user
@@ -90,9 +100,13 @@ define {
   All(n) == [i \in 1..n |-> i]
   IsWhole(c) == Len(new[c]) >= part[c] /\ SubSeq(new[c], 1, part[c]) = All(part[c])
                 /\ Copied(c) = All(part[c])
+  Silent(c) == pc[<<"server", c>>] \in {"End", "Done"} /\ reply[c] = "none"
+  Kept(who) == \E t \in Text : text[t] = "typed" /\ saw[t] \in who
 }
 
 macro Fault() { await faults < MaxFault; faults := faults + 1; }
+\* Without a held prompt, pi gives a text of the change at once.
+macro Open() { await Holds \/ ~Kept({Nowhere}); state := "ready"; changing := FALSE; mute := FALSE; }
 macro Ask(n) {
   with (c = Cardinality(asked) + 1, e = n) {
     pick[c] := e; asked := asked \cup {c}; cur := c; state := "wait";
@@ -104,39 +118,47 @@ fair process (Terminal = <<"terminal", 0>>) {
 T: while (at = 0 /\ (state # "ready" \/ Cardinality(asked) < MaxCall \/ ~up)) {
     if (~up) { up := TRUE; }                \* the loop of connection.mjs
     else if (state = "ready") {
-      state := "enter"; changing := TRUE;
+      either { state := "enter"; changing := TRUE; }
+      or with (c \in {d \in asked : told[d] = "unknown" /\ reply[d] = "ok"}) {
+        await LateMove; at := c; agent := c; state := "on";
+      }
     } else if (state = "enter") {
-      if (\E t \in Text : text[t] = "sent") { state := "ready"; changing := FALSE; }
+      if (\E t \in Text : text[t] = "sent") { Open(); }
       else with (n \in 0..src) { Ask(n); commands := commands + 1; }  \* 0: no copy (/new)
     } else if (state = "wait") {
-      either { await reply[cur] = "refused"; told[cur] := "refused"; state := "ready"; changing := FALSE; }
-      or { await reply[cur] = "ok"; state := "go"; }
+      either { await reply[cur] = "refused"; told[cur] := "refused"; Open(); }
+      or { await reply[cur] = "ok"; state := "go"; either { skip; } or { Fault(); mute := TRUE; } }
       or {
         either { await reply[cur] = "unknown"; }
         or { Fault(); up := FALSE; }        \* the network
-        or { await reply[cur] = "cut"; up := FALSE; };
+        or { await reply[cur] = "cut"; up := FALSE; }
+        or { await Limit /\ Silent(cur); }
+        or { await Limit /\ reply[cur] = "none" /\ ~Silent(cur); Fault(); };  \* only slow
         told[cur] := "unknown";
         if (Retry /\ Cardinality(asked) < MaxCall) { Ask(pick[cur]); }
         else if (Guess /\ cur \in made) { at := cur; agent := cur; state := "on"; changing := FALSE; }
-        else { state := "ready"; changing := FALSE; };
+        else { Open(); };
       }
     } else if (state = "go") {              \* the attach to the new session
-      either { agent := cur; state := "show"; }
-      or { Fault(); told[cur] := "exists"; state := "ready"; changing := FALSE; }
-    } else {                                \* its screen
+      either { await ~mute; agent := cur; state := "show"; }
+      or { Fault(); told[cur] := "exists"; Open(); }
+      or { await Limit /\ mute; told[cur] := "exists"; Open(); }
+    } else {                                \* its screen; the old session gave back what pi kept
+      await Holds \/ ~Kept({Nowhere, 0});
       at := cur; state := "on"; changing := FALSE;
     }
   }
 }
 
-\* 1 call on the server. "cut": the server crashed.
+\* 1 call on the server. "cut": the server crashed. An end without a reply: no answer comes.
 fair process (Server \in {<<"server", c>> : c \in Call}) {
 Read:                                      \* the right to make, then the entries
   await self[2] \in asked;
   if (~LateLook) { looked[self[2]] := private; };
   either { part[self[2]] := IF SendAt THEN pick[self[2]] ELSE src; }
   or { Fault(); reply[self[2]] := "refused"; goto End; } \* no reader, no entry
-  or { Fault(); reply[self[2]] := "cut"; goto End; };
+  or { Fault(); reply[self[2]] := "cut"; goto End; }
+  or { Fault(); goto End; };
 Look:                                      \* the last await before the make
   if (LateLook) { looked[self[2]] := private; };
   truth[self[2]] := private;
@@ -145,7 +167,8 @@ Make:  \* A source that becomes private here has a shared copy: as a copy made 1
   either { made := made \cup {self[2]}; }
   or { Fault(); reply[self[2]] := "refused"; goto End; } \* no editor there
   or { Fault(); reply[self[2]] := "cut"; goto End; }
-  or { Fault(); made := made \cup {self[2]}; reply[self[2]] := "cut"; goto End; };
+  or { Fault(); made := made \cup {self[2]}; reply[self[2]] := "cut"; goto End; }
+  or { Fault(); made := made \cup {self[2]}; goto End; };
 Send:
   if (pick[self[2]] = 0) { reply[self[2]] := "ok"; goto End; }
   else either { Fault(); reply[self[2]] := IF TellNoFill THEN "unknown" ELSE "ok"; goto End; } \* the server ends
@@ -154,6 +177,7 @@ Send:
 Answer:
   either { await fill[self[2]] = "done"; reply[self[2]] := "ok"; goto End; }
   or { await fill[self[2]] = "error"; reply[self[2]] := IF TellAll THEN "unknown" ELSE "refused"; }
+  or { Fault(); reply[self[2]] := "unknown"; goto End; }  \* 30 s are over
   or { Fault(); reply[self[2]] := "cut"; goto End; };
 Clean:
   if (Delete) { gone := gone \cup {self[2]}; };
@@ -179,7 +203,7 @@ Reply:
 Stop: skip;
 }
 
-\* A text after its Enter. pi can keep it until a run ends, and then gives it to the session of that moment.
+\* A text after its Enter. pi can keep it, and then gives it to the session of that moment.
 fair process (Prompt \in {<<"text", t>> : t \in Text}) {
 Give:
   await text[self[2]] = "typed"; via[self[2]] := agent;
@@ -204,18 +228,20 @@ W: while (TRUE) {
 } *)
 \* BEGIN TRANSLATION
 VARIABLES pc, src, pick, asked, reply, part, private, looked, truth, open, 
-          made, gone, new, fill, state, cur, at, up, told, commands, changing, 
-          agent, saw, text, via, went, faults, others, runs
+          made, gone, new, fill, state, cur, at, up, told, commands, mute, 
+          changing, agent, saw, text, via, went, faults, others, runs
 
 (* define statement *)
 Copied(c) == SelectSeq(new[c], LAMBDA e : e # Other)
 All(n) == [i \in 1..n |-> i]
 IsWhole(c) == Len(new[c]) >= part[c] /\ SubSeq(new[c], 1, part[c]) = All(part[c])
               /\ Copied(c) = All(part[c])
+Silent(c) == pc[<<"server", c>>] \in {"End", "Done"} /\ reply[c] = "none"
+Kept(who) == \E t \in Text : text[t] = "typed" /\ saw[t] \in who
 
 
 vars == << pc, src, pick, asked, reply, part, private, looked, truth, open, 
-           made, gone, new, fill, state, cur, at, up, told, commands, 
+           made, gone, new, fill, state, cur, at, up, told, commands, mute, 
            changing, agent, saw, text, via, went, faults, others, runs >>
 
 ProcSet == {<<"terminal", 0>>} \cup ({<<"server", c>> : c \in Call}) \cup ({<<"worker", c>> : c \in Call}) \cup ({<<"text", t>> : t \in Text}) \cup {<<"world", 0>>}
@@ -240,6 +266,7 @@ Init == (* Global variables *)
         /\ up = TRUE
         /\ told = [c \in Call |-> "none"]
         /\ commands = 0
+        /\ mute = FALSE
         /\ changing = FALSE
         /\ agent = 0
         /\ saw = [t \in Text |-> None]
@@ -260,17 +287,27 @@ T == /\ pc[<<"terminal", 0>>] = "T"
            THEN /\ IF ~up
                       THEN /\ up' = TRUE
                            /\ UNCHANGED << pick, asked, state, cur, at, told, 
-                                           commands, changing, agent, faults >>
+                                           commands, mute, changing, agent, 
+                                           faults >>
                       ELSE /\ IF state = "ready"
-                                 THEN /\ state' = "enter"
-                                      /\ changing' = TRUE
-                                      /\ UNCHANGED << pick, asked, cur, at, up, 
-                                                      told, commands, agent, 
+                                 THEN /\ \/ /\ state' = "enter"
+                                            /\ changing' = TRUE
+                                            /\ UNCHANGED <<at, agent>>
+                                         \/ /\ \E c \in {d \in asked : told[d] = "unknown" /\ reply[d] = "ok"}:
+                                                 /\ LateMove
+                                                 /\ at' = c
+                                                 /\ agent' = c
+                                                 /\ state' = "on"
+                                            /\ UNCHANGED changing
+                                      /\ UNCHANGED << pick, asked, cur, up, 
+                                                      told, commands, mute, 
                                                       faults >>
                                  ELSE /\ IF state = "enter"
                                             THEN /\ IF \E t \in Text : text[t] = "sent"
-                                                       THEN /\ state' = "ready"
+                                                       THEN /\ Holds \/ ~Kept({Nowhere})
+                                                            /\ state' = "ready"
                                                             /\ changing' = FALSE
+                                                            /\ mute' = FALSE
                                                             /\ UNCHANGED << pick, 
                                                                             asked, 
                                                                             cur, 
@@ -283,18 +320,26 @@ T == /\ pc[<<"terminal", 0>>] = "T"
                                                                         /\ cur' = c
                                                                         /\ state' = "wait"
                                                                  /\ commands' = commands + 1
-                                                            /\ UNCHANGED changing
+                                                            /\ UNCHANGED << mute, 
+                                                                            changing >>
                                                  /\ UNCHANGED << at, up, told, 
                                                                  agent, faults >>
                                             ELSE /\ IF state = "wait"
                                                        THEN /\ \/ /\ reply[cur] = "refused"
                                                                   /\ told' = [told EXCEPT ![cur] = "refused"]
+                                                                  /\ Holds \/ ~Kept({Nowhere})
                                                                   /\ state' = "ready"
                                                                   /\ changing' = FALSE
+                                                                  /\ mute' = FALSE
                                                                   /\ UNCHANGED <<pick, asked, cur, at, up, agent, faults>>
                                                                \/ /\ reply[cur] = "ok"
                                                                   /\ state' = "go"
-                                                                  /\ UNCHANGED <<pick, asked, cur, at, up, told, changing, agent, faults>>
+                                                                  /\ \/ /\ TRUE
+                                                                        /\ UNCHANGED <<mute, faults>>
+                                                                     \/ /\ faults < MaxFault
+                                                                        /\ faults' = faults + 1
+                                                                        /\ mute' = TRUE
+                                                                  /\ UNCHANGED <<pick, asked, cur, at, up, told, changing, agent>>
                                                                \/ /\ \/ /\ reply[cur] = "unknown"
                                                                         /\ UNCHANGED <<up, faults>>
                                                                      \/ /\ faults < MaxFault
@@ -303,6 +348,12 @@ T == /\ pc[<<"terminal", 0>>] = "T"
                                                                      \/ /\ reply[cur] = "cut"
                                                                         /\ up' = FALSE
                                                                         /\ UNCHANGED faults
+                                                                     \/ /\ Limit /\ Silent(cur)
+                                                                        /\ UNCHANGED <<up, faults>>
+                                                                     \/ /\ Limit /\ reply[cur] = "none" /\ ~Silent(cur)
+                                                                        /\ faults < MaxFault
+                                                                        /\ faults' = faults + 1
+                                                                        /\ up' = up
                                                                   /\ told' = [told EXCEPT ![cur] = "unknown"]
                                                                   /\ IF Retry /\ Cardinality(asked) < MaxCall
                                                                         THEN /\ LET c == Cardinality(asked) + 1 IN
@@ -312,6 +363,7 @@ T == /\ pc[<<"terminal", 0>>] = "T"
                                                                                     /\ cur' = c
                                                                                     /\ state' = "wait"
                                                                              /\ UNCHANGED << at, 
+                                                                                             mute, 
                                                                                              changing, 
                                                                                              agent >>
                                                                         ELSE /\ IF Guess /\ cur \in made
@@ -319,28 +371,43 @@ T == /\ pc[<<"terminal", 0>>] = "T"
                                                                                         /\ agent' = cur
                                                                                         /\ state' = "on"
                                                                                         /\ changing' = FALSE
-                                                                                   ELSE /\ state' = "ready"
+                                                                                        /\ mute' = mute
+                                                                                   ELSE /\ Holds \/ ~Kept({Nowhere})
+                                                                                        /\ state' = "ready"
                                                                                         /\ changing' = FALSE
+                                                                                        /\ mute' = FALSE
                                                                                         /\ UNCHANGED << at, 
                                                                                                         agent >>
                                                                              /\ UNCHANGED << pick, 
                                                                                              asked, 
                                                                                              cur >>
                                                        ELSE /\ IF state = "go"
-                                                                  THEN /\ \/ /\ agent' = cur
+                                                                  THEN /\ \/ /\ ~mute
+                                                                             /\ agent' = cur
                                                                              /\ state' = "show"
-                                                                             /\ UNCHANGED <<told, changing, faults>>
+                                                                             /\ UNCHANGED <<told, mute, changing, faults>>
                                                                           \/ /\ faults < MaxFault
                                                                              /\ faults' = faults + 1
                                                                              /\ told' = [told EXCEPT ![cur] = "exists"]
+                                                                             /\ Holds \/ ~Kept({Nowhere})
                                                                              /\ state' = "ready"
                                                                              /\ changing' = FALSE
+                                                                             /\ mute' = FALSE
                                                                              /\ agent' = agent
+                                                                          \/ /\ Limit /\ mute
+                                                                             /\ told' = [told EXCEPT ![cur] = "exists"]
+                                                                             /\ Holds \/ ~Kept({Nowhere})
+                                                                             /\ state' = "ready"
+                                                                             /\ changing' = FALSE
+                                                                             /\ mute' = FALSE
+                                                                             /\ UNCHANGED <<agent, faults>>
                                                                        /\ at' = at
-                                                                  ELSE /\ at' = cur
+                                                                  ELSE /\ Holds \/ ~Kept({Nowhere, 0})
+                                                                       /\ at' = cur
                                                                        /\ state' = "on"
                                                                        /\ changing' = FALSE
                                                                        /\ UNCHANGED << told, 
+                                                                                       mute, 
                                                                                        agent, 
                                                                                        faults >>
                                                             /\ UNCHANGED << pick, 
@@ -351,7 +418,7 @@ T == /\ pc[<<"terminal", 0>>] = "T"
                 /\ pc' = [pc EXCEPT ![<<"terminal", 0>>] = "T"]
            ELSE /\ pc' = [pc EXCEPT ![<<"terminal", 0>>] = "Done"]
                 /\ UNCHANGED << pick, asked, state, cur, at, up, told, 
-                                commands, changing, agent, faults >>
+                                commands, mute, changing, agent, faults >>
      /\ UNCHANGED << src, reply, part, private, looked, truth, open, made, 
                      gone, new, fill, saw, text, via, went, others, runs >>
 
@@ -376,10 +443,14 @@ Read(self) == /\ pc[self] = "Read"
                     /\ reply' = [reply EXCEPT ![self[2]] = "cut"]
                     /\ pc' = [pc EXCEPT ![self] = "End"]
                     /\ part' = part
+                 \/ /\ faults < MaxFault
+                    /\ faults' = faults + 1
+                    /\ pc' = [pc EXCEPT ![self] = "End"]
+                    /\ UNCHANGED <<reply, part>>
               /\ UNCHANGED << src, pick, asked, private, truth, open, made, 
                               gone, new, fill, state, cur, at, up, told, 
-                              commands, changing, agent, saw, text, via, went, 
-                              others, runs >>
+                              commands, mute, changing, agent, saw, text, via, 
+                              went, others, runs >>
 
 Look(self) == /\ pc[self] = "Look"
               /\ IF LateLook
@@ -390,8 +461,8 @@ Look(self) == /\ pc[self] = "Look"
               /\ pc' = [pc EXCEPT ![self] = "Make"]
               /\ UNCHANGED << src, pick, asked, reply, part, private, open, 
                               made, gone, new, fill, state, cur, at, up, told, 
-                              commands, changing, agent, saw, text, via, went, 
-                              faults, others, runs >>
+                              commands, mute, changing, agent, saw, text, via, 
+                              went, faults, others, runs >>
 
 Make(self) == /\ pc[self] = "Make"
               /\ open' = [open EXCEPT ![self[2]] = ~(KeepPrivate /\ looked[self[2]])]
@@ -413,10 +484,15 @@ Make(self) == /\ pc[self] = "Make"
                     /\ made' = (made \cup {self[2]})
                     /\ reply' = [reply EXCEPT ![self[2]] = "cut"]
                     /\ pc' = [pc EXCEPT ![self] = "End"]
+                 \/ /\ faults < MaxFault
+                    /\ faults' = faults + 1
+                    /\ made' = (made \cup {self[2]})
+                    /\ pc' = [pc EXCEPT ![self] = "End"]
+                    /\ reply' = reply
               /\ UNCHANGED << src, pick, asked, part, private, looked, truth, 
                               gone, new, fill, state, cur, at, up, told, 
-                              commands, changing, agent, saw, text, via, went, 
-                              others, runs >>
+                              commands, mute, changing, agent, saw, text, via, 
+                              went, others, runs >>
 
 Send(self) == /\ pc[self] = "Send"
               /\ IF pick[self[2]] = 0
@@ -442,8 +518,8 @@ Send(self) == /\ pc[self] = "Send"
                                /\ pc' = [pc EXCEPT ![self] = "End"]
               /\ UNCHANGED << src, pick, asked, part, private, looked, truth, 
                               open, made, gone, new, state, cur, at, up, told, 
-                              commands, changing, agent, saw, text, via, went, 
-                              others, runs >>
+                              commands, mute, changing, agent, saw, text, via, 
+                              went, others, runs >>
 
 Answer(self) == /\ pc[self] = "Answer"
                 /\ \/ /\ fill[self[2]] = "done"
@@ -456,12 +532,16 @@ Answer(self) == /\ pc[self] = "Answer"
                       /\ UNCHANGED faults
                    \/ /\ faults < MaxFault
                       /\ faults' = faults + 1
+                      /\ reply' = [reply EXCEPT ![self[2]] = "unknown"]
+                      /\ pc' = [pc EXCEPT ![self] = "End"]
+                   \/ /\ faults < MaxFault
+                      /\ faults' = faults + 1
                       /\ reply' = [reply EXCEPT ![self[2]] = "cut"]
                       /\ pc' = [pc EXCEPT ![self] = "End"]
                 /\ UNCHANGED << src, pick, asked, part, private, looked, truth, 
                                 open, made, gone, new, fill, state, cur, at, 
-                                up, told, commands, changing, agent, saw, text, 
-                                via, went, others, runs >>
+                                up, told, commands, mute, changing, agent, saw, 
+                                text, via, went, others, runs >>
 
 Clean(self) == /\ pc[self] = "Clean"
                /\ IF Delete
@@ -471,16 +551,16 @@ Clean(self) == /\ pc[self] = "Clean"
                /\ pc' = [pc EXCEPT ![self] = "End"]
                /\ UNCHANGED << src, pick, asked, reply, part, private, looked, 
                                truth, open, made, new, fill, state, cur, at, 
-                               up, told, commands, changing, agent, saw, text, 
-                               via, went, faults, others, runs >>
+                               up, told, commands, mute, changing, agent, saw, 
+                               text, via, went, faults, others, runs >>
 
 End(self) == /\ pc[self] = "End"
              /\ TRUE
              /\ pc' = [pc EXCEPT ![self] = "Done"]
              /\ UNCHANGED << src, pick, asked, reply, part, private, looked, 
                              truth, open, made, gone, new, fill, state, cur, 
-                             at, up, told, commands, changing, agent, saw, 
-                             text, via, went, faults, others, runs >>
+                             at, up, told, commands, mute, changing, agent, 
+                             saw, text, via, went, faults, others, runs >>
 
 Server(self) == Read(self) \/ Look(self) \/ Make(self) \/ Send(self)
                    \/ Answer(self) \/ Clean(self) \/ End(self)
@@ -505,8 +585,8 @@ Commit(self) == /\ pc[self] = "Commit"
                       /\ UNCHANGED faults
                 /\ UNCHANGED << src, pick, asked, reply, part, private, looked, 
                                 truth, open, made, gone, state, cur, at, up, 
-                                told, commands, changing, agent, saw, text, 
-                                via, went, others, runs >>
+                                told, commands, mute, changing, agent, saw, 
+                                text, via, went, others, runs >>
 
 More(self) == /\ pc[self] = "More"
               /\ IF Len(Copied(self[2])) < part[self[2]]
@@ -522,8 +602,8 @@ More(self) == /\ pc[self] = "More"
                          /\ UNCHANGED << new, fill, faults >>
               /\ UNCHANGED << src, pick, asked, reply, part, private, looked, 
                               truth, open, made, gone, state, cur, at, up, 
-                              told, commands, changing, agent, saw, text, via, 
-                              went, others, runs >>
+                              told, commands, mute, changing, agent, saw, text, 
+                              via, went, others, runs >>
 
 Reply(self) == /\ pc[self] = "Reply"
                /\ \/ /\ fill' = [fill EXCEPT ![self[2]] = "done"]
@@ -534,16 +614,16 @@ Reply(self) == /\ pc[self] = "Reply"
                /\ pc' = [pc EXCEPT ![self] = "Stop"]
                /\ UNCHANGED << src, pick, asked, reply, part, private, looked, 
                                truth, open, made, gone, new, state, cur, at, 
-                               up, told, commands, changing, agent, saw, text, 
-                               via, went, others, runs >>
+                               up, told, commands, mute, changing, agent, saw, 
+                               text, via, went, others, runs >>
 
 Stop(self) == /\ pc[self] = "Stop"
               /\ TRUE
               /\ pc' = [pc EXCEPT ![self] = "Done"]
               /\ UNCHANGED << src, pick, asked, reply, part, private, looked, 
                               truth, open, made, gone, new, fill, state, cur, 
-                              at, up, told, commands, changing, agent, saw, 
-                              text, via, went, faults, others, runs >>
+                              at, up, told, commands, mute, changing, agent, 
+                              saw, text, via, went, faults, others, runs >>
 
 Worker(self) == Commit(self) \/ More(self) \/ Reply(self) \/ Stop(self)
 
@@ -553,8 +633,8 @@ Give(self) == /\ pc[self] = "Give"
               /\ pc' = [pc EXCEPT ![self] = "Submit"]
               /\ UNCHANGED << src, pick, asked, reply, part, private, looked, 
                               truth, open, made, gone, new, fill, state, cur, 
-                              at, up, told, commands, changing, agent, saw, 
-                              text, went, faults, others, runs >>
+                              at, up, told, commands, mute, changing, agent, 
+                              saw, text, went, faults, others, runs >>
 
 Submit(self) == /\ pc[self] = "Submit"
                 /\ IF ~up \/ via[self[2]] # agent \/ (Gate /\ changing) \/ (Ticket /\ saw[self[2]] # via[self[2]])
@@ -566,8 +646,8 @@ Submit(self) == /\ pc[self] = "Submit"
                            /\ pc' = [pc EXCEPT ![self] = "Answered"]
                 /\ UNCHANGED << src, pick, asked, reply, part, private, looked, 
                                 truth, open, made, gone, new, fill, state, cur, 
-                                at, up, told, commands, changing, agent, saw, 
-                                via, faults, others, runs >>
+                                at, up, told, commands, mute, changing, agent, 
+                                saw, via, faults, others, runs >>
 
 Answered(self) == /\ pc[self] = "Answered"
                   /\ \/ /\ text' = [text EXCEPT ![self[2]] = "done"]
@@ -578,16 +658,17 @@ Answered(self) == /\ pc[self] = "Answered"
                   /\ pc' = [pc EXCEPT ![self] = "Rest"]
                   /\ UNCHANGED << src, pick, asked, reply, part, private, 
                                   looked, truth, open, made, gone, new, fill, 
-                                  state, cur, at, up, told, commands, changing, 
-                                  agent, saw, via, went, others, runs >>
+                                  state, cur, at, up, told, commands, mute, 
+                                  changing, agent, saw, via, went, others, 
+                                  runs >>
 
 Rest(self) == /\ pc[self] = "Rest"
               /\ TRUE
               /\ pc' = [pc EXCEPT ![self] = "Done"]
               /\ UNCHANGED << src, pick, asked, reply, part, private, looked, 
                               truth, open, made, gone, new, fill, state, cur, 
-                              at, up, told, commands, changing, agent, saw, 
-                              text, via, went, faults, others, runs >>
+                              at, up, told, commands, mute, changing, agent, 
+                              saw, text, via, went, faults, others, runs >>
 
 Prompt(self) == Give(self) \/ Submit(self) \/ Answered(self) \/ Rest(self)
 
@@ -610,8 +691,8 @@ W == /\ pc[<<"world", 0>>] = "W"
            /\ UNCHANGED <<src, private, new, others, runs>>
      /\ pc' = [pc EXCEPT ![<<"world", 0>>] = "W"]
      /\ UNCHANGED << pick, asked, reply, part, looked, truth, open, made, gone, 
-                     fill, state, cur, at, up, told, commands, changing, agent, 
-                     via, went, faults >>
+                     fill, state, cur, at, up, told, commands, mute, changing, 
+                     agent, via, went, faults >>
 
 World == W
 
@@ -643,9 +724,10 @@ TellTruth == \A c \in Call : /\ told[c] = "refused" => c \notin made
 OwnSession == \A t \in Text : went[t] # None => went[t] = saw[t]
 Settled   == state \in {"wait", "go", "show", "on"} /\ changing => \A t \in Text : text[t] # "sent"
 Readers   == \A c \in made : truth[c] => ~open[c]
+Stays     == at # 0 => told[at] = "none"
 NoLoss    == \A c \in gone : new[c] = Copied(c)
 
-Ends == \A c \in Call : (state = "wait" /\ cur = c) ~> (state # "wait" \/ cur # c)
+Ends == changing ~> ~changing
 Copy == <>(at # 0)
 Texts == \A t \in Text : text[t] = "typed" ~> text[t] \in {"done", "editor"}
 
@@ -655,5 +737,6 @@ NoLateCopy   == ~\E c \in Call : told[c] = "unknown" /\ Copied(c) # <<>>
 NoEmpty      == ~\E c \in Call : told[c] = "unknown" /\ c \in made /\ Copied(c) = <<>> /\ fill[c] = "error"
 NoNewText    == \A t \in Text : went[t] \in {None, 0}
 NoKept       == ~\E t \in Text : at # 0 /\ saw[t] = Nowhere /\ text[t] = "editor"
+NoLateAnswer == ~\E c \in Call : told[c] = "unknown" /\ reply[c] = "ok" /\ up
 NoPrivate    == ~\E c \in made : at = c /\ truth[c]
 ====
