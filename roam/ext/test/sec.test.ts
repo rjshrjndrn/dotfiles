@@ -10,7 +10,7 @@ import { sanitizeOutput } from "@earendil-works/chord/output";
 import * as names from "../../../pi/.pi/agent/sec-lib/names.ts";
 import * as redact from "../../../pi/.pi/agent/sec-lib/redact.ts";
 import * as spawn from "../../../pi/.pi/agent/sec-lib/spawn.ts";
-import { cleaner, cleanResult as cleanOf, type Lib, memory, plain } from "../src/sec.ts";
+import { cleaner, cleanResult as cleanOf, type Lib, memory, plain, sec } from "../src/sec.ts";
 import { Fill, Fork } from "../../tree/contract.ts";
 import { TREE } from "../../tui/test/fixture.ts";
 import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
@@ -86,6 +86,22 @@ test("a result: each text and each key is clean, and a result that cannot be cle
 test("the values stay when Roam loads the plugin again in the same worker", async () => {
 	const again = (await import(`${"../src/sec.ts"}?again`)) as { memory: typeof memory };
 	assert.equal(again.memory(), memory());
+});
+
+test("a value that comes and goes while a command reads the names: the command does not run empty", async (t) => {
+	const { held, every } = memory();
+	t.after(() => every.splice(0));
+	// biome-ignore lint/suspicious/noExplicitAny: the tool of Roam and its api, as this wrap uses them
+	const wrap = sec("test", lib).wraps?.[0] as any;
+	const tool = wrap.wrap({ name: "bash", execute: async () => "it ran" });
+	const during = async () => {
+		every.push({ name: "K", value: V });
+		held.set("K", V);
+		held.delete("K");
+	};
+	const api = { snapshot: during, commit: async () => ({ items: [] }) };
+	await assert.rejects(tool.execute({ command: "echo $SEC_K" }, api, context), /secret K lost: \/cc K/);
+	assert.equal(await tool.execute({ command: "echo $SEC_OTHER" }, api, context), "it ran");
 });
 
 async function withSecret(t: TestContext, script: string[], plugins?: string[]) {
@@ -177,8 +193,9 @@ test("after a stop of the worker, a command with a lost name does not start", as
 });
 
 test("in a copy of the session, a command with the name does not start", async (t) => {
-	const many = bash("true");
-	const x = await withSecret(t, [many, "1", bash("touch started; echo $SEC_K"), "2", bash("ls started; echo plain"), "3"], [EXT, TREE]);
+	const first = bash('echo "got:${SEC_K:-EMPTY}"'); // a subagent has the same answers from the start
+	const script = [first, "1", bash("touch started; echo $SEC_K"), "2", bash("ls started; echo plain"), "3", callAnswer("codemode", { code: SPAWN }), "4"];
+	const x = await withSecret(t, script, [EXT, TREE]);
 	await x.secrets.put("K", V);
 	await x.say("one");
 	const { host, socket } = await hostOf(x.roam);
@@ -192,6 +209,9 @@ test("in a copy of the session, a command with the name does not start", async (
 	assert.match(await last(copy), /secret K lost: \/cc K/);
 	await copy.say("three");
 	isNew(await last(copy));
+	await copy.say("four");
+	const child = x.requests().findLast(({ conversation }) => ![x.link.main(), copy.link.main()].includes(conversation))?.conversation;
+	assert.match(textOf((await copy.results(child))[0]), /secret K lost: \/cc K/, "a subagent of the copy");
 
 	const long = await x.roam.make("long copy");
 	const note = { kind: "roamtui.ext.secret", data: { name: "K" } };
@@ -205,7 +225,7 @@ test("in a copy of the session, a command with the name does not start", async (
 
 test("a subagent gets the value, its output is clean, and it does not start with a lost name", async (t) => {
 	const spawn = callAnswer("codemode", { code: SPAWN });
-	const x = await withSecret(t, [bash(`${PROVE}; echo "$SEC_K"`), "1", spawn, "2", spawn, "3"]); // a subagent has the same answers from the start
+	const x = await withSecret(t, [bash(`${PROVE}; echo "$SEC_K"`), "1", spawn, "2", spawn, "3", spawn, "4"]); // a subagent has the same answers from the start
 	await x.secrets.put("K", V);
 	const child = async () => {
 		const id = x.requests().findLast(({ conversation }) => conversation !== x.link.main())?.conversation;
@@ -219,6 +239,12 @@ test("a subagent gets the value, its output is clean, and it does not start with
 	await until("the end of the worker", () => !x.alive(worker));
 	await x.say("three");
 	assert.match(await child(), /secret K lost: \/cc K/);
+	const again = await secretsOf(x.roam);
+	t.after(again.close);
+	await again.put("K", V);
+	await again.remove("K");
+	await x.say("four");
+	assert.match(await child(), /secret K lost: \/cc K/, "after /cc -d");
 });
 
 test("a viewer and a participant cannot give, remove or list", async (t) => {

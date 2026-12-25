@@ -40,15 +40,25 @@ const Stored = defineDoc<{ names: string[] }>({
 });
 
 const NOTE = extPlugin.id("secret");
-/** The names of the session, and those in a note on this branch: a copy of a session has only the notes. */
+type Tx = Parameters<Parameters<ToolExecutionApi["commit"]>[0]>[0];
+type Page<T> = { items: readonly T[]; next?: unknown };
+/**
+ * The names of the session, and those in a note in one of its conversations: a copy of a session has only the notes, and
+ * after `/cc -d` the model can still read one. The notes are on the main conversation, but a subagent has its own.
+ */
 async function namesOf(api: ToolExecutionApi, context: Context) {
+	async function* all<T>(scan: (tx: Tx, cursor: never) => Promise<Page<T>>) {
+		let cursor: unknown;
+		do {
+			const page: Page<T> = await api.commit((tx) => scan(tx, cursor as never), context);
+			yield* page.items;
+			cursor = page.next;
+		} while (cursor);
+	}
 	const names = new Set((await api.snapshot(Stored, context))?.names);
-	let cursor: object | undefined;
-	do {
-		const page = await api.commit((tx) => tx.scanEntries({ conversationId: api.conversationId }, 100, cursor as never), context);
-		for (const { kind, data } of page.items) if (kind === NOTE) names.add((data as { name: string }).name);
-		cursor = page.next;
-	} while (cursor);
+	for await (const { id } of all((tx, cursor) => tx.scanConversations({}, 100, cursor)))
+		for await (const { kind, data } of all((tx, cursor) => tx.scanEntries({ conversationId: id }, 100, cursor)))
+			if (kind === NOTE) names.add((data as { name: string }).name);
 	return names;
 }
 
@@ -120,13 +130,13 @@ const cleanExec = (lib: Lib, exec: Exec, held: Redact.Entry[]): Exec => async (c
 	}
 };
 
-export function sec(name: string): Extension {
-	const lib = load();
+export function sec(name: string, lib = load()): Extension {
 	const bash = wrapTool({ name: "bash" } as Tool, (base) => ({
 		...base,
 		execute: async (args: { command: string }, api: ToolExecutionApi, context: Context) => {
-			const names = args.command.includes("SEC_") ? await namesOf(api, context) : [];
 			const { held, every } = memory();
+			// `every` comes last, after the wait: a value can come and go during the read.
+			const names = args.command.includes("SEC_") ? [...(await namesOf(api, context)), ...every.map((entry) => entry.name)] : [];
 			const [lost] = lib.referencedNames(args.command, names).filter((used) => !held.has(used));
 			if (lost) throw new Error(`secret ${lost} lost: /cc ${lost}`);
 			if (every.length === 0 || !api.env) {
