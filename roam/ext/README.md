@@ -160,16 +160,17 @@ Without step 3, the first edits say `not checked` during the download.
 ## Your pi packages and MCP servers
 
 6 steps, the least risk first. Each one works alone. Do them on the machine where the sessions work. Before steps 1 to
-6: `mkdir -p ~/.agents/skills ~/.config/pi`. You can do a step again: it changes nothing that is there already. The
-error "File exists" or "cannot overwrite" means only that.
+6: `mkdir -p ~/.agents/skills ~/.config/pi`. You can do a step again: it keeps what is there already. A wrong link or an
+empty file also stays: delete it first.
 
 **1. Skills:** humanizer, diagram-design and ponytail. A new session has them. This writes 3 links in
 `~/.agents/skills`. If `~/.agents` is a link into your dotfiles, they show up in its `git status`.
 
 ```sh
-G=~/.pi/agent/git/github.com
-ln -s $G/blader/humanizer/skills/humanizer $G/cathrynlavery/diagram-design/skills/diagram-design ~/.agents/skills/
-ln -sT $G/DietrichGebert/ponytail/skills ~/.agents/skills/ponytail
+add_skill() { ls -d ~/.pi/agent/git/github.com/"$1" > /dev/null && ln -sT ~/.pi/agent/git/github.com/"$1" ~/.agents/skills/"$2"; }
+add_skill blader/humanizer/skills/humanizer humanizer
+add_skill cathrynlavery/diagram-design/skills/diagram-design diagram-design
+add_skill DietrichGebert/ponytail/skills ponytail
 ```
 
 **2. caveman and ponytail in each prompt.** The file has the text of both packages, level `full`, without updates. It
@@ -177,7 +178,7 @@ is active for each agent and each member. This writes `~/.config/pi/AGENTS.md`. 
 text by hand.
 
 ```sh
-cp -n <path>/roam/ext/agents/AGENTS.md ~/.config/pi/
+cp -n "<path>"/roam/ext/agents/AGENTS.md ~/.config/pi/
 ```
 
 **3. The 6 servers without a key:** notion, cc, linear, tinyfish-docs, yahoo and dolly. This takes only the servers
@@ -185,7 +186,7 @@ without `env` and `headers`, and writes `~/.config/pi/mcp.json`. A server that a
 settings of a session.
 
 ```sh
-(umask 077; set -C; S=$(jq '.mcpServers |= with_entries(select(.value | has("env") or has("headers") | not))' ~/.pi/agent/mcp.json) && echo "$S" > ~/.config/pi/mcp.json)
+(umask 077; set -C; S=$(jq '.mcpServers |= with_entries(select(.value | has("env") or has("headers") | not))' ~/.pi/agent/mcp.json) && printf '%s\n' "$S" > ~/.config/pi/mcp.json)
 ```
 
 **4. exa and tinyfish:** add each one in Roam's settings with its address only, then **Sign in**. Roam keeps the key; no
