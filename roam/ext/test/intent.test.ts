@@ -94,6 +94,8 @@ test("intent: which tools get the field, and arguments that are no object", (t) 
 	assert.deepEqual(wraps.map((wrap) => wrap.kind === "tool" && wrap.tool), [...ROAMS, "offered"]);
 	const made = (base: never) => (wraps[0].kind === "tool" ? wraps[0].wrap(base) : base);
 	for (const args of ["text", null, undefined, ["i"]]) assert.deepEqual(made(list[0]).prepareArguments?.(args), args);
+	const repair = tool("repair", { prepareArguments: (args: object) => ({ seen: Object.keys(args) }) });
+	assert.deepEqual(made(repair).prepareArguments?.({ i, word: "a" }), { seen: ["word"] }, "the repair of the tool gets no `i`");
 	const union = tool("union", { parameters: { anyOf: [] } });
 	assert.equal(made(union), union);
 	assert.equal(log.mock.callCount(), 0);
