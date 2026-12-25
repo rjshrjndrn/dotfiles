@@ -189,7 +189,7 @@ export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, 
 	// A worker that ends takes its servers with it. A reload of the plugin does not.
 	self.onLive((ctx) => untilAborted(ctx).finally(servers.close));
 
-	/** Finds the file, and tells each live server of its machine that it changed. */
+	/** Finds the file, and tells each server of its machine that it changed. */
 	async function locate(tool: string, file: string, api: Pick<HookApi, "conversationId">, context: Context) {
 		const location = await harness.value?.location(conversationKey(api.conversationId), context);
 		const env = location && (await harness.value?.env(location, context));
@@ -199,7 +199,8 @@ export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, 
 		const uri = pathToFileURL(found.value).href;
 		// 1 is "created", 2 is "changed". basedpyright does not see a new file with 2.
 		const changes = [{ uri, type: tool === "write" ? 1 : 2 }];
-		for (const { live, machine, say } of servers.running.values()) if (live && machine === env.id) say("workspace/didChangeWatchedFiles", { changes });
+		// A server that starts can have read the old text already. It gets the notice after its start.
+		for (const { ready, machine, say } of servers.running.values()) if (machine === env.id) void ready.then(() => say("workspace/didChangeWatchedFiles", { changes }));
 		return { env, path: found.value, uri };
 	}
 

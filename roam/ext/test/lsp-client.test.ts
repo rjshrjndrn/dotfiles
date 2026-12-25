@@ -276,9 +276,23 @@ test("lsp: a slow start is in time for the edit that starts it, and later for th
 	const [first, second] = await Promise.all([x.write("a.ts", "error: m"), sleep(100).then(() => x.write("b.ts", ""))]);
 	assert.match(first.text as string, /1 errors/);
 	assert.equal(second.text, "[lsp] typescript: not checked (no answer in 2 s)");
-	assert.deepEqual(x.about("b.ts"), [], "an edit that has returned does not open its file");
+	assert.deepEqual(x.about("b.ts"), ["notice 1"], "an edit that has returned does not open its file");
 	assert.match((await x.write("b.ts", "")).text as string, /no finding/);
 	assert.equal(x.starts(), 1);
+});
+
+test("lsp: a server that starts gets a notice of each edit, after its start", async (t) => {
+	const x = bench(t, { mode: "ok 500" });
+	const first = x.write("a.ts", "");
+	await until("the start", () => x.about("").length === 1);
+	await x.write("tsconfig.json", "{}");
+	await x.edit("b.md", "");
+	assert.deepEqual(x.about("tsconfig.json"), []);
+	assert.match((await first).text as string, /no finding/);
+	assert.deepEqual([x.about("tsconfig.json"), x.about("b.md")], [["notice 1"], ["notice 2"]]);
+	const order = x.log().map(({ method }) => method);
+	assert.ok(order.lastIndexOf("workspace/didChangeWatchedFiles") < order.indexOf("textDocument/didOpen"), "the notice comes before the question");
+	assert.ok(order.indexOf("initialized") < order.indexOf("workspace/didChangeWatchedFiles"));
 });
 
 test("lsp: no answer: the edit returns after 2 s, the file is closed, the next edit is checked", async (t) => {
