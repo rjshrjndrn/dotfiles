@@ -175,7 +175,7 @@ opencode = "2"
 ###############
 # Misc
 ###############
-"github:tailscale/tailcat" = "latest"
+"github:tailscale/tailcat" = { version = "latest", os = ["linux"] }
 "github:youki-dev/youki" = "latest"
 "github:lightpanda-io/browser" = "latest"
 "github:libracoder/kiri" = "latest"
