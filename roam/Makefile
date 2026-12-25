@@ -14,7 +14,7 @@ install: ## Install the exact packages of package-lock.json
 	$(NODE) npm ci --no-audit --no-fund --prefix ../pi/.pi/agent/tla-gate-lib
 
 test: ## Run all tests (test server and faux model, no network)
-	@$(CLEAN) $(TEST) "tree/test/*.test.ts" "tla-gate/test/*.test.ts" "tui/test/*.test.mjs"
+	@$(CLEAN) $(TEST) "ext/test/*.test.ts" "tree/test/*.test.ts" "tla-gate/test/*.test.ts" "tui/test/*.test.mjs"
 
 demo: ## Run the terminal in a private tmux and check the screen
 	@$(CLEAN) bash tui/test/demo.sh

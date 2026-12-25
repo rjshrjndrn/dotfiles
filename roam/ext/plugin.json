@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "roamtui.ext",
+	"version": "0.1.0",
+	"title": "pi extensions",
+	"description": "The user's pi extensions as ports: why each call runs, a step list, a short skill list, short old results."
+}
