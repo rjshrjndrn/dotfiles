@@ -71,15 +71,16 @@ peer name Renamed; result $? "/name: another client reads it"
 peer chat "a word between people"; see "a chat message is drawn" ": a word between people"
 key '/compact' Enter; see "/compact: the refusal of Roam" "nothing to compact yet"
 
-key '/new' Enter; gone "/new: the text of the old session is gone" "THREE:"; see "/new: the model of the old session" "faux-1"
-key 'for the new one' Enter; see "/new: the answer" "ONE: the first answer."; see "/new: Roam names the session" "• for the new one"
+key '/new' Enter 'for the new one' Enter; gone "/new: the text of the old session is gone" "THREE:"; see "/new: the model of the old session" "faux-1"
+until_ok typed 'for the new one'; result $? "/new: a text sent in the change waits in the editor" 20
+key Enter; see "/new: the answer" "ONE: the first answer."; see "/new: Roam names the session" "• for the new one"
 peer other 'for the new one'; result $? "/new: the text is in the new session, and not in the old one"
 key '/resume' Enter; see "/resume: the list" "Select the session"; see "/resume: a row has a name and an age" "Renamed · 0 min ago"
 key Enter; see "/resume: the old session is drawn" "THREE: the third answer."; gone "/resume: the text of the new one is gone" "for the new one"
 
 state=$(peer state)
 key '/settings' Enter; refused /settings "Not in pi-roam yet: /settings"
-key '/clone' Enter; refused /clone "This server has no fork. Use /tree for a branch in this session."
+key '/clone' Enter; refused /clone "This server has no fork."
 key '!ls /' Enter; refused '!command' "Not in pi-roam yet: !command"
 key C-v; refused "image paste" "Not in pi-roam yet: image paste"
 has "Session name set"; [ $? = 1 ]; result $? "no false success line"

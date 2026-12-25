@@ -68,6 +68,20 @@ test("a steer in a run, during /new: the run goes on without it", async (t) => {
 	assert.deepEqual(s.shown(), []);
 	await s.peer.abort();
 });
+test("Esc in a change: it stops the run of the old session, and the change goes on", async (t) => {
+	const s = await open(t, [slowTool]);
+	void s.session.prompt("slow");
+	await until("the tool", () => s.agent.state.pendingToolCalls.size > 0 && s.unsent().length === 0);
+	const free = s.hold();
+	const { link } = s.live;
+	const done = s.enter("/new");
+	await until("the attach", () => s.live.link !== link);
+	await s.session.abort();
+	await until("the stop", () => !s.running());
+	free();
+	await done;
+	assert.deepEqual([s.at() === s.roam.session, s.shown()], [false, []]);
+});
 test("a text that pi gives to the next session: it comes back, and the same text of an extension goes", async (t) => {
 	const s = await open(t, ["ONE", "TWO"]);
 	s.editor.onSubmit = () => {}; // pi keeps an Enter while it waits for a prompt
