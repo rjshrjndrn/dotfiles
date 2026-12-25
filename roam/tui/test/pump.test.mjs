@@ -119,6 +119,15 @@ test("settle: the same view settles when the pending answer comes", () => {
 	assert.deepEqual(words(pump.read(view([user(1, "q")]))), ["agent_end"]);
 });
 
+test("pump: the end of a tool has the duration that Roam tells, and none without a value", () => {
+	const endOf = (more) => {
+		const end = result(3);
+		Object.assign(end.model[0], more);
+		return new Pump([]).read(view([answer(2, [call]), end], RUN)).find(({ type }) => type === "tool_execution_end");
+	};
+	assert.equal(endOf({ durationMs: 1234 }).durationMs, 1234);
+	assert.equal("durationMs" in endOf({}), false);
+});
 test("history: a tool call without its result is left for the pump, so its row can end", () => {
 	assert.equal(historyEnd([user(1, "q"), answer(2, [call])]), 1);
 	assert.equal(historyEnd([user(1, "q"), answer(2, [call]), result(3)]), 3);

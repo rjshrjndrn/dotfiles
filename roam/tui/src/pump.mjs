@@ -124,8 +124,9 @@ export class Pump {
 		const ends = [{ type: "message_start", message }, { type: "message_end", message }];
 		if (message.role === "user") return ends;
 		if (message.role === "toolResult") {
-			const { toolCallId, toolName, content, details, isError } = message;
-			return [{ type: "tool_execution_end", toolCallId, toolName, result: { content, details }, isError }, ...ends];
+			const { toolCallId, toolName, content, details, isError, durationMs } = message;
+			const end = { type: "tool_execution_end", toolCallId, toolName, result: { content, details }, isError };
+			return [{ ...end, ...(durationMs !== undefined && { durationMs }) }, ...ends];
 		}
 		const events = [...this.#update(message), { type: "message_end", message }];
 		this.#streaming = false;
