@@ -70,7 +70,7 @@ function limit(signal?: AbortSignal) {
 /** The live servers, 1 for each machine, name and root. */
 function pool() {
 	const running = new Map<string, Server>();
-	/** The failed starts in a row. */
+	/** The failed starts in a row, with no answer between them. A silent server is one too. */
 	const fails = new Map<string, number>();
 	let closed = false;
 
@@ -84,6 +84,7 @@ function pool() {
 		starts();
 		const { promise: gone, reject } = Promise.withResolvers<never>();
 		gone.catch(() => {});
+		/** The questions without an answer. */
 		const waits = new Map<unknown, (answer: Answer) => void>();
 		let [input, last]: [Buffer, number] = [Buffer.alloc(0), 0];
 		let process: MachineProcess | undefined;
@@ -93,6 +94,7 @@ function pool() {
 		};
 		const say: Say = (method, params) => send({ method, params });
 		const ask = (method: string, params: object) => {
+			if (waits.size >= TRIES) end(`no answer to ${TRIES} questions`);
 			const id = ++last;
 			const answer = new Promise<Answer>((done) => waits.set(id, done));
 			send({ id, method, params });
@@ -101,7 +103,7 @@ function pool() {
 		const end = (reason: string) => {
 			if (running.get(key) !== server) return;
 			running.delete(key);
-			if (!server.live) fails.set(key, (fails.get(key) ?? 0) + 1);
+			if (!server.live || waits.size >= TRIES) fails.set(key, (fails.get(key) ?? 0) + 1);
 			reject(new Error(server.live ? reason : `failed start: ${reason}`));
 			process?.close();
 		};
@@ -111,6 +113,7 @@ function pool() {
 			if (method === undefined) {
 				waits.get(id)?.(answer);
 				waits.delete(id);
+				if (server.live) fails.delete(key);
 			} else if (id !== undefined) {
 				// Each request needs an answer, also one that the port does not know.
 				send({ id, result: method === "workspace/configuration" ? params?.items.map(setting) : null });
@@ -142,7 +145,6 @@ function pool() {
 			say("initialized", {});
 			say("workspace/didChangeConfiguration", { settings: settings ?? {} });
 			server.live = true;
-			fails.delete(key);
 		}
 		const server: Server = { machine, live: false, ready: Promise.resolve(), turn: Promise.resolve(), say, ask, end };
 		running.set(key, server);

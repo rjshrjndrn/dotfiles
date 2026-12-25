@@ -305,6 +305,39 @@ test("lsp: no answer: the edit returns after 2 s, the file is closed, the next e
 	assert.ok(!x.log().some(({ method }) => method === "TWICE"));
 });
 
+test("lsp: a server that is silent for 3 questions is ended, and counts as a failed start", async (t) => {
+	const x = bench(t);
+	const ask = async (text: string) => (await x.edit("a.ts", text)).text as string;
+	await x.write("a.ts", "");
+	// Its length is too large, so the port waits for more and sees no answer in it.
+	for (let n = 0; n < 3; n++) assert.equal(await ask("say: lost"), "[lsp] typescript: not checked (no answer in 2 s)");
+	assert.equal(await ask("error: m"), "[lsp] typescript: not checked (no answer to 3 questions)");
+	assert.equal(x.starts(), 1);
+	x.put("mode", "die");
+	for (let n = 0; n < 2; n++) assert.match(await ask(""), /failed start/);
+	assert.equal(await ask(""), "[lsp] typescript: not checked (off)");
+});
+
+test("lsp: only an answer sets the count of failed starts back", async (t) => {
+	const x = bench(t, { mode: "die" });
+	const ask = async (text: string) => (await x.write("a.ts", text)).text as string;
+	assert.match(await ask(""), /failed start/);
+	x.put("mode", "ok");
+	assert.equal(await ask("say: die"), "[lsp] typescript: not checked (the server ended)");
+	x.put("mode", "die");
+	for (let n = 0; n < 2; n++) assert.match(await ask(""), /failed start/);
+	assert.equal(await ask(""), "[lsp] typescript: not checked (off)");
+});
+
+test("lsp: a slow server that answers is not silent", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	for (let n = 0; n < 4; n++) assert.match((await x.edit("a.ts", "say: late 2200")).text as string, /not checked \(no answer in 2 s\)/);
+	await sleep(400);
+	assert.match((await x.edit("a.ts", "error: m")).text as string, /1 errors/);
+	assert.equal(x.starts(), 1);
+});
+
 test("lsp: a late answer and an answer that nobody asked for are not taken", async (t) => {
 	const x = bench(t);
 	await x.write("a.ts", "");

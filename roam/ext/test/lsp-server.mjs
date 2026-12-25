@@ -34,6 +34,7 @@ const HOW = {
 	empty: (id) => send({ id, result: { kind: "full" } }),
 	refuse: (id) => send({ id, error: { code: -32603, message: "no" } }),
 	garbage: () => process.stdout.write("Content-Length: 5\r\n\r\n{{{{{"),
+	lost: () => process.stdout.write("Content-Length: 99999999\r\n\r\n{}"),
 	// Empty lists that are not the answer, and then the answer.
 	alone: (id, uri) => {
 		send({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics: [] } });
