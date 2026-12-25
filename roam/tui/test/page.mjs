@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
 import { attach } from "../src/link.mjs";
-import { startRoam, TREE } from "./fixture.ts";
+import { requestsOf, startRoam, TREE } from "./fixture.ts";
 import { openTerminal, select, until } from "./terminal.mjs";
 
 /** A tab of a new Firefox, driven by WebDriver BiDi. */
@@ -61,7 +61,7 @@ async function openFirefox() {
 	};
 }
 
-test("an open page follows the terminal's move, with no reload", { timeout: 180_000 }, async (t) => {
+test("an open page follows the terminal's move, with no reload, and it continues a copy", { timeout: 180_000 }, async (t) => {
 	const roam = await startRoam(["ONE", "TWO", "THREE"], { plugins: [TREE] });
 	t.after(() => roam.close());
 	const link = await attach(roam);
@@ -97,8 +97,11 @@ test("an open page follows the terminal's move, with no reload", { timeout: 180_
 	await session.prompt("third words");
 	assert.equal(await until("the prompt on the page", () => shows("third words", "second words")), branch);
 
-	await firefox.run(`document.querySelector("[data-composer] [contenteditable=true], [data-composer] textarea").focus()`);
-	await firefox.type("words from the page");
+	const type = async (words) => {
+		await firefox.run(`document.querySelector("[data-composer] [contenteditable=true], [data-composer] textarea").focus()`);
+		await firefox.type(words);
+	};
+	await type("words from the page");
 	const has = async (key) => JSON.stringify(await link.branch(key).history()).includes("words from the page");
 	await until("the prompt of the page on Roam", async () => (await has(branch)) || (await has("1")));
 	assert.deepEqual([await has(branch), await has("1")], [true, false]);
@@ -110,4 +113,12 @@ test("an open page follows the terminal's move, with no reload", { timeout: 180_
 	assert.equal(await until("the branch left on the page", () => shows("second words", "third words")), "1");
 	assert.equal(await firefox.run("window.sameDocument"), true);
 	assert.deepEqual(terminal.notices, []);
+
+	const copy = await link.fork({ from: "1", at: await link.branch("1").newest() }, roam.model, null);
+	await firefox.open(`${origin}${(await roam.page(copy)).path}`);
+	await until("the copy on the page", () => shows("second words", "third words"), 90_000);
+	await type("words in the copy");
+	const request = await until("the request", () => requestsOf(roam).find((text) => text.includes("words in the copy")));
+	const roles = JSON.parse(request).map(({ role }) => role);
+	assert.deepEqual(roles.filter((role) => role !== "system"), ["user", "assistant", "user", "assistant", "user"]);
 });

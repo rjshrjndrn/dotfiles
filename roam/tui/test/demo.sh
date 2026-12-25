@@ -79,7 +79,7 @@ key Enter; see "/resume: the old session is drawn" "THREE: the third answer."; g
 
 state=$(peer state)
 key '/settings' Enter; refused /settings "Not in pi-roam yet: /settings"
-key '/clone' Enter; refused /clone "Not in pi-roam yet: /clone"
+key '/clone' Enter; refused /clone "This server has no fork. Use /tree for a branch in this session."
 key '!ls /' Enter; refused '!command' "Not in pi-roam yet: !command"
 key C-v; refused "image paste" "Not in pi-roam yet: image paste"
 has "Session name set"; [ $? = 1 ]; result $? "no false success line"
@@ -229,6 +229,15 @@ hasnt "Working"; result $? "select in a run: idle" 20
 see "select in a run: the notice" '1 withdrawn messages of another branch: "QUEUED TEXT"'
 
 peer stray "a stray text"; see "text for another branch: the notice" 'another branch of this session: "a stray text"'
+key '/fork' Enter; see "/fork: the list of prompts" "Fork from Message"
+old=$(peer users); key Up; key Up; key Enter
+see "/fork: pi tells it" "Forked to new session"; see "/fork: the name of the copy" "• Demo (fork)"
+until_ok typed 'second again'; result $? "/fork: the prompt is in the editor" 20
+hasnt "THREE:"; result $? "/fork: the copy ends before the prompt" 20
+key ' in the copy' Enter; see "/fork: the answer in the copy" "THREE: the third answer."; gone "/fork: the copy is idle" "Working"
+[ "$(peer users)" = "$old" ]; result $? "/fork: the old session did not change"
+key '/clone' Enter; see "/clone: pi tells it" "Cloned to new session"; see "/clone: the copy is drawn" "second again in the copy"
+
 key '/quit' Enter; see "quit" "EXIT 0"
 see "no model call" "local model calls = 0"
 tm kill-server
