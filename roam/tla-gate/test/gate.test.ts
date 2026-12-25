@@ -336,6 +336,17 @@ test("a folder that is not on the machine of Roam: no edit and no check", async 
 	assert.deepEqual([read("src/a.ts"), read("free.ts")], ["old", "old"]);
 });
 
+test("a path that Roam cannot resolve blocks and names the fault", async (t) => {
+	const { root, read } = repo(t);
+	const { say, harness } = await start(t, root);
+	const open = (await harness.harness(context)) as { env: (...args: unknown[]) => Promise<object> };
+	const env = open.env.bind(open);
+	const absolutePath = async () => ({ ok: false, error: new Error("no such path") });
+	open.env = async (...args) => Object.assign(await env(...args), { absolutePath });
+	for (const { text } of await say([edit("src/a.ts"), write("src/b.ts")])) assert.match(text, /blocked: no such path/);
+	assert.deepEqual([read("src/a.ts"), read("src/b.ts")], ["old", "old"]);
+});
+
 test("without the checker, tlc_check tells how to install it and guarded code stays blocked", async (t) => {
 	const { root, read } = repo(t);
 	const { say } = await start(t, root, { roam: copy(t, { checker: false }) });
