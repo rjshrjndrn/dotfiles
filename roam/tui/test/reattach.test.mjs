@@ -58,6 +58,15 @@ test("an attach: history and queue are from 1 view, and a notice shows the queue
 	await until("the run", () => t.session.isStreaming);
 	await t.close();
 });
+test("the queue notice: each text is on 1 line, with 80 characters at most, and no character is cut in 2", async () => {
+	const family = "👨‍👩‍👧";
+	const inbox = [queued(" two\n\n\tlines "), queued("x".repeat(80)), queued(family.repeat(3000))];
+	const t = await openTerminal(fakeLink({ views: { 1: view([user(1)], { inbox }) } }));
+	const [notice] = t.notices;
+	const texts = [...notice.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+	assert.deepEqual(texts, ["two lines", "x".repeat(80), `${family.repeat(79)}…`]);
+	await t.close();
+});
 test("an attach to an empty queue gives no notice, and a short session needs no 2nd read", async () => {
 	const link = fakeLink({ views: { 1: view([user(1)]) } });
 	const t = await openTerminal(link);

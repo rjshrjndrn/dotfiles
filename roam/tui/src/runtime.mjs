@@ -34,6 +34,12 @@ async function read(link) {
 	return Promise.race([all(), lost]); // after a loss, a call can wait 60 s
 }
 
+/** For a notice: 1 line, 80 characters at most. */
+function short(text) {
+	const all = Array.from(new Intl.Segmenter().segment(clean(text).replace(/\s+/g, " ").trim()), (part) => part.segment);
+	return all.length > 80 ? `${all.slice(0, 79).join("")}…` : all.join("");
+}
+
 export async function createTerminal({ link, cwd, agentDir, extensionFactories = [] }) {
 	let ui;
 	const notice = (text) => ui?.notify(clean(text), "warning");
@@ -128,7 +134,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	/** Follows Roam. Only after pi drew the history, or the first changes show 2 times. */
 	const start = async () => {
 		const [{ link, key, queue }, mine] = [now, agent];
-		const texts = queue.map((text) => `"${text}"`).join(", ");
+		const texts = queue.map((text) => `"${short(text)}"`).join(", ");
 		if (texts) notice(`Roam has ${queue.length} messages in its queue: ${texts}. Do not send them again.`);
 		const failed = (error) => mine.over || notice(`Roam does not send a branch: ${error.message}`);
 		try {
