@@ -1,5 +1,5 @@
 // Another client of Roam. It does what the web page can do and the terminal cannot: a chat message to the people of a
-// session, and its folder.
+// session, its folder, and who can see it.
 import * as v1 from "@earendil-works/pi-roam/v1";
 import { AgentConversation, AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { WebSocket } from "ws";
@@ -25,3 +25,6 @@ export const noFolder = (roam) =>
 		const agent = { workspace: roam.session, thing: v1.idOf(AgentKind, rows[0]) };
 		await (await host.get(AgentKind.contract, agent, ctx)).moveLocation({ location: null }, ctx);
 	});
+/** Only its people see the session; false: all people of its place too. */
+export const setPrivate = (roam, value, session = roam.session) =>
+	page(roam, async (host) => (await host.get(v1.Workspace, { workspace: session }, ctx)).setPrivate({ private: value }, ctx));

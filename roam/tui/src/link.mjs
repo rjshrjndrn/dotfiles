@@ -227,7 +227,10 @@ export async function attach({ session, ...server }) {
 		async makeSession(model, folder) {
 			const { parent } = await valueOf(workspace.info);
 			const place = await host.get(v1.Workspace, { workspace: parent }, ctx);
-			const input = { ...inputOf(model, folder), nameFromFirstMessage: true };
+			const now = await valueOf(workspace.info); // the last wait before the make, as in ../../tree/server.ts
+			// Without `shared`, the place decides, and then all its people could read what came from a private session.
+			const own = now?.present && !now.private ? {} : { shared: false };
+			const input = { ...inputOf(model, folder), nameFromFirstMessage: true, ...own };
 			const made = await place.makeWorkspace?.({ kind: SessionWorkspace.name, name: "New session", input }, ctx);
 			place.release();
 			return made?.workspace;
