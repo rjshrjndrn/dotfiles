@@ -57,6 +57,7 @@ Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
 - After `/cc -d NAME`, and in a copy of the session, such a command is blocked too.
 - A value has 6 characters to 5000 bytes. The prompt removes the ends of lines from a paste. Give a key of more than 1
   line with `\n` in place of each line end.
+- After `/cc` with a large key, the worker does nothing else for 1 to 2 seconds.
 - Use the name in the command itself. In a script file, the name is empty.
 
 **What it hides, as `[sec:NAME]`:**
@@ -73,6 +74,9 @@ Such a part is hidden everywhere. Thus, while a PEM key is a secret, `-----BEGIN
 text show as `[sec:NAME]` too. If a secret is a JSON key or a URL, its ordinary words of 8 or more characters are hidden
 too, such as `project_id` and the name of the host.
 
+A `+` in a value is read as a space too: `user+name` also hides the text `user name`, and `first.last+tag@example.com`
+also hides `first.last`.
+
 **What it does not hide.** This list is not complete: no cleaner can know each form. Use tokens, and do not let the agent
 print a secret.
 
@@ -81,6 +85,7 @@ print a secret.
   characters this is.
 - Hex or base64 that a program breaks into lines: `xxd -p` above 30 bytes, `base64` above 57.
 - A shorter part of the decoded text: of the password `Xq9%40secretword` in a URL, a program can show `Xq9@`.
+- The text that 3 or more decodes of the value give.
 - A URL form that is made 3 or more times, and a `+`, `/` or `=` in another code: `\/` or `\u003d` in JSON (PHP, Gson,
   Ruby), `&#43;` in HTML (Go), `\=` in a properties file (Java).
 - A file with the value, after a stop of the worker. Do not write a value to a file.
