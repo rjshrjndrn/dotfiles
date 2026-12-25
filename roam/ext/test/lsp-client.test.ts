@@ -340,37 +340,70 @@ test("lsp: no answer: the edit returns after 2 s, the file is closed, the next e
 	assert.ok(!x.log().some(({ method }) => method === "TWICE"));
 });
 
-test("lsp: a server that is silent for 3 questions is ended, and counts as a failed start", async (t) => {
+test("lsp: a server whose answers are lost costs 2 s for each edit, and is not ended", async (t) => {
 	const x = bench(t);
-	const ask = async (text: string) => (await x.edit("a.ts", text)).text as string;
 	await x.write("a.ts", "");
 	// Its length is too large, so the port waits for more and sees no answer in it.
-	for (let n = 0; n < 3; n++) assert.equal(await ask("say: lost"), "[lsp] typescript: not checked (no answer in 2 s)");
-	assert.equal(await ask("error: m"), "[lsp] typescript: not checked (no answer to 3 questions)");
+	for (const text of ["say: lost", "", "", "", ""]) assert.equal((await x.edit("a.ts", text)).text, "[lsp] typescript: not checked (no answer in 2 s)");
 	assert.equal(x.starts(), 1);
-	x.put("mode", "die");
-	for (let n = 0; n < 2; n++) assert.match(await ask(""), /failed start/);
-	assert.equal(await ask(""), "[lsp] typescript: not checked (off)");
 });
 
-test("lsp: only an answer sets the count of failed starts back", async (t) => {
-	const x = bench(t, { mode: "die" });
-	const ask = async (text: string) => (await x.write("a.ts", text)).text as string;
-	assert.match(await ask(""), /failed start/);
+test("lsp: edits during a slow start do not end the server", async (t) => {
+	// Slow before the answer of `initialize`, or after it, as basedpyright with a slow `python3`.
+	const slow = async (mode: string) => {
+		const x = bench(t, { mode });
+		const edits = [];
+		for (let n = 0; n < 5; n++) {
+			edits.push(x.write("a.ts", "error: m"));
+			await sleep(3000);
+		}
+		for (const edit of edits) assert.match((await edit).text as string, /1 errors|not checked \(no answer in [25] s\)/, mode);
+		assert.match((await x.write("a.ts", "error: m")).text as string, /1 errors/, mode);
+		assert.equal(x.starts(), 1, mode);
+	};
+	await Promise.all([slow("ok 12000"), slow("busy 13000")]);
+});
+
+const roots = ["a", "b", "c", "d", "e"];
+test("lsp: a start that never ends keeps no place", async (t) => {
+	const x = bench(t, { mode: "hang" });
+	for (const name of roots) x.put(`${name}/package.json`, "{}");
+	const edit = async (name: string) => (await x.write(`${name}/x.ts`, "error: m")).text as string;
+	for (const text of await Promise.all(roots.slice(0, 4).map(edit))) assert.match(text, /no answer in 5 s/);
 	x.put("mode", "ok");
-	assert.equal(await ask("say: die"), "[lsp] typescript: not checked (the server ended)");
-	x.put("mode", "die");
-	for (let n = 0; n < 2; n++) assert.match(await ask(""), /failed start/);
-	assert.equal(await ask(""), "[lsp] typescript: not checked (off)");
+	assert.match(await edit("e"), /1 errors/);
+	assert.equal(x.machine.most, 4);
+	assert.equal(x.children.filter(({ signalCode }) => signalCode === "SIGKILL").length, 1);
 });
 
-test("lsp: a slow server that answers is not silent", async (t) => {
+test("lsp: a start that loses its place is not a failed start", async (t) => {
 	const x = bench(t);
-	await x.write("a.ts", "");
-	for (let n = 0; n < 4; n++) assert.match((await x.edit("a.ts", "say: late 2200")).text as string, /not checked \(no answer in 2 s\)/);
-	await sleep(400);
-	assert.match((await x.edit("a.ts", "error: m")).text as string, /1 errors/);
-	assert.equal(x.starts(), 1);
+	for (const name of roots) x.put(`${name}/package.json`, "{}");
+	const edit = async (name: string) => (await x.write(`${name}/x.ts`, "error: m")).text as string;
+	for (let n = 0; n < 3; n++) {
+		x.put("mode", "hang");
+		assert.match(await edit("a"), /no answer in 5 s/);
+		x.put("mode", "ok");
+		for (const name of roots.slice(1)) assert.match(await edit(name), /1 errors/);
+	}
+	assert.match(await edit("a"), /1 errors/);
+});
+
+test("lsp: a program that comes after its server lost the place is ended", async (t) => {
+	const late = async (ms: number) => {
+		const x = bench(t, { mode: "soft" });
+		for (const name of roots) x.put(`${name}/package.json`, "{}");
+		const edit = async (name: string) => (await x.write(`${name}/x.ts`, "error: m")).text as string;
+		x.machine.late = ms;
+		for (const text of await Promise.all(roots.slice(0, 4).map(edit))) assert.match(text, /no answer in 5 s/);
+		x.machine.late = 0;
+		assert.match(await edit("e"), /1 errors/, `${ms}`);
+		return x;
+	};
+	// The new server waits for the end of the one that comes soon, but not for a machine that does not answer.
+	const [soon] = await Promise.all([late(5200), late(12_000)]);
+	assert.equal(soon.machine.most, 4);
+	assert.equal(soon.children.filter(({ exitCode }) => exitCode === 0).length, 1);
 });
 
 test("lsp: a late answer and an answer that nobody asked for are not taken", async (t) => {

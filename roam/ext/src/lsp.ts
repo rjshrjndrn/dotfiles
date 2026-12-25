@@ -17,14 +17,14 @@ type Say = (method: string, params: object) => void;
 type Server = {
 	machine: string;
 	live: boolean;
-	ready: Promise<void>;
-	/** The edits that need it now. */
+	ready: Promise<unknown>;
+	/** The edits that wait for it now. */
 	users: number;
 	/** The last work with an open file. */
 	turn: Promise<unknown>;
 	say: Say;
 	ask: (method: string, params: object) => Promise<Answer>;
-	end: (reason: string) => void;
+	end: (reason: string, failed?: boolean) => void;
 };
 
 /** Only these answer a direct question about 1 file. */
@@ -70,7 +70,7 @@ function limit(signal?: AbortSignal) {
 function pool() {
 	/** The one with the oldest last use is the first. */
 	const running = new Map<string, Server>();
-	/** The failed starts in a row, with no answer between them. A silent server is one too. */
+	/** The failed starts in a row. */
 	const fails = new Map<string, number>();
 	let closed = false;
 	/** The end of all servers that were ended. A new one waits for it, so there is never 1 more. */
@@ -81,7 +81,9 @@ function pool() {
 		const gone = process.exited.catch(() => {});
 		process.closeStdin();
 		const killed = Promise.race([gone, sleep(GRACE)]).then(() => process.close());
-		ending = Promise.all([ending, killed.then(() => gone)]);
+		const ended = killed.then(() => gone);
+		ending = Promise.all([ending, ended]);
+		return ended;
 	}
 
 	/** No `await` here: between a test and a start, a second edit would start a second server. */
@@ -97,12 +99,11 @@ function pool() {
 		if (running.size >= MAX) {
 			const idle = [...running.values()].find(({ users }) => users === 0);
 			if (!idle) throw new Error(`${MAX} servers are busy`);
-			idle.end("another server needs its place");
+			idle.end("another server needs its place", false);
 		}
 		starts();
 		const { promise: gone, reject } = Promise.withResolvers<never>();
 		gone.catch(() => {});
-		/** The questions without an answer. */
 		const waits = new Map<unknown, (answer: Answer) => void>();
 		let [input, last]: [Buffer, number] = [Buffer.alloc(0), 0];
 		let process: MachineProcess | undefined;
@@ -112,18 +113,19 @@ function pool() {
 		};
 		const say: Say = (method, params) => send({ method, params });
 		const ask = (method: string, params: object) => {
-			if (waits.size >= TRIES) end(`no answer to ${TRIES} questions`);
 			const id = ++last;
 			const answer = new Promise<Answer>((done) => waits.set(id, done));
 			send({ id, method, params });
 			return Promise.race([gone, answer]);
 		};
-		const end = (reason: string) => {
+		const end = (reason: string, failed = !server.live) => {
 			if (running.get(key) !== server) return;
 			running.delete(key);
-			if (!server.live || waits.size >= TRIES) fails.set(key, (fails.get(key) ?? 0) + 1);
+			if (failed) fails.set(key, (fails.get(key) ?? 0) + 1);
 			reject(new Error(server.live ? reason : `failed start: ${reason}`));
 			if (process) quit(process);
+			// It can still come, and then it is ended. A machine that does not answer must not hold the next start.
+			else ending = Promise.all([ending, Promise.race([server.ready, sleep(2 * GRACE)])]);
 		};
 		const setting = ({ section }: { section?: string }) =>
 			(section?.split(".") ?? []).reduce((value: unknown, part) => (value as Record<string, unknown> | undefined)?.[part], config.settings) ?? null;
@@ -131,7 +133,6 @@ function pool() {
 			if (method === undefined) {
 				waits.get(id)?.(answer);
 				waits.delete(id);
-				if (server.live) fails.delete(key);
 			} else if (id !== undefined) {
 				// Each request needs an answer, also one that the port does not know.
 				send({ id, result: method === "workspace/configuration" ? params?.items.map(setting) : null });
@@ -161,6 +162,7 @@ function pool() {
 			say("initialized", {});
 			say("workspace/didChangeConfiguration", { settings: config.settings ?? {} });
 			server.live = true;
+			fails.delete(key);
 		}
 		const server: Server = { machine, live: false, users: 0, ready: Promise.resolve(), turn: Promise.resolve(), say, ask, end };
 		running.set(key, server);
@@ -246,8 +248,9 @@ export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, 
 					live.say("textDocument/didClose", { textDocument: { uri } });
 				}
 			});
-			live.turn = work.catch(() => {}).then(() => live.users--);
-			return textOf(server, file, await within(work), line);
+			live.turn = work.catch(() => {});
+			const answer = await within(work).finally(() => live.users--);
+			return textOf(server, file, answer, line);
 		}
 		const checks = Object.entries(configs).flatMap((entry) => {
 			const language = languageOf(entry[1], file);

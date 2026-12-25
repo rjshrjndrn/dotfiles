@@ -57,7 +57,15 @@ const HOW = {
 function take({ id, method, params, result }) {
 	const uri = params?.textDocument?.uri;
 	note({ method: method ?? "answer", uri: uri ?? params?.rootUri, changes: params?.changes, result, language: params?.textDocument?.languageId });
-	if (method === "initialize" && mode !== "hang") setTimeout(() => send({ id, result: { capabilities: {} } }), Number(wait ?? 0));
+	if (method === "initialize" && mode !== "hang") setTimeout(() => send({ id, result: { capabilities: {} } }), mode === "busy" ? 0 : Number(wait ?? 0));
+	if (method === "initialize" && mode === "busy") {
+		held = [];
+		setTimeout(() => {
+			const messages = held;
+			held = undefined;
+			messages.forEach(take);
+		}, Number(wait));
+	}
 	if (method === "initialized") send({ id: "c", method: "workspace/configuration", params: { items: [{ section: "a.b" }, { section: "x" }, {}] } });
 	if (method === "initialized") send({ id: "r", method: "client/registerCapability", params: { registrations: [] } });
 	if (method === "textDocument/didOpen") {
@@ -71,6 +79,8 @@ function take({ id, method, params, result }) {
 		else send({ id, result: { kind: "full", items: items(uri) } });
 	}
 }
+/** `busy <ms>`: it answers `initialize` at once, and reads the next message after that time. */
+let held;
 let input = Buffer.alloc(0);
 process.stdin.on("data", (data) => {
 	input = Buffer.concat([input, data]);
@@ -79,6 +89,7 @@ process.stdin.on("data", (data) => {
 		if (input.length < end) return;
 		const message = JSON.parse(input.subarray(head + 4, end).toString());
 		input = input.subarray(end);
-		take(message);
+		if (held) held.push(message);
+		else take(message);
 	}
 });

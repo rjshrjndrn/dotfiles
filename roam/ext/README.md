@@ -116,10 +116,11 @@ After a good `edit` or `write`, the result has what the language servers find in
   `bash`, by another program, or a delete. Then "no finding" can be wrong, and an error too. The check of your project
   decides.
 - **`not checked (<reason>)`** means that no server answered. No `[lsp]` line means that the file has no server.
-- An edit waits 2 seconds at most, or 5 seconds if it starts the server. A server that never ends its start costs
-  2 seconds for each edit.
-- **At most 4 servers for each worker.** A new one ends the one with the oldest last use. If all work, the port says
-  `not checked (4 servers are busy)`. A `tsc` needs about 70 MB, a Python root about 425 MB. They end with the worker.
+- An edit waits 2 seconds at most, or 5 seconds if it starts the server. A server that is there but does not
+  answer costs 2 seconds for each edit. The port does not end it, because it can be only slow.
+- **At most 4 servers for each worker.** A new one ends the one with the oldest last use, also one that still
+  starts. If an edit waits for each of them, the port says `not checked (4 servers are busy)`. A `tsc` needs about 70 MB,
+  a Python root about 425 MB. They end with the worker.
   After a reload of the plugin, the old servers can be there for 0.5 seconds more.
 - **`mise` starts the servers without its config files.** A `mise.toml` of a repo can run a command, and an edit must not
   do that. The port adds `--no-config` if the `args` in `settings.json` do not have it. A server thus does not get the
@@ -129,8 +130,7 @@ After a good `edit` or `write`, the result has what the language servers find in
 - **The first Python edit says `not checked` if `python3` is a shim of `mise`.** A shim needs 1.2 seconds, and
   basedpyright asks it some times: 7 seconds, and the limit is 5. The next edits are fast. To repair that, put your
   Python, for example `"python@3.12"`, before `"pipx:basedpyright@1.40.2"` in the `args`: 0.5 seconds.
-- After 3 failed starts in a row, the port says `not checked (off)` until the worker starts again. A server that does not
-  answer 3 questions is ended, and counts as a failed start.
+- After 3 failed starts in a row, the port says `not checked (off)` until the worker starts again.
 - At the end of a worker, Roam kills basedpyright before it can remove its temporary folder. 1 empty `pyright-*` folder
   then stays in the temporary folder of the machine, for each Python root.
 
