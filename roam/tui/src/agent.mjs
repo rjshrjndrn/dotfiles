@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import { inTime } from "./connection.mjs";
+import { ANSWER_MS, inTime } from "./connection.mjs";
 import { apply, CHANGES, EXTENSION, NO_LINK, SESSION } from "./deny.mjs";
 import { clean, messagesOf } from "./mirror.mjs";
 import { COMPACTS, Pump } from "./pump.mjs";
@@ -122,6 +122,12 @@ export class RoamAgent {
 	orFail = (work) => Promise.race([work, this.#gone.promise.then(() => Promise.reject(new Error(NO_LINK)))]);
 	/** The same with a limit, for each call of a change of the session: no text goes to Roam until it ends. */
 	inTime = (work) => inTime(this.orFail(work), this.#link.limit);
+	/** What `has` gives when it is not undefined: Roam tells its plugins some time after the attach. */
+	async told(has) {
+		for (const end = Date.now() + (this.#link.limit ?? ANSWER_MS); this.connected && Date.now() < end; await sleep(20))
+			if (has() !== undefined) return has();
+		throw new Error(this.connected ? "it did not tell if it has the plugin" : NO_LINK);
+	}
 	end() {
 		const shows = this.state.isStreaming && !this.over;
 		this.over = true;
@@ -321,6 +327,11 @@ export class RoamAgent {
 		});
 		return this.orOver(work);
 	}
+	/** `work`: a select of a branch, from its Enter. */
+	select(work) {
+		this.moving = this.orOver(work.then(() => this.#queue));
+		return work;
+	}
 	/**
 	 * Moves the session to the branch for an entry of pi's tree. `navigate` is pi's own move, for the screen. The views
 	 * wait until pi drew the history of the branch.
@@ -337,7 +348,6 @@ export class RoamAgent {
 			for (const key of this.#returned.keys()) this.#tellReturned(key);
 			return [];
 		});
-		this.moving = this.orOver(this.#queue);
 		return (await this.orOver(promise)) ?? { cancelled: true };
 	}
 	async #move(piId, navigate) {
@@ -468,28 +478,40 @@ export function joinRoam({ session, agent, link, notice, once, holdsBack, isMean
 	// Esc takes the queued texts for the editor, but Roam keeps them too (`returned`): the user could send them 2 times.
 	session.clearQueue = () => ({ steering: [], followUp: [] });
 
-	const cannotMove = () => {
+	/** The branches come after the word that the server has them. */
+	const hasTree = () => agent.hasTree || (link.tree.isServed() === false ? false : undefined);
+	const cannotMove = async () => {
 		if (agent.shut) return agent.shut;
-		if (!agent.hasTree) return "This Roam server has no tree plugin.";
+		try {
+			if (!(await agent.told(hasTree))) return "This Roam server has no tree plugin.";
+		} catch (error) {
+			return `Roam did not move the session: ${error.message}`;
+		}
 		if (!link.tree.mayMove()) return "You cannot move this session: you have no right to configure it.";
 	};
 	// A select in /tree stops the run before it calls `navigateTree`. When that call gets a refusal, the run must
 	// continue. pi asks this setting first, in the same step, so an `abort` in that step is not an Esc.
-	let refused = false;
+	let refusal;
+	let isSelect = false;
 	session.settingsManager.getBranchSummarySkipPrompt = () => {
-		refused = cannotMove() !== undefined;
-		queueMicrotask(() => (refused = false));
+		refusal = cannotMove();
+		isSelect = true;
+		queueMicrotask(() => (isSelect = false));
 		return true;
 	};
 	session.abort = async () => {
-		if (!refused && !agent.over) await agent.stop(session.waitForIdle);
+		if (isSelect && (await refusal)) return;
+		if (!agent.over) await agent.stop(session.waitForIdle);
 	};
-	session.navigateTree = async (id) => {
-		const why = cannotMove() ?? (session.isStreaming ? "The run did not stop, so the session did not move." : undefined);
+	const navigate = async (id) => {
+		const asked = refusal ?? cannotMove(); // an extension moves without the question
+		refusal = undefined;
+		const why = (await asked) ?? (session.isStreaming ? "The run did not stop, so the session did not move." : undefined);
 		if (why === undefined) return agent.move(id, () => own.navigateTree(id)); // no summary: that is a model call
 		notice(why);
 		return { cancelled: true };
 	};
+	session.navigateTree = (id) => agent.select(navigate(id));
 	apply(session, SESSION, notice);
 	apply(session, EXTENSION.session, once);
 }

@@ -180,11 +180,18 @@ export async function attach({ session, limit, ...server }) {
 	};
 	const branches = new Map();
 	const branch = (key) => branches.get(key) ?? branches.set(key, conversationOf(key)).get(key);
+	/** If the server has a part of the plugin: true or false as Roam told it last; undefined before that. */
+	const servedBy = (ref) => {
+		let told;
+		const read = ({ kind, cause }) => {
+			const isMissing = kind === "failed" && cause.kind !== "transient";
+			told = kind === "live" || (isMissing ? false : undefined);
+		};
+		follow(ref.state, read, onError).catch(onError);
+		return () => told;
+	};
 	const tree = host.hold(Tree, { session }, ctx);
-
 	const forks = host.hold(Fork, {}, ctx);
-	let hasFork = false;
-	follow(forks.ready, () => (hasFork = true), onError).catch(onError);
 
 	const workspace = host.hold(v1.Workspace, { workspace: session }, ctx);
 	let name = "";
@@ -238,8 +245,8 @@ export async function attach({ session, limit, ...server }) {
 			place.release();
 			return made && { id: made.workspace, name };
 		},
-		/** The server has the plugin with the copy. */
-		hasFork: () => hasFork,
+		/** The server has the plugin with the copy (servedBy). */
+		hasFork: servedBy(forks),
 		/** Copies the branch `from` up to entry `at` into a session beside this one. Answers its id and name. */
 		async fork({ from, at }, model, folder) {
 			const copy = { session, conversation: from, at, name: `${name.slice(0, 190)} (fork)`, input: inputOf(model, folder) };
@@ -261,8 +268,9 @@ export async function attach({ session, limit, ...server }) {
 			providers.flatMap(({ provider, name }) => (modelsOf.get(provider) ?? []).map((info) => ({ ...info, provider, from: name }))),
 		mayConfigure: () => v1.withTicks(agent, "configure") !== undefined,
 		onModels: (on) => (offered = on),
-		/** Without the tree plugin on the server, `on` is never called: Roam gives no answer and no error. */
 		tree: {
+			isServed: servedBy(tree),
+			/** Without the plugin, `on` is never called. */
 			onBranches: (on) => void follow(tree.branches, on, onError).catch(onError),
 			mayMove: () => v1.withTicks(tree, "configure") !== undefined,
 			move: (target) => tree.move(target, ctx),

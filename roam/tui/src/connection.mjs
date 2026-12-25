@@ -3,11 +3,13 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 /**
- * The result of a call to Roam, or an error after `ms`: a call can stay without an answer on a good link. The default is
- * for the longest good answer, that of a fork: 30 s for the limit of the server (../../tree/server.ts), and 8 s for 2
- * round trips of the slowest link that can attach (3.7 s) and for a copy of 8 MB (0.5 s). The rest is for a slow server.
+ * How long a call of a change can wait. The longest good answer is that of a fork: 30 s for the limit of the server
+ * (../../tree/server.ts), and 8 s for 2 round trips of the slowest link that can attach (3.7 s) and for a copy of 8 MB
+ * (0.5 s). The rest is for a slow server.
  */
-export function inTime(work, ms = 45_000) {
+export const ANSWER_MS = 45_000;
+/** The result of a call to Roam, or an error after `ms`: a call can stay without an answer on a good link. */
+export function inTime(work, ms = ANSWER_MS) {
 	const { promise, reject } = Promise.withResolvers();
 	const timer = setTimeout(() => reject(new Error(`it gave no answer in ${ms / 1000} s`)), ms);
 	return Promise.race([work, promise]).finally(() => clearTimeout(timer));

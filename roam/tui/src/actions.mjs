@@ -135,7 +135,7 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 	const fork = async (piId, { position } = {}) => {
 		const result = { cancelled: true };
 		await leave(async () => {
-			if (!link.hasFork())
+			if (!(await agent.told(link.hasFork)))
 				return notice(`This server has no fork.${agent.hasTree ? " Use /tree for a branch in this session." : ""}`);
 			const key = link.main();
 			const newest = async () => ({ from: key, at: await agent.inTime(link.branch(key).newest()) });
