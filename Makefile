@@ -65,5 +65,8 @@ pi-tsconfig-test: ## Check tsc sees real pi types in pi extensions (no network)
 pi-lsp-gen: ## Write lsp.servers in pi settings.json from omp-lib/lsp-servers.toml
 	@python3 $(PI_AGENT)/omp-lib/lsp_gen.py --table $(PI_AGENT)/omp-lib/lsp-servers.toml --settings $(PI_AGENT)/settings.json
 
+sk-test: ## Run sk SSH key loader tests (temp HOME, real gopass store untouched)
+	@zsh/tests/test_sk.sh
+
 kitty-test: ## Run kitty kitten tests (uses kitty's bundled python)
 	@for t in kitty/tests/test_*.py; do kitty +launch $$t || exit 1; done

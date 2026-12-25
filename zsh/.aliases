@@ -5,9 +5,17 @@
 ###############################################################################
 
 function sk() {
-  local org=${1:-curr}
+  local org=${1:-curr} keys s
   eval $(ssh-agent -s) >/dev/null
-  find ~/.cred/${org} -maxdepth 1 -type f -iname "*.pem" -exec ssh-add {} \; &>/dev/null
+  keys=$(gopass ls --flat "ssh/$org" 2>/dev/null)
+  if [[ -z $keys ]]; then # not in gopass yet
+    find ~/.cred/${org} -maxdepth 1 -type f -iname "*.pem" -exec ssh-add {} \; &>/dev/null
+    return
+  fi
+  for s in ${(f)keys}; do
+    # /dev/tty: gopass asks for the PIN there, and piped input would overwrite the key
+    gopass cat "$s" </dev/tty | ssh-add -q - || return 1
+  done
 }
 
 alias ssh='ssh -A'
