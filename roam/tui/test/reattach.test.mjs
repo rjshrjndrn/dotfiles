@@ -80,7 +80,15 @@ const NO_LINK = "No connection to Roam.";
 const AGAIN = "Connected again.";
 const unconfirmed = (n) =>
 	`Roam did not confirm ${n} messages. They can still come. Look in the session before you send them again.`;
+const notSent = (n) =>
+	`Not sent: Roam did not confirm ${n} messages in this text. Look in the session, then press Enter again to send it.`;
 const pause = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+/** Enter: the editor is empty before pi gets its text. */
+function enter(t, options) {
+	const text = t.typed();
+	t.type("");
+	return t.session.prompt(text, options);
+}
 /** The loss of `link` and the new screen on `next`, as connection.mjs does them. */
 async function reattach(t, link, next) {
 	link.cut();
@@ -127,9 +135,71 @@ test("a text without an answer: it goes to the editor of the new screen, never t
 	late.resolve();
 	await pause();
 	assert.deepEqual([t.typed(), t.unsent(), next.sent], ["one\n\ntwo\n\ndraft", [], []]);
-	void t.session.prompt("one");
+	await enter(t);
+	assert.deepEqual([t.typed(), next.sent, t.notices.at(-1)], ["one\n\ntwo\n\ndraft", [], notSent(2)]);
+	t.type("one");
+	void enter(t);
 	await until("the send", () => next.sent.length > 0);
 	assert.deepEqual(next.sent, ["one"]);
+	await t.close();
+});
+/** A terminal with "one" in its editor again: Roam did not confirm it. `next`: its new link. */
+async function unconfirmedText(views = { 1: view([user(1)]) }) {
+	const link = fakeLink({ views: { 1: view([user(1)]) } });
+	const { branch } = link;
+	link.branch = (key) => ({ ...branch(key), submit: () => new Promise(() => {}) });
+	const t = await openTerminal(link);
+	void t.session.prompt("one");
+	await until("the run", () => t.session.isStreaming);
+	const next = fakeLink({ views });
+	await reattach(t, link, next);
+	return { t, next };
+}
+test("an unconfirmed text: the first Enter for a draft that is typed at that moment sends nothing", async () => {
+	const { t, next } = await unconfirmedText();
+	await t.session.prompt("draft"); // the screen did not draw the text yet
+	assert.deepEqual([next.sent, t.typed(), t.notices.at(-1)], [[], "one\n\ndraft", notSent(1)]);
+	void enter(t);
+	await until("the send", () => next.sent.length > 0);
+	assert.deepEqual(next.sent, ["one\n\ndraft"]);
+	await t.close();
+});
+test("an unconfirmed text: the first Alt+Enter in a run sends nothing", async () => {
+	const { t, next } = await unconfirmedText({ 1: view([user(1)], { live: { run: { taskId: 5 } } }) });
+	await until("the run", () => t.session.isStreaming);
+	assert.equal(t.typed(), "one");
+	await enter(t, { streamingBehavior: "followUp" });
+	assert.deepEqual([next.sent, t.typed(), t.notices.at(-1)], [[], "one", notSent(1)]);
+	await enter(t, { streamingBehavior: "followUp" });
+	assert.deepEqual(next.sent, ["one"]);
+	await t.close();
+});
+test("an unconfirmed text that the user deletes: the next text goes at the first Enter", async () => {
+	const { t, next } = await unconfirmedText();
+	assert.equal(t.typed(), "one");
+	t.type("");
+	t.typed();
+	await pause();
+	t.type("new");
+	void enter(t);
+	await until("the send", () => next.sent.length > 0);
+	assert.deepEqual(next.sent, ["new"]);
+	await t.close();
+});
+test("an error on an open link: the first Enter sends nothing, also when the screen draws the empty editor first", async () => {
+	const link = fakeLink({ views: { 1: view([user(1)]) } });
+	const { branch } = link;
+	link.branch = (key) => ({ ...branch(key), submit: async () => Promise.reject(new Error("a crash")) });
+	const t = await openTerminal(link);
+	void t.session.prompt("one");
+	await until("the error", () => t.typed() === "one");
+	link.branch = branch;
+	t.type("");
+	t.typed();
+	await t.session.prompt("one");
+	assert.deepEqual([link.sent, t.typed(), t.notices.at(-1)], [[], "one", notSent(1)]);
+	void enter(t);
+	await until("the send", () => link.sent.length > 0);
 	await t.close();
 });
 test("the old link: its views, its main and its late errors change nothing", async () => {

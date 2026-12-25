@@ -137,6 +137,20 @@ key Up; until_ok typed 'my draft grows'; result $? "Up shows a prompt from befor
 key C-g; sleep 0.5; network; sleep 0.5; network # the editor is open for 3 s
 until_ok typed 'my draft grows from outside'; result $? "a cut in the external editor: its text comes back" 20
 key Enter; until_ok peer said 'my draft grows from outside'; result $? "a cut in the external editor: the next Enter comes to Roam" 20
+until_ok peer idle; gone "idle before the lost answer" "Working"
+
+# times <n>: how many times the text is on Roam
+times() { [ "$(peer users | tr '|' '\n' | grep -cx 'sent one time')" = "$1" ]; }
+kill -ALRM "$server"; key 'sent one time' Enter; until_ok times 1; result $? "a lost answer: Roam has the text"
+key '/tree' Enter; see "a lost answer: the tree is open" "Session Tree"
+network; sleep 0.5; network; gone "a lost answer: the new attach closes the tree" "Session Tree"
+see "a lost answer: the notice" "Roam did not confirm 1 messages."
+key Enter; see "Enter for the tree: it sends nothing" "Not sent:"
+until_ok typed 'sent one time'; result $? "Enter for the tree: the text is in the editor" 20
+until_ok peer idle; times 1; result $? "Enter for the tree: Roam has the text 1 time"
+key Enter; until_ok times 2; result $? "the next Enter sends"
+until_ok peer idle; gone "idle after the send" "Working"
+
 network; see "the last cut" "The connection to Roam is lost. Trying again."
 key '/quit' Enter; see "/quit in the cut" "EXIT 0"
 see "no model call in all these sessions" "local model calls = 0"

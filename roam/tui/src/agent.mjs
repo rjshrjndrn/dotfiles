@@ -50,7 +50,7 @@ export class RoamAgent {
 	#gone = Promise.withResolvers();
 
 	/**
-	 * `unanswered`: texts without an answer from Roam, by request id. `giveBack(text, why)`: to the editor. `known`: what
+	 * `unanswered`: texts without an answer from Roam, by request id. `giveBack(text, why, mayBeSent)`: to the editor. `known`: what
 	 * the user knows of the branches, also from before a loss: the last notice, the last run, the entries. `moved()`:
 	 * another client moved the session to another branch.
 	 */
@@ -271,7 +271,7 @@ export class RoamAgent {
 			if (!this.connected) return;
 			this.#unanswered.delete(id);
 			const look = "The message is in the editor again. Look in the session before you send it again.";
-			this.#giveBack(text, `${look} Roam did not confirm it: ${error.message}`);
+			this.#giveBack(text, `${look} Roam did not confirm it: ${error.message}`, true);
 		} finally {
 			pump.pending--;
 			this.#look(key);
@@ -310,7 +310,7 @@ export class RoamAgent {
 }
 
 /** Joins a real AgentSession to its RoamAgent: the "roam" members of deny.mjs, and the refusals. */
-export function joinRoam({ session, agent, link, notice }) {
+export function joinRoam({ session, agent, link, notice, holdsBack }) {
 	const own = {
 		prompt: session.prompt.bind(session),
 		waitForIdle: session.waitForIdle.bind(session),
@@ -324,6 +324,7 @@ export function joinRoam({ session, agent, link, notice }) {
 	}
 	// Such a run can start just before a prompt: then the prompt steers, and does not fail.
 	session.prompt = async (text, options) => {
+		if (agent.connected && holdsBack(text)) return;
 		await agent.moving; // a text typed during a move goes to the new branch
 		if (!agent.connected) return agent.refuse(text);
 		return own.prompt(text, { streamingBehavior: "steer", ...options });

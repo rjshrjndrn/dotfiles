@@ -154,8 +154,8 @@ test("the same error in a run: a message that steers and one that waits come bac
 	const broken = await openTerminal(refusing("no"));
 	void peer.submit("slow 3", "followUp", crypto.randomUUID());
 	await until("the run", () => broken.session.isStreaming);
-	await broken.session.prompt("steers", { streamingBehavior: "steer" });
-	await broken.session.prompt("waits", { streamingBehavior: "followUp" });
+	const [steer, followUp] = ["steer", "followUp"].map((streamingBehavior) => ({ streamingBehavior }));
+	await Promise.all([broken.session.prompt("steers", steer), broken.session.prompt("waits", followUp)]);
 	await until("the notices", () => broken.notices.filter((text) => text === NOT_CONFIRMED).length === 2);
 	assert.equal(broken.typed(), "steers\n\nwaits");
 	await peer.abort();

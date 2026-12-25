@@ -119,8 +119,12 @@ test("a lost call: Roam does not have the text; after Enter, it has it 1 time", 
 	s.proxy.cut();
 	await s.again();
 	assert.deepEqual([s.typed(), s.count(UNCONFIRMED), await s.onRoam()], ["second", 1, ["first"]]);
-	s.type("");
-	await s.session.prompt("second");
+	for (const sent of [["first"], ["first", "second"]]) {
+		s.type("");
+		await s.session.prompt("second");
+		assert.deepEqual(await s.onRoam(), sent); // the first Enter sends nothing
+		s.typed();
+	}
 	assert.deepEqual([await s.onRoam(), s.shown()], [["first", "second"], ["first", "second"]]);
 	assert.equal(s.session.isStreaming, false);
 });

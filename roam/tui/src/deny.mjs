@@ -90,13 +90,16 @@ export function refusedInput(text) {
 
 /**
  * pi's editor with the refused commands and keys stopped before pi sees them. The members alone are not enough: pi
- * shows "Session name set" after a refused `setSessionName`. `back`: texts that go before the draft.
+ * shows "Session name set" after a refused `setSessionName`. `back`: texts that go before the draft. `held`: how many
+ * texts in the editor Roam did not confirm.
  */
 export class RoamEditor extends CustomEditor {
 	#back;
-	constructor(tui, theme, keybindings, notice, back) {
+	#held;
+	constructor(tui, theme, keybindings, notice, back, held) {
 		super(tui, theme, keybindings);
 		this.#back = back;
+		this.#held = held;
 		let submit;
 		Object.defineProperty(this, "onSubmit", {
 			get: () => submit && ((text) => (refusedInput(text) ? notice(refusedInput(text)) : submit(text))),
@@ -110,6 +113,9 @@ export class RoamEditor extends CustomEditor {
 	/** Not sooner: at the end of an external editor, pi sets its text in place of all that is here. */
 	render(width) {
 		if (this.#back.length > 0) this.setText([...this.#back.splice(0), this.getExpandedText()].filter(Boolean).join("\n\n"));
+		const empty = () => this.#back.length === 0 && this.getText() === "";
+		// The user deleted the text. Not at once: Enter also empties the editor, a moment before the session gets the text.
+		if (this.#held.count > 0 && empty()) setImmediate(() => empty() && this.#held.set(0));
 		return super.render(width);
 	}
 }

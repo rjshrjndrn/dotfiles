@@ -1,6 +1,7 @@
 // Roam's real server (test build, its own temp data) with a faux model and one session. No network.
 // As a program, for demo.sh: `fixture.ts [tree]` starts it without or with the tree plugin, writes the address and the tokens to the file CONN (mode 0600) and ends on SIGTERM.
-// The terminal gets the address of a proxy: SIGUSR2 takes its network away and gives it back; after SIGHUP, its token is wrong.
+// The terminal gets the address of a proxy: SIGUSR2 takes its network away and gives it back; after SIGHUP, its token is wrong;
+// after SIGALRM, the answers of the server do not come, until the next cut.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,6 +67,7 @@ if (import.meta.main) {
 	const proxy = await startProxy(url);
 	writeFileSync(process.env.CONN!, `URL=${proxy.url}\nROAM_URL=${url}\nSESSION=${session}\nPI_ROAM_TOKEN=${token}\nREADER_TOKEN=${reader}\n`, { mode: 0o600 });
 	process.on("SIGUSR2", () => (proxy.refuse = !proxy.refuse) && proxy.cut());
+	process.on("SIGALRM", () => (proxy.down = false));
 	process.on("SIGHUP", () => {
 		proxy.expired = true;
 		proxy.cut();

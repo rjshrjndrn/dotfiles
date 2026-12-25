@@ -39,14 +39,28 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const notice = (text) => ui?.notify(clean(text), "warning");
 	const unanswered = new Map();
 	const back = [];
-	const giveBack = (text, why) => {
+	/** The unconfirmed texts in the editor. An Enter that the user typed for a menu or a draft must not send them. */
+	const held = {
+		...{ count: 0, armed: false },
+		set: (count) => Object.assign(held, { count, armed: count > 0 }),
+	};
+	const giveBack = (text, why, mayBeSent = false) => {
 		back.push(text);
+		if (mayBeSent) held.set(held.count + 1);
 		notice(why);
+	};
+	/** The first Enter only gives the text back; the next one sends it. */
+	const holdsBack = (text) => {
+		if (!held.armed) return held.set(0).armed;
+		held.armed = false;
+		const what = `Not sent: Roam did not confirm ${held.count} messages in this text.`;
+		giveBack(text, `${what} Look in the session, then press Enter again to send it.`);
+		return true;
 	};
 	const onStart = ({ reason }, ctx) => {
 		ui = ctx.ui;
 		ui.setEditorComponent((tui, theme, keybindings) => {
-			const editor = new RoamEditor(tui, theme, keybindings, notice, back);
+			const editor = new RoamEditor(tui, theme, keybindings, notice, back, held);
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())
@@ -96,7 +110,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
 		});
-		joinRoam({ session, agent, link, notice });
+		joinRoam({ session, agent, link, notice, holdsBack });
 		return { session, services, extensionsResult: resourceLoader.getExtensions(), diagnostics: services.diagnostics };
 	};
 	const sessionManager = pi.SessionManager.inMemory(cwd);
@@ -150,6 +164,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			// Before the new session: from then on, an Enter goes to the new link.
 			unanswered.clear();
 			back.push(...lost);
+			held.set(held.count + lost.length);
 			await newSession();
 			notice("Connected again.");
 			const look = "They can still come. Look in the session before you send them again.";

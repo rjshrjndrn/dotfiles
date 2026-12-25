@@ -130,6 +130,9 @@ test("a person who may only read: the program starts, and a send, a Stop and a m
 	void session.prompt("slow for the reader");
 	await until("the slow tool", () => views.get(main).docs["pi.live"]?.tools?.length && guest.session.isStreaming);
 	guest.notices.length = 0;
+	guest.type("");
+	guest.typed();
+	await new Promise(setImmediate); // the user deleted the first text, so the next one goes at the first Enter
 	await guest.session.prompt("not allowed too");
 	await guest.session.abort();
 	assert.deepEqual(await select(guest.session, guest.sessionManager.getEntries()[1].id), { cancelled: true });
