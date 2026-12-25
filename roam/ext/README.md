@@ -73,14 +73,16 @@ Such a part is hidden everywhere. Thus, while a PEM key is a secret, `-----BEGIN
 text show as `[sec:NAME]` too. If a secret is a JSON key or a URL, its ordinary words of 8 or more characters are hidden
 too, such as `project_id` and the name of the host.
 
-**What it does not hide:**
+**What it does not hide.** This list is not complete: no cleaner can know each form. Use tokens, and do not let the agent
+print a secret.
 
 - A changed value: cut, reversed, a hash.
 - A shorter part in another form. `set -x` or `printf %q` shows `pa ss"word` almost as it is. `/cc` then tells how many
   characters this is.
 - Hex or base64 that a program breaks into lines: `xxd -p` above 30 bytes, `base64` above 57.
 - A shorter part of the decoded text: of the password `Xq9%40secretword` in a URL, a program can show `Xq9@`.
-- A URL form that is made 3 or more times, and a `/` or `=` in JSON that is written as `\/` or `\u003d` (PHP, Gson).
+- A URL form that is made 3 or more times, and a `+`, `/` or `=` in another code: `\/` or `\u003d` in JSON (PHP, Gson,
+  Ruby), `&#43;` in HTML (Go), `\=` in a properties file (Java).
 - A file with the value, after a stop of the worker. Do not write a value to a file.
 - A file that you add with `@`, and a terminal pane. They do not go through `bash`.
 - The value from the command. A command can send it over the network.

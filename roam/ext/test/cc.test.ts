@@ -54,7 +54,7 @@ async function start(t: TestContext, { role, plugins = [EXT], link = true }: Opt
 test("/cc NAME gives the value to a command; the screen has dots only", async (t) => {
 	const x = await start(t);
 	assert.equal(await x.cc(""), "No secrets.");
-	assert.equal(await x.cc("k", [...V, ENTER]), "Secret $SEC_K is in memory.");
+	assert.equal(await x.cc("k", [...V, ENTER]), "Secret $SEC_K is in memory. The output of tools hides its exact value. A program that changes its form can show it: the README of roam/ext has the list.");
 	assert.equal(x.screens.length, V.length + 1);
 	for (let n = 4; n <= V.length; n++) assert.ok(!x.screens.join().includes(V.slice(0, n)));
 	assert.match(x.screens.at(-1) ?? "", /•{25} \(25\)/);
@@ -67,7 +67,7 @@ test("/cc NAME gives the value to a command; the screen has dots only", async (t
 	assert.ok(!JSON.stringify([x.terminal.notices, x.terminal.session.messages]).includes(V));
 	assert.equal(
 		await x.cc("K", [..."Tr0ub4dor9&3xam", ENTER]),
-		"Secret $SEC_K is in memory. Warning: 5 of 15 characters are not hidden when a program prints the value in another form (set -x, printf %q, JSON, URL). Hidden in each form: only parts of 8 or more characters from A-Z a-z 0-9 . _ ~ + / = -",
+		"Secret $SEC_K is in memory. The output of tools hides its exact value. A program that changes its form can show it: the README of roam/ext has the list. Warning: 5 of 15 characters can show also in a usual form (set -x, printf %q, JSON, URL).",
 	);
 	assert.equal(x.state.type, "warning");
 });
