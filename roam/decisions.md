@@ -36,9 +36,13 @@ project manager, decided it for you. To change a council decision, name its numb
 | 16 | The footer shows only what Roam says. It shows a cost only if Roam has one. | A wrong value is worse than none. | Council |
 | 17 | `/settings` is refused as a whole. This replaces an earlier plan to allow some rows. | pi's menu shows a success for a refused value. | Council |
 | 18 | A compaction shows a notice at its start and end. Esc does not cancel it. | The cancel costs more than its use. | Council |
-| 19 | Alt+Up keeps no copy on disk. It gets its own model. | Two terminals and a lost connection can collide. | Council |
+| 19 | Alt+Up (take back queued messages) is cut. Say "build Alt+Up" to reverse it. | It needs the largest model and gets the lowest use. The web page can do it. | Council |
 | 20 | `/resume` and `/new` refuse while a message is unconfirmed. | The message must not go to the wrong session. | Council |
-| 21 | `/fork` and `/clone` come only if a test shows that Roam can copy a conversation. | Fable found no public way in Roam's code. | Council |
+| 21 | `/fork` and `/clone` are built, in the `tree/` plugin. | A test copied a whole conversation, with its tool calls. The earlier plan was to cut them. | Council |
+| 35 | `/resume` is a plain list. Delete and rename are not in it. | The delete key of pi's list shows a success, but Roam keeps the session. | Council |
+| 36 | `/new` takes the model and folder of the present session. | Roam's defaults can give no model. Then the first message fails. | Council |
+| 37 | For a fork, the terminal sends only ids. The server copies the messages. | A terminal that sends messages could write false answers. | Council |
+| 38 | A server crash during a fork can leave an empty session. We do not delete it. | Faulty delete code could remove a real session. | Council |
 
 ## Your extensions
 
