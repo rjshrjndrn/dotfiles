@@ -43,7 +43,7 @@ run() {
 out() { cat "$T/out" 2>/dev/null | xargs; }
 left() { find "$T/tmp" -name 'kk.*' | wc -l | tr -d ' '; }
 
-run "kk org/dev; { kubectl config current-context; kubectl config current-context; stat -f %Lp \$KUBECONFIG 2>/dev/null || stat -c %a \$KUBECONFIG; } > $T/out"
+run "kk org/dev; { kubectl config current-context; kubectl config current-context; stat -c %a \$KUBECONFIG 2>/dev/null || stat -f %Lp \$KUBECONFIG; } > $T/out"
 check "loads the config, many reads, private file" "org/dev org/dev 600" "$(out)"
 check "file is gone after the shell closes" "0" "$(left)"
 
