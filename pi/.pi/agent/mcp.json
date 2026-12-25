@@ -96,7 +96,7 @@
     "atas": {
       "url": "http://127.0.0.1:4823/mcp",
       "headers": {
-        "Authorization": "Bearer 6ff771a652f3a1ac8a77bdd152aa4c56e613c6328402c8c9b43d17800afe31c0"
+        "Authorization": "Bearer 80fdaa43ad3025048c7baf4d439369672cdc9b5b6e21c549a55499f604edb24d"
       }
     }
   }
