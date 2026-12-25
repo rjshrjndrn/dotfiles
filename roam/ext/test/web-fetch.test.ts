@@ -34,6 +34,11 @@ const PAGES: Record<string, Page> = {
 	"/latin-meta": ["text/html", Buffer.from('<meta charset="windows-1252"><p>caf\xe9 \x80</p>', "latin1")],
 	"/utf16": ["text/plain; charset=utf-16le", Buffer.from("café", "utf16le")],
 	"/no-charset": ["text/plain; charset=none-such", "café"],
+	"/word": html("OK"), // the header's charset and the first word of the page
+	"/header-first": html('<meta charset="windows-1252"><p>café</p>'),
+	"/meta-bad": ["text/html", '<meta charset="none-such"><p>café</p>'],
+	"/meta-text": ["text/html", "<p>charset=utf-16le</p><p>café</p>"],
+	"/meta-utf16": ["text/html", '<meta charset="utf-16le"><p>café</p>'], // a page that can say so has 1 byte for each letter
 	"/fifty": ["text/plain", "a".repeat(50 * KB)],
 	"/long": ["text/plain", `a${"é".repeat(50 * KB)}`],
 	"/twelve": ["text/plain", "0123456789".repeat(1200)],
@@ -107,6 +112,12 @@ test("web_fetch: text stays whole, HTML loses its tags", async () => {
 		["/latin", "café"],
 		["/latin-meta", "café €"],
 		["/utf16", "café"],
+		["/no-charset", "café"],
+		["/word", "OK"],
+		["/header-first", "café"],
+		["/meta-bad", "café"],
+		["/meta-text", "charset=utf-16le\ncafé"],
+		["/meta-utf16", "café"],
 		["/to-text", TEXT],
 	]) assert.equal(await get(path), text, path);
 	assert.match(at("/html")?.headers.accept ?? "", /^text\/markdown, \*\/\*/);
@@ -134,7 +145,6 @@ test("web_fetch: what it refuses, with the reason", async () => {
 	await refused("/500", /^Error: HTTP 500$/);
 	await refused("/image", /not text: image\/png/);
 	await refused("/zip", /not text: application\/zip/);
-	await refused("/no-charset", /none-such/);
 	await refused("/false-type", /not text: text\/html/);
 	for (const path of ["/to-file", "/to-data", "/to-itself"]) await refused(path, /^Error: fetch failed: ./);
 	await refused("http://127.0.0.1:1/", /^Error: fetch failed: ./);

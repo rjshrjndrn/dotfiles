@@ -7,6 +7,7 @@ import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 const [MAX_PAGE, MAX_TEXT] = [10 * 1024 * 1024, 50 * 1024];
 const CUT = "\n[web_fetch: cut. You get the first 50 KB of the text, from the first 10 MB of the page]";
 const TEXT_TYPE = /^$|^text\/|[/+](x-)?(json|ndjson|xml|javascript|yaml|toml|sh)\b/i;
+const META_CHARSET = /<meta\b[^>]*charset=["']?(?!utf-16)([\w-]+)/i; // a page that names UTF-16 in its own letters is not UTF-16
 const ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", "#39": "'", "#x27": "'", nbsp: " " };
 
 // shortcut: tag strip, no Markdown; upgrade if pages read badly. `|$`: 1 search for a missing end, not 1 from each start.
@@ -29,7 +30,10 @@ async function read(answer: Response) {
 	for await (const chunk of answer.body ?? []) if (chunks.push(chunk) && (size += chunk.length) > MAX_PAGE) break;
 	const page = Buffer.concat(chunks).subarray(0, MAX_PAGE);
 	const html = /html/i.test(type);
-	const text = new TextDecoder(/charset=["']?([\w-]+)/i.exec(type + (html ? page.toString("latin1", 0, 1024) : ""))?.[1]).decode(page);
+	const label = /charset=["']?([\w-]+)/i.exec(type) ?? (html && META_CHARSET.exec(page.toString("latin1", 0, 1024)));
+	// As a browser: UTF-8 for a name that nobody knows.
+	const decoder = await (async () => new TextDecoder(label ? label[1] : "utf-8"))().catch(() => new TextDecoder());
+	const text = decoder.decode(page);
 	if (text.includes("\0")) throw new Error(`not text: ${type}`);
 	const bytes = Buffer.from(html ? plain(text) : text);
 	return new TextDecoder().decode(bytes.subarray(0, MAX_TEXT), { stream: true }) + (size > MAX_PAGE || bytes.length > MAX_TEXT ? CUT : "");
