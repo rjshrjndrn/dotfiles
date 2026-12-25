@@ -50,6 +50,8 @@ export function todo(name: string): Extension {
 		description: DESCRIPTION,
 		direct: true,
 		callers: ["model"],
+		// No screen shows the list of a subagent.
+		scope: "main",
 		// A call reads the results of the calls before it, also in 1 message.
 		executionMode: "sequential",
 		parameters,

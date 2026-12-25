@@ -120,14 +120,14 @@ test("todo: after a compaction the list is there, but not in the text of the mod
 	}
 });
 
-test("todo: each subagent has its own list", async () => {
-	const x = await open([todo({ op: "init", items: ["a", "b"] }), callAnswer("codemode", { code: SPAWN }), todo({ op: "done", task: "a" }), "done"]);
+test("todo: a subagent gets no list, as in pi: no screen shows it", async () => {
+	const x = await open([todo({ op: "init", items: ["a", "b"] }), callAnswer("codemode", { code: SPAWN }), "done"]);
 	try {
 		await x.say("start");
-		const child = x.requests().find(({ conversation }) => conversation !== x.link.main())?.conversation;
-		assert.ok(child);
-		assert.deepEqual(await lists(x, child), ["Todo 0/2\nTasks\n  [>] a\n  [ ] b", "Todo 1/2\nTasks\n  [x] a\n  [>] b"]);
-		assert.deepEqual(await lists(x), await lists(x, child));
+		const other = x.requests().filter(({ conversation }) => conversation !== x.link.main());
+		assert.ok(other.length > 0, "the subagent asked the model");
+		for (const { tools } of other) assert.ok(!tools.some(({ name }) => name === "todo"));
+		assert.equal(await last(x), "Todo 0/2\nTasks\n  [>] a\n  [ ] b");
 	} finally {
 		await x.close();
 	}
