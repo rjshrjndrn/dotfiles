@@ -167,9 +167,14 @@ test("bridge: no output has the address or the key, and Roam does not wait", asy
 		const x = start(config);
 		await x.ended();
 		assert.equal(x.got.code, 1);
-		assert.match(x.got.err, /^\w+Error\n$/);
+		assert.match(x.got.err, /^\w+Error( [A-Z_]+)?\n$/);
 		clean(x);
 	}
+	const none = spawn(process.execPath, [BRIDGE, join(folder, "not-there.json")]);
+	let why = "";
+	none.stderr.on("data", (chunk) => (why += chunk));
+	await until("the reason of a missing file", () => why);
+	assert.equal(why, "Error ENOENT\n");
 });
 
 test("bridge: a broken stream shows no address and no key", async () => {

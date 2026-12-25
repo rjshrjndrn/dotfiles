@@ -8,7 +8,7 @@ const stop = (why) => {
 	process.exit(1);
 };
 // The message of an error can have the address or a header, so only its name and code go out, here and below.
-const label = ({ name, cause }) => (cause?.code ? `${name} ${cause.code}` : name);
+const label = ({ name, code, cause }) => [name, cause?.code ?? code].filter(Boolean).join(" ");
 process.on("uncaughtException", (error) => stop(label(error)));
 
 if ((statSync(process.argv[2]).mode & 0o777) !== 0o600) stop("bridge: the file must have mode 0600");
