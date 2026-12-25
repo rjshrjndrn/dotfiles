@@ -23,7 +23,7 @@ function items(uri) {
 	return (texts.get(uri) ?? "").split("\n").flatMap((line, at) => {
 		const [, severity, code, message] = /^(\w+)(?:\[(\w+)\])?: (.*)$/.exec(line) ?? [];
 		if (!(severity in SEVERITY)) return [];
-		return [{ range: { start: { line: at, character: 2 } }, severity: SEVERITY[severity], code, message: message.replaceAll("\\n", "\n") }];
+		return [{ range: { start: { line: at, character: 2 } }, severity: SEVERITY[severity], code: /^\d+$/.test(code) ? Number(code) : code, message: message.replaceAll("\\n", "\n") }];
 	});
 }
 const HOW = {
@@ -40,6 +40,8 @@ const HOW = {
 		for (const other of [id - 1, id + 1, null, String(id)]) send({ id: other, result: { kind: "full", items: [] } });
 		HOW.late(id, uri, 100);
 	},
+	// The header in small letters.
+	small: (id, uri) => process.stdout.write(frame({ id, result: { kind: "full", items: items(uri) } }).toString().replace("Content-Length", "content-length")),
 	// The answer in 2 parts, cut inside a character of 2 bytes.
 	split: (id, uri) => {
 		const all = frame({ id, result: { kind: "full", items: items(uri) } });

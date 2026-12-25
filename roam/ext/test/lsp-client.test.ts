@@ -168,8 +168,11 @@ test("lsp: 1 server for each root and each machine", async (t) => {
 	assert.match((await x.write("a.ts", "error: m")).text as string, /1 errors/);
 	assert.deepEqual(roots(), [uri(""), uri("in"), uri("")]);
 	assert.equal(x.about("a.ts").slice(before).filter((line) => line.startsWith("notice")).length, 0, "no word to the server of the other machine");
-	rmSync(join(x.root, "package.json"));
 	mkdirSync(join(x.root, "work"));
+	x.setEnv({ id: "up", cwd: join(x.root, "work") });
+	await x.write("work/b.ts", "").then(() => x.after("edit", { path: "b.ts" }));
+	assert.equal(roots().at(-1), uri(""), "a marker above the folder of the session");
+	rmSync(join(x.root, "package.json"));
 	x.setEnv({ id: "bare", cwd: join(x.root, "work") });
 	await x.write("work/b.ts", "").then(() => x.after("edit", { path: "b.ts" }));
 	assert.equal(roots().at(-1), uri("work"));
@@ -237,6 +240,8 @@ test("lsp: a late answer and an answer that nobody asked for are not taken", asy
 	assert.match((await x.edit("a.ts", "say: late 2300\nerror: old")).text as string, /not checked/);
 	assert.match((await x.edit("a.ts", "say: late 700\nerror: new")).text as string, /1 errors, .*\n2:3 error new$/);
 	assert.match((await x.edit("a.ts", "say: alone\nerror: own")).text as string, /1 errors, .*\n2:3 error own$/);
+	const nulls = x.log().filter(({ method, result }) => method === "answer" && result === null);
+	assert.equal(nulls.length, 1, "a message without an id gets no answer");
 });
 
 test("lsp: an invalid answer is not a clean file", async (t) => {
@@ -251,8 +256,9 @@ test("lsp: an invalid answer is not a clean file", async (t) => {
 	assert.equal(x.starts(), 2);
 });
 
-test("lsp: an answer in 2 parts", async (t) => {
+test("lsp: an answer in 2 parts, a header in small letters, and the code 0", async (t) => {
 	const x = bench(t);
+	assert.match((await x.write("a.ts", "say: small\nerror[0]: m")).text as string, /2:3 error m \(0\)$/);
 	assert.match((await x.write("a.ts", "say: split\nerror: café")).text as string, /2:3 error café$/);
 });
 

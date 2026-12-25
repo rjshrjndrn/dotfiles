@@ -42,7 +42,6 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 function limit(signal?: AbortSignal) {
 	const from = Date.now();
 	const { promise, reject } = Promise.withResolvers<never>();
-	promise.catch(() => {});
 	let timer: NodeJS.Timeout | undefined;
 	const set = (seconds: number) => {
 		clearTimeout(timer);
