@@ -11,10 +11,11 @@ session into a new one (`/fork`, `/clone`).
 ## The copy of a session
 
 - **It reads** what the model gets of the session: messages, tool results and images. After a compaction, that is the
-  summary and the messages after it.
+  summary and the messages after it. Other branches are not in the copy.
 - **It makes** 1 session beside the old one and writes the copy in it. The old session does not change.
 - **Rights:** Roam checks yours. You must read the old session and be editor of the place that has it. The copy of a
-  private session is private. All people who can see the place can read the copy of another session.
+  private session is private, also when `/fork` is at the first prompt and has nothing to copy. All people who can see
+  the place can read the copy of another session.
 - **After an error or a lost connection,** look in the list of sessions: an empty session or a full copy can be there.
 
 ## Install and remove

@@ -21,10 +21,10 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 
 - The active branch, live, with the prompts and the chat of other people and the answers of the agent.
 - Enter sends. In a run, Enter steers, Alt+Enter queues and Esc stops the run on Roam. `/quit` closes only the terminal.
-- `/resume [words]` goes to another session (1 match: at once). `/new` makes one with the model and folder of this one. The run here goes on.
+- `/resume [words]` goes to another session (1 match: at once). `/new` makes one with the model and folder of this one; from a private session it is private. The run here goes on.
 - With the [plugin](tree/README.md): `/tree` shows all branches; a select stops a run and moves the session for all clients.
-  `/fork` copies the session up to a prompt into a new session, `/clone` copies all of it. The old one stays as it is.
-- The footer is live. `/model [words]` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people.
+  `/clone` copies what the model gets of this branch into a new session, `/fork` only up to a prompt. The old one stays as it is.
+- The footer is live, but its folder is not real; your own pi's files are not used. `/model [words]` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people. With a removed model, use `/model` before `/new`, `/fork` or `/clone`.
 - Other actions show "Not in pi-roam yet", or the right that you do not have. Send chat messages on the web page.
 
 ## Good to know
@@ -34,7 +34,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 - **Lost connection:** found in 45 s. The program attaches again, and ends only if Roam refuses you. Menus close; the editor text stays.
 - **Messages that Roam did not confirm** come back before your draft. They can still come late: look first. The first Enter shows a notice; the next Enter sends them. Before that, you cannot change the session.
 - **Compaction:** the screen keeps all messages; the model gets a summary. The percent in the footer is old until the next answer.
+- **While the session changes,** no text goes to Roam. It waits in the editor, and you send it with Enter. Esc still stops the run of the old session.
 - **A command in a lost connection:** a notice after the new attach tells you to look if Roam did it.
-- **Not real:** the folder in the footer. Your own pi's files are not used.
 
 Tests: `make test`, `make demo` (private tmux) and `make page` (Firefox). After an update of pi, `make test` names each new action without a rule in `tui/src/deny.mjs`.
