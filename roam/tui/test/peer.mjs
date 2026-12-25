@@ -38,6 +38,12 @@ const does = {
 	},
 	wait: () => until(arg, async () => JSON.stringify(await link.history()).includes(arg)),
 	said: async () => said((await link.history()).flatMap(messagesOf)).includes(arg),
+	/** A session with this name has this prompt, and SESSION has it not. */
+	other: async () => {
+		const { workspace } = (await link.sessions()).find(({ name }) => name === arg);
+		const one = await attach({ url: conn.ROAM_URL, token: conn.PI_ROAM_TOKEN, session: workspace });
+		return said((await one.history()).flatMap(messagesOf)).includes(arg) && !(await does.said());
+	},
 	idle: () => view.docs["pi.live"]?.run === undefined && inbox.length === 0,
 	busy: () => view.docs["pi.live"]?.tools?.length > 0,
 	inbox: () => inbox.length === Number(arg),

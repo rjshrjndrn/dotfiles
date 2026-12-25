@@ -28,18 +28,24 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	process.env.ROAMTUI_REQUESTS = requests;
 	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER, ...plugins] }, context);
 	const owner = await machineOwner(server, context);
-	const { pi, session } = await server.host.root(async (ctx) => {
+	const { pi, model, session } = await server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const pi = await things.pi({}, ctx);
 		const faux = () => testModelProvider(server, { workspace: pi, by: owner, script }, context);
 		const model = script && ({ provider: await faux(), model: ids.model("faux-1"), thinking: "off" } as const);
 		const by = { kind: "person", person: owner.person } as const;
 		const made = await makeWorkspace(things, SessionWorkspace, { workspace: pi, name: "Demo", input: model ? { model } : {}, by }, ctx);
-		return { pi, session: sessionOf(made.workspace) };
+		return { pi, model, session: sessionOf(made.workspace) };
 	}, context);
 	const url = `ws://127.0.0.1:${server.port}/chord`;
-	const tokenOf = async (role: "viewer" | "participant" | "editor") =>
-		server.token(await person(server, { name: role, in: [session as never], role }, context));
+	/** A person with a role in the session, or in `pi`: the place with all sessions. */
+	const tokenOf = async (role: "viewer" | "participant" | "editor", place: string = session) =>
+		server.token(await person(server, { name: role, in: [place as never], role }, context));
+	/** Another session with the same model, or a project, as the owner makes it. */
+	const make = async (name: string, { kind = SessionWorkspace.name as string, place = pi as string, input = (model ? { model } : {}) as object } = {}) => {
+		const by = { kind: "person", person: owner.person } as const;
+		return (await thingsStore(server.host, context)).makeWorkspace({ kind, workspace: place, name, input, by } as never, context);
+	};
 	/** A person who may write to the session, and `leave`: it takes the right away. */
 	const guest = async () => {
 		const who = await person(server, { name: "guest", in: [session as never], role: "participant" }, context);
@@ -56,7 +62,7 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 		return { origin: `http://127.0.0.1:${server.port}`, path, token: issued.token };
 	};
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, guest, page, session, requests, close };
+	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, guest, page, pi, session, requests, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */

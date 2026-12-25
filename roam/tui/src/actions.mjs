@@ -3,16 +3,31 @@ import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
 import { NO_LINK } from "./deny.mjs";
 import { line } from "./mirror.mjs";
 
-/** The rows of /model: [label, model]. pi gives the label of a select back, so no 2 are equal. */
-export function modelRows(models) {
+/** [label, value] for each value. pi gives the label of a select back, so no 2 are equal. */
+function rowsOf(values, labelOf) {
 	const rows = new Map();
-	for (const info of models) {
-		const text = line(`${info.from}: ${info.name}`);
+	for (const value of values) {
+		const text = labelOf(value);
 		let label = text;
 		for (let n = 2; rows.has(label); n++) label = `${text} (${n})`;
-		rows.set(label, info);
+		rows.set(label, value);
 	}
 	return [...rows];
+}
+/** The rows of /model: [label, model]. */
+export const modelRows = (models) => rowsOf(models, ({ from, name }) => line(`${from}: ${name}`));
+
+function age(ms) {
+	const minutes = Math.max(0, Math.round(ms / 60_000));
+	if (minutes < 60) return `${minutes} min ago`;
+	const hours = Math.round(minutes / 60);
+	return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
+}
+/** The rows of /resume: [label, id], the newest first. */
+export function sessionRows(sessions, now = Date.now()) {
+	const newest = sessions.toSorted((a, b) => b.activity.touchedAt - a.activity.touchedAt);
+	const rows = rowsOf(newest, ({ name, activity }) => `${line(name) || "(no name)"} · ${age(now - activity.touchedAt)}`);
+	return rows.map(([label, { workspace }]) => [label, workspace]);
 }
 
 /** The rows with each of the words; only 1 row if the words are the whole of it. */
@@ -23,8 +38,8 @@ export function find(rows, words) {
 	return rows.filter(([label]) => text.split(/\s+/).every((word) => label.toLowerCase().includes(word)));
 }
 
-/** The rows of deny.mjs with "roam", by command or key. Each gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. */
-export function actions({ link, agent, notice, ui, later }) {
+/** The rows of deny.mjs with "roam", by command or key. Each gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. `unconfirmed()`: a refusal while a text waits for Roam. `go(id)`: to another session. */
+export function actions({ link, agent, notice, ui, later, unconfirmed, go }) {
 	const configure = (what, does, may = () => link.mayConfigure()) => async (words = "") => {
 		await agent.moving; // a command typed during a move is for the new branch
 		if (!agent.connected) return notice(NO_LINK);
@@ -41,7 +56,7 @@ export function actions({ link, agent, notice, ui, later }) {
 		const found = find(rows, words);
 		if (found.length === 0) return notice(`No ${what} has "${words}".`);
 		if (words && found.length === 1) return found[0][1];
-		const label = await ui().select(`Select the ${what} of this session`, found.map(([text]) => text));
+		const label = await ui().select(`Select the ${what}`, found.map(([text]) => text));
 		return found.find(([text]) => text === label)?.[1];
 	};
 	const changeLevel = (does) =>
@@ -67,7 +82,33 @@ export function actions({ link, agent, notice, ui, later }) {
 	});
 	const compact = configure("compact the conversation", (words) => agent.compact(words || undefined));
 	const rename = configure("rename this session", (words) => agent.orFail(link.rename(line(words))), () => link.mayRename());
+	let leaving = false;
+	/** For a call that goes to another session. The run here goes on. */
+	const leave = (does) =>
+		configure("open another session", async (words) => {
+			if (leaving) return notice("The session changes now.");
+			const why = unconfirmed();
+			if (why) return notice(why);
+			leaving = true;
+			await does(words).finally(() => (leaving = false));
+		}, () => true);
+	const resume = leave(async (words) => {
+		const others = (await agent.orFail(link.sessions())).filter(({ workspace }) => workspace !== link.session);
+		if (others.length === 0) return notice("There is no other session.");
+		const id = await choose("session", sessionRows(others), words);
+		if (id) await go(id);
+	});
+	const makeNew = leave(async () => {
+		const model = await agent.choice();
+		if (!model) return notice("This session has no model. Use /model, then /new.");
+		const folder = await agent.orFail(link.folder());
+		const id = await agent.orFail(link.makeSession(model, folder));
+		if (!id) return notice("You have no right to make a session here.");
+		await go(id);
+		if (!folder) notice("The old session has no folder. This one works in a new empty folder.");
+	});
 	return {
+		...{ "/new": makeNew, "app.session.new": () => makeNew(), "/resume": resume, "app.session.resume": () => resume() },
 		...{ "/compact": compact, "/name": (words) => (words ? rename(words) : notice(`Session name: ${link.name()}`)) },
 		...{ "/model": selectModel, "app.model.select": () => selectModel() },
 		...{ "/thinking": selectLevel, "app.thinking.cycle": () => nextLevel() },

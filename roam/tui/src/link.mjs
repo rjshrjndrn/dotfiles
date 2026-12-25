@@ -1,7 +1,7 @@
 // The Roam side: one socket to one session and its branches. Public /v1 names only.
 import * as v1 from "@earendil-works/pi-roam/v1";
 import { builtInKindOf, CompatibleKind, ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
-import { AgentConversation, AgentKind, ConversationChoice } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, AgentKind, ConversationChoice, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { WebSocket } from "ws";
 import { Tree } from "../../tree/contract.ts";
 import { line } from "./mirror.mjs";
@@ -21,6 +21,22 @@ async function follow(member, on, onError, nulls = false) {
 	};
 	(await member.watch(ctx)).start(async () => read());
 	read();
+}
+
+/** The value of a member now, null too. Roam sends no more of it. */
+async function valueOf(member) {
+	const watch = await member.watch(ctx);
+	const { value } = watch;
+	await watch.stop();
+	return value;
+}
+/** The sessions that this person may see, also in projects, with the time of the last change. */
+async function sessionsOf(host) {
+	const all = { under: v1.PI_WORKSPACE, kind: SessionWorkspace.name, containers: false, makes: "", activity: true };
+	const places = await host.get(v1.RolePlaces, all, ctx);
+	const { rows } = await valueOf(places.list);
+	places.release();
+	return rows;
 }
 
 /** The contract of a kind of model provider. Roam refuses one that differs from its own; then that provider has no models here. */
@@ -179,6 +195,19 @@ export async function attach({ url, token, session, timeout = 15_000, heartbeat 
 		closed,
 		/** The id of the session. */
 		session,
+		sessions: () => sessionsOf(host),
+		/** Where the agent works; null for no folder. */
+		folder: () => valueOf(agent.location),
+		/** Makes a session beside this one, with this folder. Answers its id; undefined without the right. */
+		async makeSession(model, folder) {
+			const { parent } = await valueOf(workspace.info);
+			const place = await host.get(v1.Workspace, { workspace: parent }, ctx);
+			const location = folder && { kind: "folder", location: folder }; // null: a new scratch folder
+			const input = { model, location, nameFromFirstMessage: true };
+			const made = await place.makeWorkspace?.({ kind: SessionWorkspace.name, name: "New session", input }, ctx);
+			place.release();
+			return made?.workspace;
+		},
 		close: () => socket.close(),
 		isOpen: () => socket.readyState === WebSocket.OPEN,
 		/** The key of the active branch now. A client can miss values between 2 calls of `on`. */

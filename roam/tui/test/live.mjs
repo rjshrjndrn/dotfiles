@@ -11,17 +11,24 @@ export const AGAIN = "Connected again.";
 export const UNCONFIRMED =
 	"Roam did not confirm 1 messages. They can still come. Look in the session before you send them again.";
 
-/** A server, another client on it, and a terminal behind the proxy. */
-export async function open(t, script, options) {
+/**
+ * A server, another client on it, and a terminal behind the proxy. `role`: the terminal belongs to a person with this
+ * role in the place with all sessions. `opened(link)`: after each attach, before the first read.
+ */
+export async function open(t, script, { role, opened = () => {}, ...options } = {}) {
 	const roam = await startRoam(script, options);
+	const token = role ? await roam.tokenOf(role, roam.pi) : roam.token;
 	const proxy = await startProxy(roam.url);
 	const peer = await attach(roam);
 	let view;
 	await peer.onView((v) => (view = v));
 	let over = false;
-	const connect = async () => {
+	const live = {};
+	const connect = async (session = roam.session) => {
 		if (over) throw Object.assign(new Error("the test is over"), { refused: true });
-		return attach({ ...roam, url: proxy.url, heartbeat: { ping: 200, close: 600 }, timeout: 2000 });
+		live.link = await attach({ url: proxy.url, token, session, heartbeat: { ping: 200, close: 600 }, timeout: 2000 });
+		await opened(live.link);
+		return live.link;
 	};
 	const link = await connect();
 	const terminal = await openTerminal(link);
@@ -36,7 +43,19 @@ export async function open(t, script, options) {
 	});
 	const count = (text) => terminal.notices.filter((n) => n === text).length;
 	return Object.assign(terminal, {
-		...{ roam, proxy, peer, ended, count },
+		...{ roam, proxy, peer, ended, count, live },
+		/** Enter on a text or a command; it ends with the action. */
+		enter(text) {
+			terminal.editor.onSubmit = (own) => terminal.session.prompt(own);
+			return terminal.editor.onSubmit(text);
+		},
+		/** The prompts of a session, as another client reads them. */
+		async saidIn(session) {
+			const other = await attach({ ...roam, session });
+			const words = said((await other.history()).flatMap(messagesOf));
+			other.close();
+			return words;
+		},
 		send: (text) => peer.submit(text, "followUp", crypto.randomUUID()),
 		onRoam: async () => said((await peer.history()).flatMap(messagesOf)),
 		shown: () => said(terminal.session.messages),

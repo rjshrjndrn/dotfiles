@@ -56,20 +56,18 @@ export const SESSION_MANAGER = {
 export const COMMANDS = {
 	...rules("read", ["/arminsayshi", "/changelog", "/copy", "/debug", "/dementedelves", "/hotkeys", "/quit"]),
 	...rules("read", ["/session", "/tree"]),
-	...rules("roam", ["/compact", "/model", "/name", "/thinking"]),
-	...refused(["/bug", "/clone", "/export", "/fork", "/import", "/login", "/logout", "/new", "/radius"]),
-	...refused(["/reload", "/resume", "/scoped-models", "/settings", "/share", "/trust"]),
+	...rules("roam", ["/compact", "/model", "/name", "/new", "/resume", "/thinking"]),
+	...refused(["/bug", "/clone", "/export", "/fork", "/import", "/login", "/logout", "/radius"]),
+	...refused(["/reload", "/scoped-models", "/settings", "/share", "/trust"]),
 };
 export const KEYS = {
 	...rules("read", ["app.clear", "app.editor.external", "app.message.copy", "app.message.followUp", "app.session.tree"]),
 	...rules("read", ["app.suspend", "app.thinking.toggle", "app.tools.expand"]),
-	...rules("roam", ["app.model.select", "app.thinking.cycle"]),
+	...rules("roam", ["app.model.select", "app.session.new", "app.session.resume", "app.thinking.cycle"]),
 	"app.message.dequeue": refuse("take back queued messages"),
 	"app.model.cycleBackward": refuse("model change"),
 	"app.model.cycleForward": refuse("model change"),
 	"app.session.fork": refuse("/fork"),
-	"app.session.new": refuse("/new"),
-	"app.session.resume": refuse("/resume"),
 };
 
 export const NO_LINK = "No connection to Roam.";

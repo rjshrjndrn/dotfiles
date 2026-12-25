@@ -164,6 +164,11 @@ export class RoamAgent {
 		if (!this.#models.has(this.#key)) throw new Error("it did not tell the model of this branch");
 		await this.#queue;
 	}
+	/** The model of the active branch: `{ provider, model, thinking }`, or null. */
+	async choice() {
+		await this.modelKnown();
+		return this.#models.get(this.#key);
+	}
 	/**
 	 * Sets what `next` makes of the model of now. Each one waits for the value after the one before: 2 fast presses of
 	 * Shift+Tab go 2 levels.
