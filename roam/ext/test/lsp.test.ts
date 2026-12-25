@@ -11,6 +11,8 @@ import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
 
 // `make test` has an empty home folder. The servers are where `make install` put them: beside this Node.
 process.env.MISE_DATA_DIR ??= process.execPath.split("/installs/")[0];
+// basedpyright asks `python3` 5 times. A mise shim needs 1.2 s for each, and then the first answer is too late (README).
+process.env.PATH = process.env.PATH?.split(":").filter((folder) => !folder.endsWith("/mise/shims")).join(":");
 const SERVER = fileURLToPath(new URL("./lsp-server.mjs", import.meta.url));
 const TAIL = " (view of other files can be old; the project's check decides)";
 

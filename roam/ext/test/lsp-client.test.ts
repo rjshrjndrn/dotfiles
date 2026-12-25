@@ -230,11 +230,10 @@ test("lsp: 4 busy servers: a fifth one does not start", async (t) => {
 	assert.match((await x.write("e/x.ts", "")).text as string, /no finding/);
 });
 
-test("lsp: mise reads no config; a program of npm gets a Node", async (t) => {
+test("lsp: mise reads no config, whatever the settings say", async (t) => {
 	for (const [args, want] of [
-		["x npm:a@1 -- a --stdio", "--no-config x node@26 npm:a@1 -- a --stdio"],
-		["x pipx:b@1 -- b", "--no-config x pipx:b@1 -- b"],
-		["--no-config x npm:a@1 -- a", "--no-config x node@26 npm:a@1 -- a"],
+		["x npm:a@1 -- a --stdio", "--no-config x npm:a@1 -- a --stdio"],
+		["--no-config x node@24 npm:a@1 -- a", "--no-config x node@24 npm:a@1 -- a"],
 	]) {
 		const second = { command: "", args: args.split(" "), languages: [{ extensions: [".ts"], languageId: "ts" }], rootMarkers: [] };
 		const x = bench(t, { more: { second } });

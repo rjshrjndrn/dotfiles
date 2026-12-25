@@ -44,12 +44,9 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 /** Each text from outside goes through this. With a new line in it, a file name could make a claim of its own. */
 const lineOf = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").slice(0, CHARS).toWellFormed();
 
-/** `mise` runs the commands in a config of the repo, so it reads no config. Then it does not know the user's Node either. */
-function argvOf({ command, args }: Config) {
-	if (basename(command) !== "mise") return [command, ...args];
-	const safe = args.includes("--no-config") ? [] : ["--no-config"];
-	return [command, ...safe, ...args.flatMap((arg) => (arg.startsWith("npm:") ? ["node@26", arg] : [arg]))];
-}
+/** `mise` runs the commands in a config of the repo, so it must read no config. */
+const argvOf = ({ command, args }: Config) =>
+	basename(command) === "mise" && !args.includes("--no-config") ? [command, "--no-config", ...args] : [command, ...args];
 
 /** The time of 1 edit. Each wait of the port is `within` it. */
 function limit(signal?: AbortSignal) {

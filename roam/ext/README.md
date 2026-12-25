@@ -121,12 +121,14 @@ After a good `edit` or `write`, the result has what the language servers find in
 - **At most 4 servers for each worker.** A new one ends the one with the oldest last use. If all work, the port says
   `not checked (4 servers are busy)`. A `tsc` needs about 70 MB, a Python root about 425 MB. They end with the worker.
   After a reload of the plugin, the old servers can be there for 0.5 seconds more.
-- **`mise` starts the servers without its config files** (`--no-config`). A `mise.toml` of a repo can run a command, and
-  an edit must not do that. A server thus does not get the `[env]` of the repo: it does not find a virtual environment
-  that only `mise` sets.
-- The `lsp` of your pi does read it: it runs the `mise.toml` of a repo at the first edit. To stop that, put
-  `"--no-config"` before `"x"`, and `"node@26"` before `"npm:typescript@7.0.2"`, in the `args` of `settings.json`.
-  This is not tested in pi.
+- **`mise` starts the servers without its config files.** A `mise.toml` of a repo can run a command, and an edit must not
+  do that. The port adds `--no-config` if the `args` in `settings.json` do not have it. A server thus does not get the
+  `[env]` of the repo: it does not find a virtual environment that only `mise` sets.
+- **`tsc` needs Node, and `mise` then does not know yours.** Keep `"node@24"` before `"npm:typescript@7.0.2"` in the
+  `args`. Without it, `tsc` does not start if your Node comes from `mise`.
+- **The first Python edit says `not checked` if `python3` is a shim of `mise`.** A shim needs 1.2 seconds, and
+  basedpyright asks it some times: 7 seconds, and the limit is 5. The next edits are fast. To repair that, put your
+  Python, for example `"python@3.12"`, before `"pipx:basedpyright@1.40.2"` in the `args`: 0.5 seconds.
 - After 3 failed starts in a row, the port says `not checked (off)` until the worker starts again. A server that does not
   answer 3 questions is ended, and counts as a failed start.
 - At the end of a worker, Roam kills basedpyright before it can remove its temporary folder. 1 empty `pyright-*` folder
@@ -136,10 +138,10 @@ Do this on each machine where the agent works:
 
 1. Install `mise`. It must be in the `PATH` of an SSH command: `ssh <machine> mise --version`.
 2. Install `uv` or `pipx`. basedpyright needs one of them.
-3. Run this command (328 MB, and Node if `mise` does not have it). `tsc` needs Node, and the port uses the one of `mise`:
+3. Run this command (328 MB, and Node 24 if `mise` does not have it):
 
 ```sh
-mise install node@26 npm:typescript@7.0.2 pipx:basedpyright@1.40.2 aqua:astral-sh/ruff@0.17.7
+mise install node@24 npm:typescript@7.0.2 pipx:basedpyright@1.40.2 aqua:astral-sh/ruff@0.17.7
 ```
 
 `mise` then warns that the tools are "not activated". That is correct: the port starts them by name.
