@@ -467,6 +467,14 @@ test("lsp: a server ends by itself when its input closes; one that does not is k
 	await y.reload();
 	within(Date.now() - from, 490, 1000);
 	assert.equal(y.children[0].signalCode, "SIGKILL");
+	// A slow end and then a fast one: the slow one counts too.
+	const z = bench(t);
+	await z.write("a.ts", "");
+	z.put("mode", "soft");
+	z.put("in/package.json", "{}");
+	await z.write("in/a.ts", "");
+	await z.reload();
+	assert.deepEqual(z.children.map(({ exitCode, signalCode }) => exitCode ?? signalCode), ["SIGKILL", 0]);
 });
 
 test("lsp: a new server starts after the end of the last one", async (t) => {

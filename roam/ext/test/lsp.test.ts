@@ -195,7 +195,7 @@ test("lsp: no server stays after a SIGKILL and after the idle stop of the worker
 
 test("lsp: broken settings: Roam's own result and 1 line in the log", async (t) => {
 	const { root, write } = project(t);
-	const plugin = withServers(t, () => ({}));
+	const plugin = withServers(t, ({ typescript }) => ({ other: typescript })); // a server that the port does not know
 	const x = await open([write("a.ts", ""), write("a.ts", ""), "done"] as never, [plugin]);
 	t.after(() => x.close());
 	await x.say("start");
