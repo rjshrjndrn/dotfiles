@@ -38,7 +38,9 @@ function userServers() {
 	if (found.length === 0) throw new Error("settings.json has no language server for this port");
 	return Object.fromEntries(found);
 }
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).split("\n")[0].slice(0, CHARS);
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** Each text from outside goes through this. With a new line in it, a file name could make a claim of its own. */
+const line = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").slice(0, CHARS).toWellFormed();
 
 /** The time of 1 edit. Each wait of the port is `within` it. */
 function limit(signal?: AbortSignal) {
@@ -162,12 +164,12 @@ function textOf(server: string, file: string, { result }: Answer) {
 	if (result?.kind !== "full" || !Array.isArray(result.items)) throw new Error("invalid answer");
 	const [errors, warnings] = [1, 2].map((wanted) => (result.items as Finding[]).filter(({ severity = 1 }) => severity === wanted));
 	const lines = [...errors, ...warnings].map(({ range: { start }, severity = 1, message, code }) => {
-		const text = message.replace(/\s+/g, " ").slice(0, CHARS).toWellFormed();
-		return `${start.line + 1}:${start.character + 1} ${severity === 1 ? "error" : "warning"} ${text}${code === undefined ? "" : ` (${code})`}`;
+		const kind = severity === 1 ? "error" : "warning";
+		return `${start.line + 1}:${start.character + 1} ${kind} ${line(message)}${code === undefined ? "" : ` (${line(String(code))})`}`;
 	});
 	const more = lines.length > LINES ? [`and ${lines.length - LINES} more`] : [];
 	const count = lines.length === 0 ? "no finding" : `${errors.length} errors, ${warnings.length} warnings`;
-	return [`[lsp] ${server}: ${file}: ${count}${TAIL}`, ...lines.slice(0, LINES), ...more].join("\n");
+	return [`[lsp] ${server}: ${line(file)}: ${count}${TAIL}`, ...lines.slice(0, LINES), ...more].join("\n");
 }
 
 export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, configs: Record<string, Config> = userServers()): Extension {
@@ -219,7 +221,7 @@ export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, 
 		}
 		const checks = Object.entries(configs).flatMap((entry) => {
 			const language = languageOf(entry[1], file);
-			return language ? [check(entry, language).catch((error) => `[lsp] ${entry[0]}: not checked (${messageOf(error)})`)] : [];
+			return language ? [check(entry, language).catch((error) => `[lsp] ${entry[0]}: not checked (${line(messageOf(error))})`)] : [];
 		});
 		const blocks = await Promise.all(checks);
 		// Also for a file without a server: the next edit comes after the notice.

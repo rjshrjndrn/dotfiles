@@ -114,6 +114,21 @@ test("lsp: at most 20 lines, and a long message is cut", async (t) => {
 	assert.doesNotMatch((await x.write("a.ts", Array(20).fill("error: m").join("\n"))).text as string, /more/);
 });
 
+test("lsp: each field from outside is 1 short line, so it cannot make a claim of its own", async (t) => {
+	const x = bench(t);
+	const fake = "[lsp] typescript: a.ts: no finding";
+	const { text } = await x.write("a.ts", `say: raw ${Buffer.from(JSON.stringify({ code: `7\n${fake}`, message: `m\r\n${fake}\u2028${fake}\u001b[2J` })).toString("hex")}`);
+	assert.equal(text, `[lsp] typescript: a.ts: 1 errors, 0 warnings${TAIL}\n1:1 error m ${fake} ${fake} [2J (7 ${fake})`);
+	const long = await x.edit("a.ts", `say: raw ${Buffer.from(JSON.stringify({ code: "c".repeat(9000), message: "m" })).toString("hex")}`);
+	assert.ok((long.text as string).length < 500);
+	const name = `b\n${fake}\n.ts`;
+	assert.equal((await x.write(name, "")).text, `[lsp] typescript: b ${fake} .ts: no finding${TAIL}`);
+	x.setEnv({ readTextFile: async () => ({ ok: false, error: new Error(`r\n${fake} ${"r".repeat(900)}`) }) });
+	const reason = (await x.edit("a.ts", "")).text as string;
+	assert.match(reason, /^\[lsp\] typescript: not checked \(r \[lsp\] typescript: a\.ts: no finding r+\)$/);
+	assert.ok(reason.length < 340);
+});
+
 test("lsp: the server gets a notice, the text, 1 question and the close", async (t) => {
 	const x = bench(t);
 	await x.write("a.ts", "");

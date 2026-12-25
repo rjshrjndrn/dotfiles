@@ -40,6 +40,8 @@ const HOW = {
 		for (const other of [id - 1, id + 1, null, String(id)]) send({ id: other, result: { kind: "full", items: [] } });
 		HOW.late(id, uri, 100);
 	},
+	// 1 finding with the fields of the JSON text `hex`.
+	raw: (id, _uri, hex) => send({ id, result: { kind: "full", items: [{ range: { start: { line: 0, character: 0 } }, ...JSON.parse(Buffer.from(hex, "hex").toString()) }] } }),
 	// The header in small letters.
 	small: (id, uri) => process.stdout.write(frame({ id, result: { kind: "full", items: items(uri) } }).toString().replace("Content-Length", "content-length")),
 	// The answer in 2 parts, cut inside a character of 2 bytes.
@@ -62,7 +64,7 @@ function take({ id, method, params, result }) {
 	}
 	if (method === "textDocument/didClose") texts.delete(uri);
 	if (method === "textDocument/diagnostic") {
-		const [, how, ms] = /say: (\w+) ?(\d*)/.exec(texts.get(uri) ?? "") ?? [];
+		const [, how, ms] = /say: (\w+) ?(\w*)/.exec(texts.get(uri) ?? "") ?? [];
 		if (how) HOW[how](id, uri, ms);
 		else send({ id, result: { kind: "full", items: items(uri) } });
 	}
