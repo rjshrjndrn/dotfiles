@@ -3,6 +3,7 @@ import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import type { Extension } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import { extPlugin } from "./plugin.ts";
+import { acm } from "./src/acm.ts";
 import { intent } from "./src/intent.ts";
 import { skillFilter } from "./src/skill-filter.ts";
 import { safe } from "./src/user.ts";
@@ -13,6 +14,7 @@ export default defineFacet((host) => {
 		const ports: Record<string, (name: string) => Extension> = {
 			intent: (name) => intent(name, () => plugins.value.values()),
 			"skill-filter": skillFilter,
+			acm: (name) => acm(name),
 		};
 		const made = Object.entries(ports).flatMap(([port, make]) => safe(port, () => [make(extPlugin.id(port))], []));
 		self.contribute(HarnessPlugins, made);

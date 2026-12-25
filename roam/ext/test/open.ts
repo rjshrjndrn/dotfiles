@@ -86,7 +86,7 @@ export async function open(script: string[], plugins: string[] = [EXT], prepare 
 	};
 }
 
-type Roam = Pick<Awaited<ReturnType<typeof startRoam>>, "url" | "session" | "token">;
+type Roam = { url: string; session: string; token: string };
 async function client(roam: Roam) {
 	const link: any = await attach({ url: roam.url, session: roam.session, token: roam.token } as any);
 	const views = new Map<string, any>();
