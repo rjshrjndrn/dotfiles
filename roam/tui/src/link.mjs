@@ -223,7 +223,7 @@ export async function attach({ session, ...server }) {
 		sessions: () => sessionsOf(host),
 		/** Where the agent works; null for no folder. */
 		folder: () => valueOf(agent.location),
-		/** Makes a session beside this one, with this folder. Answers its id; undefined without the right. */
+		/** Makes a session beside this one, with this folder. Answers its id and name; undefined without the right. */
 		async makeSession(model, folder) {
 			const { parent } = await valueOf(workspace.info);
 			const place = await host.get(v1.Workspace, { workspace: parent }, ctx);
@@ -231,17 +231,17 @@ export async function attach({ session, ...server }) {
 			// Without `shared`, the place decides, and then all its people could read what came from a private session.
 			const own = now?.present && !now.private ? {} : { shared: false };
 			const input = { ...inputOf(model, folder), nameFromFirstMessage: true, ...own };
-			const made = await place.makeWorkspace?.({ kind: SessionWorkspace.name, name: "New session", input }, ctx);
+			const name = "New session";
+			const made = await place.makeWorkspace?.({ kind: SessionWorkspace.name, name, input }, ctx);
 			place.release();
-			return made?.workspace;
+			return made && { id: made.workspace, name };
 		},
 		/** The server has the plugin with the copy. */
 		hasFork: () => hasFork,
-		/** Copies the branch `from` up to entry `at` into a session beside this one. Answers its id. */
+		/** Copies the branch `from` up to entry `at` into a session beside this one. Answers its id and name. */
 		async fork({ from, at }, model, folder) {
-			const source = { session, conversation: from, at };
-			const answer = await forks.fork({ ...source, name: `${name.slice(0, 190)} (fork)`, input: inputOf(model, folder) }, ctx);
-			return answer.session;
+			const copy = { session, conversation: from, at, name: `${name.slice(0, 190)} (fork)`, input: inputOf(model, folder) };
+			return { id: (await forks.fork(copy, ctx)).session, name: copy.name };
 		},
 		close: () => socket.close(),
 		isOpen: () => socket.readyState === WebSocket.OPEN,

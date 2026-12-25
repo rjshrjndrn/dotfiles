@@ -38,7 +38,7 @@ export function find(rows, words) {
 	return rows.filter(([label]) => text.split(/\s+/).every((word) => label.toLowerCase().includes(word)));
 }
 
-/** What deny.mjs has as "roam". A command or a key gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. `unconfirmed()`: a refusal while a text waits for Roam. `go(id)`: to another session. `before(id)`: where the branch ends before a prompt of pi, and its text. */
+/** What deny.mjs has as "roam". A command or a key gets the words after the command. `ui()`: pi's dialogs. `later`: takes a notice for the next attach. `unconfirmed()`: a refusal while a text waits for Roam. `go(id)`: to another session. `before(id)`: where the branch ends before a prompt of pi, and its text. `gate.changing`: a change to another session goes on. `back`: texts for the editor. */
 export function actions({ link, agent, notice, ui, later, unconfirmed, go, before, gate, back }) {
 	const attempt = (what, does, may) => async (words = "") => {
 		await agent.moving; // a command typed during a move is for the new branch
@@ -106,33 +106,37 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 		const id = await choose("session", sessionRows(others), words);
 		if (id) await go(id);
 	});
+	/** Now, or after the next attach. */
+	const tell = (text) => (agent.connected ? notice : later)(text);
 	/** To the session that `make` makes with the model and the folder of this one. True: it is on the screen. */
-	const goToNew = async (command, make, failed = (error) => Promise.reject(error)) => {
+	const goToNew = async (command, make, failed) => {
 		const model = await agent.choice();
 		if (!model) return notice(`This session has no model. Use /model, then ${command}.`);
 		const folder = await agent.orFail(link.folder());
-		let id;
+		const made = await agent.orFail(make(model, folder)).catch(failed);
+		if (made === undefined) return notice("You have no right to make a session here.");
+		if (!made) return; // `unknown` told it
 		try {
-			id = await agent.orFail(make(model, folder));
-			if (!id) return notice("You have no right to make a session here.");
-			await go(id);
+			await go(made.id);
 		} catch (error) {
-			return failed(error, id);
+			return tell(`Roam made the session "${made.name}", but it did not open: ${error.message}. Go to it with /resume.`);
 		}
 		if (!folder) notice("The old session has no folder. This one works in a new empty folder.");
 		return true;
 	};
 	const makeNew = leave(() => goToNew("/new", link.makeSession));
 	/** 1 call only: after an error, the copy can be there (model/Fork.tla). Roam sends these 2 codes before it makes one. */
-	const unknown = (error, id) => {
-		if (!id && ["forbidden", "invalid"].includes(error.code)) throw error;
-		(agent.connected ? notice : later)("Fork result unknown. See /resume: an empty session can exist.");
+	const unknown = (error) => {
+		if (["forbidden", "invalid"].includes(error.code)) throw error;
+		tell("Fork result unknown. See /resume: an empty session can exist.");
+		return false;
 	};
 	/** pi's `runtime.fork`: up to the newest entry (/clone), or up to the prompt `piId`, which goes to the editor (/fork). */
 	const fork = async (piId, { position } = {}) => {
 		const result = { cancelled: true };
 		await leave(async () => {
-			if (!link.hasFork()) return notice("This server has no fork. Use /tree for a branch in this session.");
+			if (!link.hasFork())
+				return notice(`This server has no fork.${agent.hasTree ? " Use /tree for a branch in this session." : ""}`);
 			const key = link.main();
 			const newest = async () => ({ from: key, at: await agent.orFail(link.branch(key).newest()) });
 			const [command, place] = position === "at" ? ["/clone", await newest()] : ["/fork", before(piId)];

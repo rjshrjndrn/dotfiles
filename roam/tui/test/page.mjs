@@ -114,7 +114,7 @@ test("an open page follows the terminal's move, with no reload, and it continues
 	assert.equal(await firefox.run("window.sameDocument"), true);
 	assert.deepEqual(terminal.notices, []);
 
-	const copy = await link.fork({ from: "1", at: await link.branch("1").newest() }, roam.model, null);
+	const { id: copy } = await link.fork({ from: "1", at: await link.branch("1").newest() }, roam.model, null);
 	await firefox.open(`${origin}${(await roam.page(copy)).path}`);
 	await until("the copy on the page", () => shows("second words", "third words"), 90_000);
 	await type("words in the copy");

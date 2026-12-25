@@ -7,7 +7,8 @@ import { requestsOf, slowTool, TREE, treeCopy } from "./fixture.ts";
 import { CHANGES, open as openLive } from "./live.mjs";
 import { fork, select, until } from "./terminal.mjs";
 
-const NO_FORK = "This server has no fork. Use /tree for a branch in this session.";
+const NO_FORK = "This server has no fork.";
+const OPENS_NOT = (name) => `Roam made the session "${name}", but it did not open: no attach. Go to it with /resume.`;
 const UNKNOWN = "Fork result unknown. See /resume: an empty session can exist.";
 const plugins = [TREE];
 async function open(t, script, options) {
@@ -80,9 +81,10 @@ for (const [what, list] of [["no plugin", () => []], ["the old plugin", (t) => [
 		const s = await open(t, ["ONE", "TWO"], { plugins: list(t) });
 		for (const text of ["first", "second"]) await s.session.prompt(text);
 		if (what === "the old plugin") await until("the tree", () => s.agent.hasTree);
+		const why = what === "no plugin" ? NO_FORK : `${NO_FORK} Use /tree for a branch in this session.`;
 		s.type("my draft");
 		for (const id of [idOf(s, "second"), undefined]) assert.equal((await fork(s, id)).cancelled, true);
-		assert.deepEqual([s.notices, await sessions(s), s.typed()], [[NO_FORK, NO_FORK], ["Demo"], "my draft"]);
+		assert.deepEqual([s.notices, await sessions(s), s.typed()], [[why, why], ["Demo"], "my draft"]);
 		if (what === "no plugin") return;
 		await select(s.session, idOf(s, "second"));
 		assert.deepEqual(s.shown(), ["first"]);
@@ -154,16 +156,20 @@ for (const [what, code, notice] of [
 		assert.equal((await fork(s)).cancelled, true);
 		assert.deepEqual([s.notices, calls, s.at(), s.typed()], [[notice], 1, s.roam.session, "my draft"]);
 	});
-test("the copy is there and its attach fails: the notice, and the old session goes on", async (t) => {
+test("the new session is there and its attach fails: a notice with its name, and the old session goes on", async (t) => {
 	let trick = () => {};
 	const s = await open(t, ["ONE", "TWO"], { opened: () => trick() });
 	await s.session.prompt("first");
-	trick = () => {
+	const fail = () => {
 		trick = () => {};
 		throw Object.assign(new Error("no attach"), { code: "forbidden" });
 	};
+	trick = fail;
 	assert.equal((await fork(s)).cancelled, true);
-	assert.deepEqual([s.notices, s.at()], [[CHANGES, UNKNOWN], s.roam.session]);
+	trick = fail;
+	await s.enter("/new");
+	assert.deepEqual([s.notices, s.at()], [[CHANGES, OPENS_NOT("Demo (fork)"), CHANGES, OPENS_NOT("New session")], s.roam.session]);
+	assert.deepEqual(await sessions(s), ["Demo", "Demo (fork)", "New session"]);
 	await s.session.prompt("still here");
 	assert.deepEqual(s.shown(), ["first", "still here"]);
 });
