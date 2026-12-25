@@ -95,7 +95,7 @@ function pool() {
 			return found;
 		}
 		if (running.size >= MAX) {
-			const idle = [...running.values()].find(({ live, users }) => live && users === 0);
+			const idle = [...running.values()].find(({ users }) => users === 0);
 			if (!idle) throw new Error(`${MAX} servers are busy`);
 			idle.end("another server needs its place");
 		}
