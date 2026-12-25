@@ -20,14 +20,17 @@ function onlyText({ content }: Result) {
 /** The key of a result. A provider can use the id of a call again. */
 const callOf = ({ toolCallId, timestamp }: Result) => `${toolCallId} ${timestamp}`;
 
+/** `at`, or 1 less if that is inside a character of 2 units, such as an emoji. */
+const border = (text: string, at: number) => (/^[\ud800-\udbff][\udc00-\udfff]/.test(text.slice(at - 1, at + 1)) ? at - 1 : at);
+
 /** The places of `pattern`, each with the text around it on its line. */
 function find(text: string, pattern: string) {
 	let found = "";
 	for (let at = text.indexOf(pattern); at !== -1; ) {
 		const next = at + pattern.length;
 		const line = text.indexOf("\n", next);
-		const from = Math.max(at - AROUND, at === 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1);
-		const to = Math.min(next + AROUND, line === -1 ? text.length : line);
+		const from = border(text, Math.max(at - AROUND, at === 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1));
+		const to = border(text, Math.min(next + AROUND, line === -1 ? text.length : line));
 		const hit = `${from}: ${text.slice(from, to)}\n`;
 		if (found.length + hit.length > PAGE) return `${found}[more: use a longer text]`;
 		found += hit;
@@ -61,9 +64,10 @@ export function acm(name: string, limits?: Limits): Extension {
 		const cut = (result: Result) => {
 			const [id, text] = [ids.get(callOf(result)), onlyText(result) as string];
 			if (id === undefined) return result;
-			const more = [{ id, offset: previewChars }, { id, pattern: "plain text" }].map((args) => `acm_read(${JSON.stringify(args)})`);
-			const note = `[acm: the first ${previewChars} of ${text.length} characters. The rest: ${more.join(" or ")}]`;
-			const short = `${text.slice(0, previewChars).toWellFormed()}\n${note}`;
+			const end = border(text, previewChars);
+			const more = [{ id, offset: end }, { id, pattern: "plain text" }].map((args) => `acm_read(${JSON.stringify(args)})`);
+			const note = `[acm: the first ${end} of ${text.length} characters. The rest: ${more.join(" or ")}]`;
+			const short = `${text.slice(0, end)}\n${note}`;
 			if (short.length >= text.length) return result;
 			return { ...result, content: [{ type: "text" as const, text: short }, ...result.content.slice(1)] };
 		};
@@ -82,20 +86,22 @@ export function acm(name: string, limits?: Limits): Extension {
 				id: { type: "integer" },
 				pattern: { type: "string", minLength: 1 },
 				offset: { type: "integer", minimum: 0 },
-				limit: { type: "integer", minimum: 1, maximum: PAGE },
+				// 1 could be half of a character, so an empty part for ever.
+				limit: { type: "integer", minimum: 2, maximum: PAGE },
 			},
 			required: ["id"],
 		},
 		execute: async (args: { id: number; pattern?: string; offset?: number; limit?: number }, api: ToolExecutionApi, context: Context) => {
-			const { id, pattern, offset = 0, limit = PAGE } = args;
+			const { id, pattern, limit = PAGE } = args;
 			// The history of this conversation only: a compaction keeps it, a branch that was left is not in it.
 			const query = { conversationId: api.conversationId, minEntryId: id, maxEntryId: id } as never;
 			const result = (await api.commit((tx) => tx.scanEntries(query, 1), context)).items[0]?.model?.[0];
 			if (result?.role !== "toolResult") return { isError: true, output: [{ type: "text", text: `This branch has no tool result ${id}.` }] };
 			const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-			const to = Math.min(offset + limit, text.length);
-			const range = () => `[characters ${offset} to ${to} of ${text.length}]\n${text.slice(offset, to)}`;
-			return { output: [{ type: "text", text: (pattern ? find(text, pattern) : range()).toWellFormed() }] };
+			const from = border(text, args.offset ?? 0);
+			const to = border(text, Math.min(from + limit, text.length));
+			const range = () => `[characters ${from} to ${to} of ${text.length}]\n${text.slice(from, to)}`;
+			return { output: [{ type: "text", text: pattern ? find(text, pattern) : range() }] };
 		},
 	} as never);
 

@@ -254,8 +254,8 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 	const lost = result("lost", long(400));
 	const [user, cut, two, three, other, whole] = (await ask([...messages, lost], { ...agent("acm_read"), entries })) as ReturnType<typeof result>[];
 	assert.deepEqual([user, two, three, other, whole], [messages[0], ...messages.slice(2), lost]);
-	const note = '[acm: the first 4 of 405 characters. The rest: acm_read({"id":7,"offset":4}) or acm_read({"id":7,"pattern":"plain text"})]';
-	assert.deepEqual(cut, { ...messages[1], content: [{ type: "text", text: `abc\ufffd\n${note}` }, { type: "text", text: harness }] });
+	const note = '[acm: the first 3 of 405 characters. The rest: acm_read({"id":7,"offset":3}) or acm_read({"id":7,"pattern":"plain text"})]';
+	assert.deepEqual(cut, { ...messages[1], content: [{ type: "text", text: `abc\n${note}` }, { type: "text", text: harness }] });
 	assert.equal(reads, 2);
 	await ask(messages, { ...agent("acm_read"), entries });
 	assert.equal(reads, 2, "an id is read 1 time");
@@ -268,11 +268,35 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 	assert.deepEqual(texts?.map((text) => text.match(/"id":(\d+)/)?.[1]), ["7", "12"]);
 });
 
-test("acm_read: a cut never leaves half of a character", async () => {
-	const { tools } = acm("test", { cacheTools: ["read"], cacheMinChars: 10, previewChars: 4 });
-	const model = [{ role: "toolResult", content: [{ type: "text", text: "abc\u{1f600}def" }] }];
-	const { execute } = tools?.[0] as unknown as { execute: (...args: object[]) => Promise<{ output: object[] }> };
-	const read = async (args: object) => textOf({ content: (await execute({ id: 1, ...args }, { commit: async () => ({ items: [{ model }] }) }, {})).output });
-	assert.equal(await read({ offset: 4 }), "[characters 4 to 8 of 8]\n\ufffddef");
-	assert.equal(await read({ limit: 4 }), "[characters 0 to 4 of 8]\nabc\ufffd");
+test("acm: each cut is between 2 characters, and all parts together are the original", async () => {
+	for (const text of ["", "a"].map((start) => start + "\u{1f600}x\u{1f680}ab".repeat(3000)))
+		for (const previewChars of [0, 1, 1000, 1001, 1002, 1003, 1004]) {
+			const { tools, hooks } = acm("test", { cacheTools: ["read"], cacheMinChars: 10000, previewChars });
+			const model = [{ role: "toolResult", toolName: "read", toolCallId: "a", timestamp: 1, content: [{ type: "text", text }] }];
+			const api = { agent: async () => ({ tools: [{ name: "acm_read" }] }), entries: async () => ({ items: [{ id: 7, model }] }) };
+			const { beforeRequest } = hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<{ messages: object[] }> };
+			const [, start, first, at] = textOf((await beforeRequest({ messages: model }, api, {})).messages[0]).match(/^([^]*)\n\[acm: the first (\d+) of .*?"offset":(\d+)\}/) ?? assert.fail("no preview");
+			assert.equal(first, at);
+
+			const { execute } = tools?.[0] as unknown as { execute: (...args: object[]) => Promise<{ output: object[] }> };
+			const read = async (args: object) => textOf({ content: (await execute({ id: 7, ...args }, { commit: async () => ({ items: [{ model }] }) }, {})).output });
+			for (const limit of [undefined, 1001, 1002]) {
+				let [all, offset] = [start, Number(at)];
+				while (offset < text.length) {
+					const [, from, to, part] = (await read({ offset, limit })).match(/^\[characters (\d+) to (\d+) of \d+\]\n([^]*)$/) ?? assert.fail("no part");
+					assert.deepEqual([Number(from), part], [offset, text.slice(offset, Number(to))]);
+					assert.ok(part.isWellFormed() && part.length > 0);
+					[all, offset] = [all + part, Number(to)];
+				}
+				assert.equal(all, text);
+			}
+			const inside = text.indexOf("\u{1f680}") + 1;
+			assert.match(await read({ offset: inside, limit: 2 }), new RegExp(`^\\[characters ${inside - 1} to ${inside + 1} of \\d+\\]\n\u{1f680}$`), "the smallest part");
+			// 200 characters before `ab`, and 200 after it, are inside a character.
+			const [, from, hit] = (await read({ pattern: "ab" })).split("\n")[1].match(/^(\d+): (.*)$/) ?? assert.fail("no place");
+			assert.ok(hit.isWellFormed());
+			assert.ok(text.startsWith(hit, Number(from)));
+		}
+	const limit = (acm("test", { cacheTools: [], cacheMinChars: 2, previewChars: 1 }).tools?.[0].parameters as { properties: { limit: { minimum: number } } }).properties.limit;
+	assert.equal(limit.minimum, 2, "1 could give an empty part for ever");
 });
