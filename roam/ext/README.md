@@ -55,6 +55,8 @@ Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
 - The value is only in the memory of the worker. Roam stops an idle worker after 5 minutes. Then a command with the name
   is blocked: "secret NAME lost: /cc NAME". Give the value again.
 - After `/cc -d NAME`, and in a copy of the session, such a command is blocked too.
+- A value has 6 characters to 10000 bytes. The prompt removes the ends of lines from a paste, so it cannot take a key of
+  more than 1 line.
 - Use the name in the command itself. In a script file, the name is empty.
 
 **What it does not hide:**
@@ -63,6 +65,10 @@ Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
 - A file with the value, after a stop of the worker. Do not write a value to a file.
 - A file that you add with `@`, and a terminal pane. They do not go through `bash`.
 - The value from the command. A command can send it over the network.
+- A command that lives longer than the worker. If the worker is killed, its command can go on, with the value in its
+  environment. Other programs of the same user can read it there.
+- A session on another machine. The value goes to the Roam service there. If a value has characters that are not ASCII,
+  a part of it can show in the live output.
 
 **What changes while a session has a secret:** the end of the live output can come late, and a large result has no file
 with the full output.
