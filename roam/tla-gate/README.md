@@ -6,7 +6,9 @@ A plugin for Pi Roam: the `tla-gate` extension of pi for the agents of a session
 - `edit` and `write` of guarded code are blocked until `tlc_check` passes. A change of the spec ends the pass.
 - 1 message cannot change the spec and the code of a guard. Also, while an agent changes the spec, no other agent of
   the session can change the code, and the reverse. The blocked agent sends its edit again.
-- Each fault blocks: a broken config, no spec, no library, no checker, a folder on another machine.
+- A broken config, no spec, no library and no checker also block.
+- A session with its folder on another machine has no `edit` and no `write`, also without a guard: the gate cannot read
+  that folder.
 - A stop of the worker (Roam does it after some idle minutes) ends each pass. Run `tlc_check` again.
 - An agent cannot edit `.pi/tla-gate.json`. After your change, `pi-roam restart` makes it active.
 
@@ -25,11 +27,24 @@ pi-roam plugin remove <path>/roam/tla-gate
 **Keep this repo.** Roam makes a link to the folder, and the gate uses `pi/.pi/agent/tla-gate-lib` of the same repo. Do
 not install from a git worktree that you will remove.
 
+**This link has a risk.** If the plugin cannot load (you moved the folder, or its code has a fault), Roam starts the
+next worker without it. Then guarded code is free, and the session does not tell you. After each move, update or change
+of this repo, run `pi-roam apply`, then `pi-roam plugin list`. Its line `roamtui.tla-gate` must be there and end with the
+version. No line, or a word after the version ("failed", "needs install"), means no gate for new workers.
+
+## Names that start with a dot
+
+A glob skips them: `src/**` does not guard `src/.b.ts` or `src/.x/a.ts`. Write the dot: `src/.x/**`, `pi/.pi/**`.
+
 ## What the gate does not see
 
 - the shell, and the tools of other plugins
 - a plugin that changes the arguments of a call after the gate (Roam runs the plugins by name)
 - a person: an upload on the web page, a terminal pane, a move of the session to another folder during an edit
 - another session, a pi or an editor on the same folder
+- a spec file that is a link, a hard link to guarded code, and a folder link to outside of the repo
+- a new git repo in a guarded folder: the search for the config stops at its root
+
+After a `kill -9` of a worker, its model check can stay. `pkill everystate` ends all checks of the machine.
 
 `model/RoamGate.tla` has the rules, and `make model` checks them.

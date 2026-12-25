@@ -38,6 +38,17 @@ test("a file without a guard is free", async (t) => {
 	assert.deepEqual([read("free.ts"), read("src2/c.ts")], ["new", "new"]);
 });
 
+test("a glob skips names that start with a dot, unless it writes the dot (README)", async (t) => {
+	const { root, put, read } = repo(t, ["src/**", "pi/.pi/**", "src/.env"]);
+	mkdirSync(join(root, "pi/.pi/agent"), { recursive: true });
+	mkdirSync(join(root, "src/.x"));
+	for (const file of ["src/.b.ts", "src/.x/a.ts", "pi/.pi/agent/a.ts", "src/.env"]) put(file, "old");
+	const { say } = await start(t, root);
+	const results = await say([edit("src/.b.ts"), edit("src/.x/a.ts"), edit("pi/.pi/agent/a.ts"), edit("src/.env")]);
+	assert.deepEqual(results.map(({ error }) => error), [false, false, true, true]);
+	assert.deepEqual([read("pi/.pi/agent/a.ts"), read("src/.env")], ["old", "old"]);
+});
+
 test("a broken config blocks each edit below its folder and names the fault", async (t) => {
 	const { root, put, read } = repo(t);
 	put(".pi/tla-gate.json", "{");
