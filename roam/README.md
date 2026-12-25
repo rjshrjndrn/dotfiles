@@ -22,7 +22,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 - The active branch, live, with the prompts and the chat of other people and the answers of the agent.
 - Enter sends. In a run, Enter steers, Alt+Enter queues and Esc stops the run on Roam. `/quit` closes only the terminal.
 - `/resume [words]` goes to another session (1 match: at once). `/new` makes one with the model and folder of this one; from a private session it is private. The run here goes on.
-- With the [plugin](tree/README.md): `/tree` shows all branches; a select stops a run and moves the session for all clients.
+- With the [plugin](tree/README.md): `/tree` shows all branches; a select stops a run and moves the session for all clients. Then pi's question "Summarize branch?" comes: see [the summary](tree/README.md#the-summary-of-the-branch-that-you-leave).
   `/clone` copies what the model gets of this branch into a new session, `/fork` only up to a prompt. The old one stays as it is.
 - A second plugin, [tla-gate](tla-gate/README.md): an agent can edit guarded code only after its TLA+ spec passes. It works without this terminal too.
 - The footer is live, but its folder is not real. `--pi-dir ~/.pi/agent` takes your keys and `hideThinkingBlock` from your own pi, and nothing else. `/model [words]` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people. With a removed model, use `/model` before `/new`, `/fork` or `/clone`.

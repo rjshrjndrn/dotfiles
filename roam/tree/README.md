@@ -1,12 +1,26 @@
 # Session tree
 
 A plugin for Pi Roam. With it, the terminal (`../tui`) can move a session to an earlier entry (`/tree`) and copy a
-session into a new one (`/fork`, `/clone`).
+session into a new one (`/fork`, `/clone`). After a move, it can add a summary of the branch that you left.
 
 - A move goes to a branch: a conversation with the old entries up to that place. If none ends there, the move makes one.
 - All clients of the session follow the move, also the web page.
 - You need the right to configure the session (editor or more).
 - A move is refused in a run, with a message in the queue, or while a subagent works.
+
+## The summary of the branch that you leave
+
+After a select in `/tree`, the terminal asks pi's question: no summary, a summary, or one with your own prompt. Roam makes
+the call with the model and the key of the branch that you go to.
+
+- **You can write and send during the call.** But if you send, the summary does not come. A run on the branch, a newer
+  move, an error, and 120 s without an answer do the same. Each time, a notice tells why.
+- **Esc** cancels the call, if no run is active. At the last moment, Esc can be too late, and the summary comes.
+- **A long branch:** only its newest part goes to the model, as much as the model can take.
+- **Cost:** the footer counts a summary that comes. A call without a summary can also cost, but only Roam counts it.
+- **The web page** shows the summary as a message from "Someone", with all the text that the model gets.
+- **If you close the terminal during the call,** no notice comes. The summary can still come.
+- **An older version of this plugin** has no summary: `/tree` works, without the question.
 
 ## The copy of a session
 

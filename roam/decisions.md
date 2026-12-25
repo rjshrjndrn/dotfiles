@@ -19,6 +19,8 @@ project manager, decided it for you. To change a council decision, name its numb
 | 5 | A small Roam plugin (`tree/`) does the move. | Roam has no public call for it. | Council |
 | 6 | A select in a run stops the run first, then moves. | The model shows that a Stop after the move hides withdrawn messages. | Council |
 | 7 | When another client moves the session, the terminal ends with a message. | A live redraw costs more than a new start. | Council |
+| 31 | `/tree` asks for a summary after the move, not before it. This replaces an earlier cut. | The move and your next message never wait for the model. | Council |
+| 31a | No summary if the branch has a new message, a run or a newer move. A notice tells why. | The model must not get it in the middle of its work. | Council |
 
 ## Lost connection
 
@@ -62,7 +64,6 @@ project manager, decided it for you. To change a council decision, name its numb
 | 28 | Saved terminal settings | The terminal never writes to your pi folder. | Council |
 | 29 | Ctrl+P model cycle | `/model` does the same. | Council |
 | 30 | `!command`, image paste, `/import`, `/export`, `/share`, `/login` | Each needs new work for Roam. The web page has a login. | Council |
-| 31 | A summary of the branch that you leave | It needs a model call. The branch stays, so you can go back to it. | Council |
 
 ## Trial
 
