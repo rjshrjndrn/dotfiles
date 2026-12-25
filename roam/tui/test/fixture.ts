@@ -61,8 +61,10 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 		const path = `/w/${pi}/${session}?app=pi.coding.app`;
 		return { origin: `http://127.0.0.1:${server.port}`, path, token: issued.token };
 	};
+	/** What a plugin of the server can do. */
+	const asServer = <T>(work: Parameters<typeof server.host.root<T>>[0]) => server.host.root(work, context);
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, guest, page, pi, session, requests, close };
+	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, guest, page, pi, model, session, requests, asServer, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */

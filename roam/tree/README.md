@@ -1,11 +1,21 @@
 # Session tree
 
-A plugin for Pi Roam. With it, `/tree` in the terminal (`../tui`) can move a session to an earlier entry.
+A plugin for Pi Roam. With it, the terminal (`../tui`) can move a session to an earlier entry (`/tree`) and copy a
+session into a new one (`/fork`, `/clone`).
 
 - A move goes to a branch: a conversation with the old entries up to that place. If none ends there, the move makes one.
 - All clients of the session follow the move, also the web page.
 - You need the right to configure the session (editor or more).
 - A move is refused in a run, with a message in the queue, or while a subagent works.
+
+## The copy of a session
+
+- **It reads** what the model gets of the session: messages, tool results and images. After a compaction, that is the
+  summary and the messages after it.
+- **It makes** 1 session beside the old one and writes the copy in it. The old session does not change.
+- **Rights:** Roam checks yours. You must read the old session and be editor of the place that has it. The copy of a
+  private session is private. All people who can see the place can read the copy of another session.
+- **After an error or a lost connection,** look in the list of sessions: an empty session or a full copy can be there.
 
 ## Install and remove
 
@@ -19,9 +29,9 @@ pi-roam plugin remove <path>/roam/tree
 **Keep the folder.** Roam makes a link to it, not a copy. Do not install from a git worktree that you will remove.
 Without the folder, the next start of the server is without the plugin.
 
-## Your branches
+## Your branches and copies
 
-- **Nothing deletes a branch.** Not a move, and not a removal of the plugin.
+- **Nothing deletes a branch or a copy.** Not a move, and not a removal of the plugin. A copy is a normal session.
 - **The web page shows the active branch.** Its search also finds text of the other branches. A click opens such a branch
   at the side with the name "Subagent".
 - **Before a removal,** go to the branch that you want. The session stays on it.

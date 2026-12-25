@@ -1,9 +1,12 @@
 // The tree on the session's worker. A branch is a Durable fork without an owner; the active branch is the agent's `main`.
-// ../model/TreeMove.tla has the steps of `move` and the reasons for their order.
+// ../model/TreeMove.tla has the steps of `move` and the reasons for their order. At the end: the 2 sides of a copy.
 import {
+	allow,
 	BACKGROUND_CONTEXT,
 	type Context,
+	constant,
 	defineFacet,
+	deny,
 	invalid,
 	PluginError,
 	type Static,
@@ -11,9 +14,9 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { admitBySessionAccess, InboxDoc, LiveDoc } from "@earendil-works/pi-roam/v1/worker";
+import { admitBySessionAccess, type EntryRecord, InboxDoc, LiveDoc } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
-import { BranchList, Move, Tree } from "./contract.ts";
+import { BranchList, Fill, Move, Source, Tree } from "./contract.ts";
 import { treePlugin } from "./plugin.ts";
 
 const LIVE = ["pending", "running", "sleeping", "waiting", "completing"] as const;
@@ -114,5 +117,47 @@ export default defineFacet((host) => {
 			return { branches: () => self.derive([list], ([value]) => value), move: (target, ctx) => move(target, ctx) };
 		},
 		{ admit: admitBySessionAccess(Tree) },
+	);
+	host.serve(
+		Source,
+		(_params, _principal, _admitted, self) => {
+			const harness = self.registry(SessionHarness);
+			return {
+				part: async ({ conversation, at }, ctx) => {
+					const found = await until(harness, (value) => value !== undefined, ctx);
+					const source = await found?.durable.conversation(conversationId(conversation), ctx);
+					if (!source) throw invalid("args", `fork: no conversation ${conversation} here`);
+					const view = await source.context(ctx, { at: at as never }).catch((error: Error) => {
+						throw invalid("args", `fork: ${error.message}`);
+					});
+					// Roam writes the system prompt of the new session itself.
+					return view.entries.filter(({ kind }) => kind !== "pi.system") as never;
+				},
+			};
+		},
+		{ admit: admitBySessionAccess(Source) },
+	);
+	host.serve(
+		Fill,
+		(_params, _principal, _admitted, self) => {
+			const harness = self.registry(SessionHarness);
+			const settings = self.registry(SessionSettings);
+			return {
+				fill: async ({ entries }, ctx) => {
+					const found = await until(harness, (value) => value !== undefined, ctx);
+					const now = await until(settings, (value) => value?.known === true, ctx);
+					if (!found || !now?.known) throw busy("it ends");
+					const main = conversationId(now.main);
+					// The check and all entries are 1 commit: a client can write here since the session was made.
+					return found.durable.commit(async (tx) => {
+						if ((await tx.latestEntryId(main)) !== undefined) throw busy("it is not empty");
+						for (const { kind, model, data } of entries as readonly EntryRecord[])
+							await tx.appendEntry(main, { kind, ...(model && { model }), ...(data !== undefined && { data }) });
+						return null;
+					}, ctx);
+				},
+			};
+		},
+		{ admit: (_params, principal) => constant(principal.kind === "server" ? allow({}) : deny("fill: only the server")) },
 	);
 });

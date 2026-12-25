@@ -1,16 +1,16 @@
-// What Roam's web page can do and the terminal cannot: a chat message to the people of a session, and its folder.
+// Another client of Roam. It does what the web page can do and the terminal cannot: a chat message to the people of a
+// session, and its folder.
 import * as v1 from "@earendil-works/pi-roam/v1";
 import { AgentConversation, AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { WebSocket } from "ws";
 
 const ctx = v1.BACKGROUND_CONTEXT;
-async function page({ url, token }, does) {
+export async function page({ url, token }, does) {
 	const host = v1.createHost({});
 	await host.load([], ctx);
 	const socket = new WebSocket(url, v1.LINK_PROTOCOL, { headers: { authorization: `Bearer ${token}` } });
 	host.connect(v1.webSocketLink(socket), { principal: { kind: "server" } }, ctx);
-	await does(host);
-	socket.close();
+	return await does(host).finally(() => socket.close());
 }
 export const chat = (roam, conversation, text) =>
 	page(roam, async (host) => {

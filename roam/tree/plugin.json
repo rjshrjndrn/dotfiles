@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "roamtui.tree",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"title": "Session tree",
-	"description": "Lets a terminal client move a session to an earlier entry. Each move makes a branch or uses one again."
+	"description": "Lets a terminal client move a session to an earlier entry. Each move makes a branch or uses one again. Also copies a session into a new one."
 }
