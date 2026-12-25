@@ -43,7 +43,8 @@ refusals() { [ "$(tm capture-pane -p -S - -t demo | grep -cF "This Roam server h
 # start [reader|list]: the program, as the owner or as a person who may only read. list: without a session id. $ext: more options
 start() {
 	id='--session "$SESSION"'; [ "$1" = list ] && id=
-	tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; $([ "$1" = reader ] && echo 'PI_ROAM_TOKEN=$READER_TOKEN;') DISPLAY=:0 PATH=\"$work/bin:\$PATH\" TMPDIR=\"$work/tmp\" exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" $id $ext'; echo EXIT \$?; exec cat"
+	# Again if it met the server of the last kill-server, which still ends.
+	until_ok tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; $([ "$1" = reader ] && echo 'PI_ROAM_TOKEN=$READER_TOKEN;') DISPLAY=:0 PATH=\"$work/bin:\$PATH\" TMPDIR=\"$work/tmp\" exec node ../bin/pi-roam-tui.mjs --url \"\$URL\" $id $ext'; echo EXIT \$?; exec cat"
 	tm set -g escape-time 0
 }
 stop() { tm kill-server 2>/dev/null; [ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; }; rm -rf "$work"; }
@@ -54,7 +55,8 @@ trap 'exit 1' INT TERM
 serve() {
 	rm -f "$CONN"
 	"${node[@]}" fixture.ts "$@" & server=$!
-	until_ok test -s "$CONN" || { echo "FAIL the test server did not start"; exit 1; }
+	# 45 s: a slow machine needs more than 15 s.
+	until_ok test -s "$CONN" || until_ok test -s "$CONN" || until_ok test -s "$CONN" || { echo "FAIL the test server did not start"; exit 1; }
 }
 
 echo "== a server without the tree plugin"
