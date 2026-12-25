@@ -3,26 +3,32 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { TREE } from "../../tui/test/fixture.ts";
 import { copyOfExt, open, textOf, until } from "./open.ts";
 import { PROVE, secretsOf, sha } from "./secrets.ts";
 
-const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read", sec: undefined };
+const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read", sec: undefined, lsp: undefined };
+const LSP_SERVER = fileURLToPath(new URL("./lsp-server.mjs", import.meta.url));
 type Port = keyof typeof PORTS;
 const VALUE = "hunter2-FAKE-9f8e7d6c5b4a";
 
 /** Runs 1 round with a call for each port. `off`: the ports whose line is deleted in worker.ts. */
 async function works(t: TestContext, more: string[], off: Port[] = []) {
-	const { plugin } = copyOfExt(t);
+	const { plugin, file } = copyOfExt(t);
 	const lines = readFileSync(join(plugin, "worker.ts"), "utf8").split("\n");
 	const kept = lines.filter((line) => !off.some((port) => new RegExp(`^\\t+"?${port}"?[:,]`).test(line)));
 	assert.equal(kept.length, lines.length - off.length);
 	writeFileSync(join(plugin, "worker.ts"), kept.join("\n"));
+	const settings = JSON.parse(readFileSync(file("pi/.pi/agent/settings.json"), "utf8"));
+	Object.assign(settings.lsp.servers.typescript, { command: process.execPath, args: [LSP_SERVER, file("log")] });
+	writeFileSync(file("pi/.pi/agent/settings.json"), JSON.stringify(settings));
 	const i = "See the numbers";
 	const calls = [
 		{ tool: "bash", args: { i, command: `echo "$SEC_K"; ${PROVE}; printf '0123456789%.0s' $(seq 2000)` } },
 		{ tool: "spy_strict", args: { i, word: "a" } },
+		{ tool: "write", args: { i, path: file("a.ts"), content: "error: wrong" } },
 		...(off.includes("skill-filter") ? [] : [{ tool: "skill_search", args: { i, query: "notes" } }]),
 	];
 	const x = await open([callsAnswer(calls), "one", "two"], [plugin, ...more], (home) => {
@@ -52,6 +58,7 @@ async function works(t: TestContext, more: string[], off: Port[] = []) {
 		assert.equal(text("bash").length < 2000, has("acm"));
 		assert.ok(text("bash").startsWith(has("sec") ? `[sec:K]\n${sha(VALUE)}` : `\n${sha("")}`));
 		assert.equal(text("spy_strict"), has("intent") ? 'GOT {"word":"a"}' : text("spy_strict"));
+		assert.equal(/\[lsp\] typescript: .*1 errors, .*\n1:3 error wrong$/m.test(text("write")), has("lsp"));
 		if (has("skill-filter")) assert.match(text("skill_search"), /^memory \(score/);
 		assert.equal(x.log(), "");
 	} finally {

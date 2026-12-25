@@ -1,0 +1,361 @@
+// lsp, the races: the port without Roam, with a false server (lsp-server.mjs) in a real process.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { type TestContext, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { NodeExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
+import { SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { lsp } from "../src/lsp.ts";
+import { until } from "./open.ts";
+
+const SERVER = fileURLToPath(new URL("./lsp-server.mjs", import.meta.url));
+const TAIL = " (view of other files can be old; the project's check decides)";
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+// biome-ignore-start lint/suspicious/noExplicitAny: the parts of Roam that the port uses, as plain data
+function bench(t: TestContext, { mode = "ok", more = {}, program = process.execPath } = {}) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "roam-lsp-")));
+	const put = (path: string, text: string) => {
+		mkdirSync(dirname(join(root, path)), { recursive: true });
+		writeFileSync(join(root, path), text);
+	};
+	put("mode", mode);
+	put("package.json", "{}");
+	const typescript = {
+		command: program,
+		args: [SERVER, join(root, "log")],
+		languages: [
+			{ extensions: [".ts"], languageId: "typescript" },
+			{ extensions: [".js"], fileNames: ["jakefile"], languageId: "javascript" },
+		],
+		rootMarkers: ["package.json", ".git"],
+		settings: { a: { b: 1 } },
+	};
+	const children: ReturnType<typeof spawn>[] = [];
+	const machine = { late: 0 };
+	const start = async (env: any, { argv, onStdout }: any) => {
+		await sleep(machine.late);
+		const child = spawn(argv[0], argv.slice(1), { cwd: env.cwd, stdio: ["pipe", "pipe", "ignore"] });
+		child.stdin!.on("error", () => {});
+		await new Promise((done, fail) => child.once("spawn", done as any).once("error", fail));
+		children.push(child);
+		child.stdout!.on("data", onStdout);
+		// As in Roam: it fails when the program was killed.
+		const { promise, resolve, reject } = Promise.withResolvers<number>();
+		child.once("exit", (code) => (code === null ? reject(new Error("killed")) : resolve(code)));
+		return { write: (data: any) => void child.stdin!.write(data), closeStdin() {}, close: () => void child.kill("SIGKILL"), exited: promise };
+	};
+	let env: any = new NodeExecutionEnv({ cwd: root });
+	const live = new AbortController();
+	const self = {
+		registry: (which: unknown) => ({ value: which === SessionHarness ? { location: async () => ({}), env: async () => env } : { start } }),
+		onLive: (routine: any) => void routine({ abortSignal: live.signal }),
+	};
+	const { hooks } = lsp("lsp", self as any, { typescript, ...more } as any) as any;
+	t.after(() => {
+		for (const child of children) child.kill("SIGKILL");
+		rmSync(root, { recursive: true });
+	});
+	const log = (): any[] => (existsSync(join(root, "log")) ? readFileSync(join(root, "log"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
+	const after = async (name: string, args: object, { isError = false, signal = new AbortController().signal } = {}) => {
+		const from = Date.now();
+		const result = { output: [{ type: "text", text: "Roam" }], isError };
+		const changed = await hooks[0].handlers.afterTool({ name, arguments: args }, result, { conversationId: 1 }, { abortSignal: signal });
+		if (changed) assert.deepEqual(changed.output[0], result.output[0]);
+		assert.ok(!changed || changed.output.length === 2);
+		return { text: changed?.output[1].text as string | undefined, ms: Date.now() - from };
+	};
+	return {
+		root,
+		put,
+		log,
+		after,
+		machine,
+		children,
+		setEnv: (change: object) => (env = Object.assign(new NodeExecutionEnv({ cwd: root }), change)),
+		noEnv: () => (env = undefined),
+		reload: () => live.abort(),
+		/** What the server got about a file, without `initialize`. */
+		about: (path: string) => log().filter(({ uri, changes }) => [uri, changes?.[0].uri].includes(pathToFileURL(join(root, path)).href)).map(({ method, changes }) => (changes ? `notice ${changes[0].type}` : method.replace("textDocument/", ""))),
+		starts: () => log().filter(({ method }) => method === "start").length,
+		/** As Roam does it: the tool writes, then the hook runs. */
+		write: (path: string, text: string, more = {}) => {
+			put(path, text);
+			return after("write", { path, content: text }, more);
+		},
+		edit: (path: string, text: string, more = {}) => {
+			put(path, text);
+			return after("edit", { path, edits: [] }, more);
+		},
+	};
+}
+// biome-ignore-end lint/suspicious/noExplicitAny: see above
+const within = (ms: number, low: number, high: number) => assert.ok(ms >= low && ms < high, `${ms} ms is not in ${low} to ${high}`);
+
+test("lsp: errors first, then warnings, each on 1 line; no hint; and no claim on other files", async (t) => {
+	const x = bench(t);
+	const { text } = await x.write("a.ts", "warning[W1]: unused\ninfo: x\nhint: y\nerror[2322]: wrong\\n  type\nplain: no code");
+	assert.equal(text, `[lsp] typescript: a.ts: 2 errors, 1 warnings${TAIL}\n4:3 error wrong type (2322)\n5:3 error no code\n1:3 warning unused (W1)`);
+	assert.equal((await x.edit("a.ts", "hint: y")).text, `[lsp] typescript: a.ts: no finding${TAIL}`);
+});
+
+test("lsp: at most 20 lines, and a long message is cut", async (t) => {
+	const x = bench(t);
+	const lines = ((await x.write("a.ts", Array(23).fill(`error: ${"m".repeat(900)}`).join("\n"))).text as string).split("\n");
+	assert.equal(lines.length, 22);
+	assert.equal(lines[0], `[lsp] typescript: a.ts: 23 errors, 0 warnings${TAIL}`);
+	assert.equal(lines[21], "and 3 more");
+	assert.ok(lines[1].length < 400);
+	const [, cut] = ((await x.write("a.ts", `error: ${"m".repeat(299)}🙂`)).text as string).split("\n");
+	assert.ok(cut.isWellFormed());
+	assert.doesNotMatch((await x.write("a.ts", Array(20).fill("error: m").join("\n"))).text as string, /more/);
+});
+
+test("lsp: the server gets a notice, the text, 1 question and the close", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	await x.write("b.ts", "");
+	await x.edit("b.ts", "error: é");
+	const asked = ["didOpen", "diagnostic", "didClose"];
+	await until("the close", () => x.about("b.ts").length === 8);
+	assert.deepEqual(x.about("a.ts"), asked); // a new server reads the disk itself
+	assert.deepEqual(x.about("b.ts"), ["notice 1", ...asked, "notice 2", ...asked]);
+	const [asks] = x.log().filter(({ method, result }) => method === "answer" && Array.isArray(result));
+	assert.deepEqual(asks.result, [1, null, { a: { b: 1 } }]);
+	assert.equal(x.log().filter(({ method, result }) => method === "answer" && result === null).length, 1, "an answer to a request that the port does not know");
+});
+
+test("lsp: a file without a server and a failed edit do not change; only the first gives a notice", async (t) => {
+	const x = bench(t);
+	assert.equal((await x.write("first.md", "")).text, undefined);
+	assert.equal(x.starts(), 0);
+	await x.write("a.ts", "");
+	assert.equal((await x.write("b.md", "")).text, undefined);
+	assert.equal((await x.edit("c.ts", "", { isError: true })).text, undefined);
+	assert.equal((await x.after("bash", { path: "d.ts" })).text, undefined);
+	await until("the notice", () => x.about("b.md").length === 1);
+	assert.deepEqual([x.about("b.md"), x.about("c.ts"), x.about("d.ts")], [["notice 1"], [], []]);
+});
+
+test("lsp: the language of a file name, and a second server for the same file", async (t) => {
+	const second = { command: process.execPath, args: [SERVER, ""], languages: [{ extensions: [".ts"], languageId: "ts2" }], rootMarkers: [] };
+	const x = bench(t, { more: { second } });
+	second.args[1] = join(x.root, "log");
+	const { text } = await x.write("a.ts", "error: m");
+	assert.equal(text, ["typescript", "second"].map((name) => `[lsp] ${name}: a.ts: 1 errors, 0 warnings${TAIL}\n1:3 error m`).join("\n"));
+	assert.match((await x.write("sub/jakefile", "error: m")).text as string, /^\[lsp\] typescript: sub\/jakefile: 1 errors/);
+	const languages = x.log().flatMap(({ language }) => language ?? []);
+	assert.deepEqual(languages.sort(), ["javascript", "ts2", "typescript"]);
+	assert.equal(x.starts(), 2);
+	// Each live server gets the notice, also for a file that is not its own.
+	assert.deepEqual(x.about("sub/jakefile").filter((line) => line.startsWith("notice")), ["notice 1", "notice 1"]);
+});
+
+test("lsp: 1 server for each root and each machine", async (t) => {
+	const x = bench(t);
+	x.put("in/package.json", "{}");
+	await x.write("a.ts", "");
+	await x.write("deep/er/b.ts", "");
+	await x.write("in/deep/c.ts", "");
+	const roots = () => x.log().filter(({ method }) => method === "initialize").map(({ uri }) => uri);
+	const uri = (path: string) => pathToFileURL(join(x.root, path)).href.replace(/\/$/, "");
+	assert.deepEqual(roots(), [uri(""), uri("in")]);
+	x.setEnv({ id: "far" });
+	const before = x.about("a.ts").length;
+	assert.match((await x.write("a.ts", "error: m")).text as string, /1 errors/);
+	assert.deepEqual(roots(), [uri(""), uri("in"), uri("")]);
+	assert.equal(x.about("a.ts").slice(before).filter((line) => line.startsWith("notice")).length, 0, "no word to the server of the other machine");
+	rmSync(join(x.root, "package.json"));
+	mkdirSync(join(x.root, "work"));
+	x.setEnv({ id: "bare", cwd: join(x.root, "work") });
+	await x.write("work/b.ts", "").then(() => x.after("edit", { path: "b.ts" }));
+	assert.equal(roots().at(-1), uri("work"));
+});
+
+test("lsp: no program: 3 tries, then off without a wait", async (t) => {
+	const x = bench(t, { program: "/no/such/program" });
+	for (let i = 0; i < 3; i++) assert.match((await x.write("a.ts", "")).text as string, /^\[lsp\] typescript: not checked \(failed start: .*ENOENT.*\)$/);
+	const { text, ms } = await x.write("a.ts", "");
+	assert.equal(text, "[lsp] typescript: not checked (off)");
+	within(ms, 0, 200);
+});
+
+test("lsp: a server that ends in its start counts; a good start sets the count back", async (t) => {
+	const x = bench(t, { mode: "die" });
+	const next = async () => (await x.write("a.ts", "")).text as string;
+	assert.match(await next(), /not checked \(failed start/);
+	assert.match(await next(), /not checked \(failed start/);
+	x.put("mode", "ok");
+	assert.match(await next(), /no finding/);
+	x.put("mode", "die");
+	x.children.at(-1)?.kill("SIGKILL");
+	await sleep(100);
+	for (let i = 0; i < 3; i++) assert.match(await next(), /not checked \(failed start/);
+	const starts = x.starts();
+	x.put("mode", "ok");
+	assert.equal(await next(), "[lsp] typescript: not checked (off)");
+	assert.equal(x.starts(), starts);
+});
+
+test("lsp: the edit that starts the server waits 5 s, the next one 2 s", async (t) => {
+	const x = bench(t, { mode: "hang" });
+	const first = await x.write("a.ts", "");
+	assert.equal(first.text, "[lsp] typescript: not checked (no answer in 5 s)");
+	within(first.ms, 4900, 5700);
+	const next = await x.write("a.ts", "");
+	assert.equal(next.text, "[lsp] typescript: not checked (no answer in 2 s)");
+	within(next.ms, 1900, 2700);
+	assert.equal(x.starts(), 1);
+});
+
+test("lsp: a slow start is in time for the edit that starts it, and later for the others", async (t) => {
+	const x = bench(t, { mode: "ok 3000" });
+	const [first, second] = await Promise.all([x.write("a.ts", "error: m"), sleep(100).then(() => x.write("b.ts", ""))]);
+	assert.match(first.text as string, /1 errors/);
+	assert.equal(second.text, "[lsp] typescript: not checked (no answer in 2 s)");
+	assert.deepEqual(x.about("b.ts"), [], "an edit that has returned does not open its file");
+	assert.match((await x.write("b.ts", "")).text as string, /no finding/);
+	assert.equal(x.starts(), 1);
+});
+
+test("lsp: no answer: the edit returns after 2 s, the file is closed, the next edit is checked", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	const { text, ms } = await x.edit("a.ts", "say: never");
+	assert.equal(text, "[lsp] typescript: not checked (no answer in 2 s)");
+	within(ms, 1900, 2700);
+	assert.match((await x.edit("a.ts", "error: m")).text as string, /1 errors/);
+	assert.ok(!x.log().some(({ method }) => method === "TWICE"));
+});
+
+test("lsp: a late answer and an answer that nobody asked for are not taken", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	assert.match((await x.edit("a.ts", "say: late 2300\nerror: old")).text as string, /not checked/);
+	assert.match((await x.edit("a.ts", "say: late 700\nerror: new")).text as string, /1 errors, .*\n2:3 error new$/);
+	assert.match((await x.edit("a.ts", "say: alone\nerror: own")).text as string, /1 errors, .*\n2:3 error own$/);
+});
+
+test("lsp: an invalid answer is not a clean file", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	for (const how of ["unchanged", "refuse", "empty"]) assert.equal((await x.edit("a.ts", `say: ${how}`)).text, "[lsp] typescript: not checked (invalid answer)");
+	assert.equal(x.starts(), 1);
+	const { text, ms } = await x.edit("a.ts", "say: garbage");
+	assert.equal(text, "[lsp] typescript: not checked (invalid answer)");
+	within(ms, 0, 1000);
+	assert.match((await x.edit("a.ts", "error: m")).text as string, /1 errors/);
+	assert.equal(x.starts(), 2);
+});
+
+test("lsp: an answer in 2 parts", async (t) => {
+	const x = bench(t);
+	assert.match((await x.write("a.ts", "say: split\nerror: café")).text as string, /2:3 error café$/);
+});
+
+test("lsp: a dead server: the open edit returns at once, the next edit starts a new one", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	const { text, ms } = await x.edit("a.ts", "say: die");
+	assert.equal(text, "[lsp] typescript: not checked (the server ended)");
+	within(ms, 0, 1000);
+	assert.match((await x.edit("a.ts", "error: m")).text as string, /1 errors/);
+	x.children.at(-1)?.kill("SIGKILL");
+	await sleep(100);
+	assert.match((await x.edit("a.ts", "")).text as string, /no finding/);
+	assert.equal(x.starts(), 3);
+});
+
+test("lsp: 2 edits at the same time: 1 server, 1 open file, and each result has the newest text", async (t) => {
+	const x = bench(t);
+	x.machine.late = 200;
+	const both = await Promise.all([x.write("a.ts", "error: a"), x.write("b.ts", "error: b")]);
+	assert.deepEqual(both.map(({ text }) => text?.split("\n")[1]), ["1:3 error a", "1:3 error b"]);
+	const same = await Promise.all([x.edit("a.ts", "say: late 300\nerror: one"), sleep(100).then(() => x.edit("a.ts", "error: two"))]);
+	assert.deepEqual(same.map(({ text }) => text?.split("\n")[1]), ["2:3 error one", "1:3 error two"]);
+	assert.equal(x.starts(), 1);
+	assert.ok(!x.log().some(({ method }) => method === "TWICE"));
+	const open = x.log().filter(({ method }) => /did(Open|Close)/.test(method)).map(({ method }) => method.slice(-4));
+	assert.deepEqual(open.slice(0, 7), ["Open", "lose", "Open", "lose", "Open", "lose", "Open"].map((word) => word.slice(-4)));
+});
+
+test("lsp: an edit that waits for its turn has its own limit, and does not open its file later", async (t) => {
+	const x = bench(t);
+	const [first, second] = await Promise.all([x.write("a.ts", "say: never"), sleep(500).then(() => x.write("b.ts", "error: m"))]);
+	assert.equal(second.text, "[lsp] typescript: not checked (no answer in 2 s)");
+	within(second.ms, 1900, 2700);
+	within(first.ms, 4900, 5700);
+	await sleep(200);
+	assert.deepEqual(x.about("b.ts"), ["notice 1"]);
+});
+
+test("lsp: a stop of the run ends the wait", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	const stop = new AbortController();
+	setTimeout(() => stop.abort(), 200);
+	const { text, ms } = await x.edit("a.ts", "say: never", { signal: stop.signal });
+	assert.equal(text, "[lsp] typescript: not checked (stopped)");
+	within(ms, 150, 1000);
+	const late = await x.edit("a.ts", "say: never", { signal: stop.signal });
+	assert.equal(late.text, "[lsp] typescript: not checked (stopped)");
+	within(late.ms, 0, 500);
+});
+
+test("lsp: a file that is gone is not checked", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	assert.match((await x.after("edit", { path: "gone.ts" })).text as string, /^\[lsp\] typescript: not checked \(.*gone\.ts.*\)$/);
+	assert.match((await x.edit("a.ts", "error: m")).text as string, /1 errors/);
+});
+
+test("lsp: a reload of the plugin ends each server, also one that starts", async (t) => {
+	const x = bench(t);
+	x.put("in/package.json", "{}");
+	await x.write("a.ts", "");
+	x.machine.late = 400;
+	const slow = x.write("in/b.ts", "");
+	await sleep(100);
+	x.reload();
+	assert.match((await slow).text as string, /not checked/);
+	await sleep(600);
+	assert.equal(x.children.length, 2);
+	assert.ok(x.children.every(({ signalCode }) => signalCode === "SIGKILL"));
+	assert.match((await x.edit("a.ts", "")).text as string, /not checked/);
+	assert.equal(x.children.length, 2);
+});
+
+test("lsp: without the folder of the session, a file is not checked", async (t) => {
+	const x = bench(t);
+	x.noEnv();
+	assert.equal((await x.write("a.ts", "")).text, "[lsp] typescript: not checked (no folder for this conversation)");
+	assert.equal((await x.write("a.md", "")).text, undefined);
+});
+
+test("lsp: a machine that does not answer holds an edit for 2 s", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	const never = () => new Promise(() => {});
+	for (const part of ["absolutePath", "fileInfo", "readTextFile"]) {
+		x.setEnv({ [part]: never });
+		const { text, ms } = await x.edit("a.ts", "");
+		assert.equal(text, "[lsp] typescript: not checked (no answer in 2 s)", part);
+		within(ms, 1900, 2700);
+	}
+	x.setEnv({ absolutePath: never });
+	within((await x.write("a.md", "")).ms, 1900, 2700);
+	x.setEnv({});
+	assert.match((await x.edit("a.ts", "error: m")).text as string, /1 errors/);
+});
+
+test("lsp: an edit returns after its notice, also for a file without a server", async (t) => {
+	const x = bench(t);
+	await x.write("a.ts", "");
+	const env = x.setEnv({});
+	const { absolutePath } = env;
+	x.setEnv({ absolutePath: (...args: [string, never]) => sleep(300).then(() => absolutePath.apply(env, args)) });
+	within((await x.write("a.md", "")).ms, 290, 1500);
+});

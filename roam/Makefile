@@ -9,9 +9,10 @@ TEST := node --disable-warning=ExperimentalWarning --import @earendil-works/pi-r
 help: ## Show the commands
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
 
-install: ## Install the exact packages of package-lock.json
+install: ## Install the exact packages, and the language servers for the tests
 	$(NODE) npm ci --no-audit --no-fund
 	$(NODE) npm ci --no-audit --no-fund --prefix ../pi/.pi/agent/tla-gate-lib
+	mise install npm:typescript@7.0.2 pipx:basedpyright@1.40.2 aqua:astral-sh/ruff@0.17.7
 
 test: ## Run all tests (test server and faux model, no network)
 	@$(CLEAN) $(TEST) "ext/test/*.test.ts" "tree/test/*.test.ts" "tla-gate/test/*.test.ts" "tui/test/*.test.mjs"

@@ -30,7 +30,7 @@ export function copyOfExt(t: TestContext) {
 	const skipTests = { recursive: true, filter: (from: string) => !/node_modules|\/ext\/test/.test(from) };
 	cpSync(EXT, join(repo, "roam/ext"), skipTests);
 	const agent = "pi/.pi/agent";
-	for (const lib of ["omp-lib", "skill-filter-lib", "sec-lib", "extensions/acm.json"]) cpSync(join(REPO, agent, lib), join(repo, agent, lib), skipTests);
+	for (const lib of ["omp-lib", "skill-filter-lib", "sec-lib", "extensions/acm.json", "settings.json"]) cpSync(join(REPO, agent, lib), join(repo, agent, lib), skipTests);
 	symlinkSync(join(REPO, "roam/node_modules"), join(repo, "roam/node_modules"));
 	return { plugin: join(repo, "roam/ext/"), agent: join(repo, agent), file: (name: string) => join(repo, name) };
 }
