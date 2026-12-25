@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "roamtui.tla-gate",
+	"version": "0.1.0",
+	"title": "TLA gate",
+	"description": "Blocks an edit of code until its TLA+ spec passes the model checker."
+}
