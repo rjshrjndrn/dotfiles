@@ -57,7 +57,10 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	};
 	/** The first Enter only gives the text back; the next one sends it. */
 	const holdsBack = (text) => {
-		if (!held.armed) return held.set(0).armed;
+		if (!held.armed) {
+			held.set(0); // it goes to Roam now
+			return false;
+		}
 		held.armed = false;
 		const what = `Not sent: Roam did not confirm ${held.count} messages in this text.`;
 		giveBack(text, `${what} Look in the session, then press Enter again to send it.`);
