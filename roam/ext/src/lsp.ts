@@ -16,9 +16,10 @@ type Answer = { result?: { kind?: string; items?: Finding[] } };
 type Say = (method: string, params: object) => void;
 type Server = {
 	machine: string;
-	/** Its start is done. */
 	live: boolean;
 	ready: Promise<void>;
+	/** The edits that need it now. */
+	users: number;
 	/** The last work with an open file. */
 	turn: Promise<unknown>;
 	say: Say;
@@ -31,7 +32,7 @@ const SERVERS = ["typescript", "basedpyright", "ruff"];
 /** The code that they look for by themselves. The settings have more endings: with them, a udev file gets errors of JavaScript. */
 const CODE = /\.([cm]?[jt]s|[jt]sx|pyi?)$/;
 const TAIL = " (view of other files can be old; the project's check decides)";
-const [LINES, CHARS, TRIES, GRACE] = [20, 300, 3, 500];
+const [LINES, CHARS, TRIES, GRACE, MAX] = [20, 300, 3, 500, 4];
 
 function userServers() {
 	const { lsp } = library("settings.json") as { lsp?: { servers?: Record<string, Config> } };
@@ -68,8 +69,9 @@ function limit(signal?: AbortSignal) {
 	return { set, within };
 }
 
-/** The live servers, 1 for each machine, name and root. */
+/** The servers, 1 for each machine, name and root, and MAX at most. */
 function pool() {
+	/** The one with the oldest last use is the first. */
 	const running = new Map<string, Server>();
 	/** The failed starts in a row, with no answer between them. A silent server is one too. */
 	const fails = new Map<string, number>();
@@ -90,8 +92,16 @@ function pool() {
 		if (closed) throw new Error("the plugin ended");
 		if ((fails.get(key) ?? 0) >= TRIES) throw new Error("off");
 		const found = running.get(key);
-		if (found) return found;
-		const { settings } = config;
+		if (found) {
+			running.delete(key);
+			running.set(key, found);
+			return found;
+		}
+		if (running.size >= MAX) {
+			const idle = [...running.values()].find(({ live, users }) => live && users === 0);
+			if (!idle) throw new Error(`${MAX} servers are busy`);
+			idle.end("another server needs its place");
+		}
 		starts();
 		const { promise: gone, reject } = Promise.withResolvers<never>();
 		gone.catch(() => {});
@@ -119,7 +129,7 @@ function pool() {
 			if (process) quit(process);
 		};
 		const setting = ({ section }: { section?: string }) =>
-			(section?.split(".") ?? []).reduce((value: unknown, part) => (value as Record<string, unknown> | undefined)?.[part], settings) ?? null;
+			(section?.split(".") ?? []).reduce((value: unknown, part) => (value as Record<string, unknown> | undefined)?.[part], config.settings) ?? null;
 		const take = ({ id, method, params, ...answer }: { id?: unknown; method?: string; params?: { items: { section?: string }[] } } & Answer) => {
 			if (method === undefined) {
 				waits.get(id)?.(answer);
@@ -136,9 +146,8 @@ function pool() {
 				for (let head = input.indexOf("\r\n\r\n"); head !== -1; head = input.indexOf("\r\n\r\n")) {
 					const to = head + 4 + Number(/Content-Length: (\d+)/i.exec(input.toString("latin1", 0, head))?.[1]);
 					if (input.length < to) return;
-					const message = JSON.parse(input.toString("utf8", head + 4, to));
+					take(JSON.parse(input.toString("utf8", head + 4, to)));
 					input = input.subarray(to);
-					take(message);
 				}
 			} catch {
 				end("invalid answer");
@@ -147,18 +156,16 @@ function pool() {
 		async function start() {
 			await ending;
 			process = await open({ argv: argvOf(config), onStdout });
-			const ended = () => end("the server ended");
-			process.exited.then(ended, ended);
+			process.exited.catch(() => {}).then(() => end("the server ended"));
 			if (running.get(key) !== server) return quit(process); // ended while it was not there yet
 			const uri = pathToFileURL(root).href;
-			const textDocument = { publishDiagnostics: {}, diagnostic: { dynamicRegistration: true } };
-			const capabilities = { workspace: { configuration: true }, textDocument };
+			const capabilities = { workspace: { configuration: true }, textDocument: { publishDiagnostics: {}, diagnostic: { dynamicRegistration: true } } };
 			await ask("initialize", { processId: null, rootUri: uri, workspaceFolders: [{ uri, name: basename(root) }], capabilities });
 			say("initialized", {});
-			say("workspace/didChangeConfiguration", { settings: settings ?? {} });
+			say("workspace/didChangeConfiguration", { settings: config.settings ?? {} });
 			server.live = true;
 		}
-		const server: Server = { machine, live: false, ready: Promise.resolve(), turn: Promise.resolve(), say, ask, end };
+		const server: Server = { machine, live: false, users: 0, ready: Promise.resolve(), turn: Promise.resolve(), say, ask, end };
 		running.set(key, server);
 		server.ready = start().catch((error) => end(messageOf(error)));
 		return server;
@@ -230,9 +237,9 @@ export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, 
 			const root = await within(rootOf(path, config.rootMarkers, env, context));
 			const open = (options: MachineProcessOptions) => (processes.value as MachineProcessStarter).start(env, options, context);
 			const live = servers.get(JSON.stringify([env.id, server, root]), env.id, config, root, () => set(5), open);
-			await within(live.ready);
+			live.users++;
 			// 1 open file at a time: the close of another edit makes an answer empty.
-			const work = live.turn.then(async () => {
+			const work = Promise.all([live.ready, live.turn]).then(async () => {
 				const text = await within(env.readTextFile(path, context));
 				if (!text.ok) throw text.error;
 				live.say("textDocument/didOpen", { textDocument: { uri, languageId, version: 1, text: text.value } });
@@ -242,7 +249,7 @@ export function lsp(name: string, self: Pick<StoreSelf, "registry" | "onLive">, 
 					live.say("textDocument/didClose", { textDocument: { uri } });
 				}
 			});
-			live.turn = work.catch(() => {});
+			live.turn = work.catch(() => {}).then(() => live.users--);
 			return textOf(server, file, await within(work), line);
 		}
 		const checks = Object.entries(configs).flatMap((entry) => {

@@ -118,6 +118,9 @@ After a good `edit` or `write`, the result has what the language servers find in
 - **`not checked (<reason>)`** means that no server answered. No `[lsp]` line means that the file has no server.
 - An edit waits 2 seconds at most, or 5 seconds if it starts the server. A server that never ends its start costs
   2 seconds for each edit.
+- **At most 4 servers for each worker.** A new one ends the one with the oldest last use. If all work, the port says
+  `not checked (4 servers are busy)`. A `tsc` needs about 70 MB, a Python root about 425 MB. They end with the worker.
+  After a reload of the plugin, the old servers can be there for 0.5 seconds more.
 - **`mise` starts the servers without its config files** (`--no-config`). A `mise.toml` of a repo can run a command, and
   an edit must not do that. A server thus does not get the `[env]` of the repo: it does not find a virtual environment
   that only `mise` sets.

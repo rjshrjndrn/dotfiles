@@ -203,6 +203,33 @@ test("lsp: the language of a file, and a second server for the same file", async
 	assert.deepEqual(x.about("sub/a.js").filter((line) => line.startsWith("notice")), ["notice 1", "notice 1"]);
 });
 
+test("lsp: at most 4 servers; the one with the oldest last use ends for a new one", async (t) => {
+	const x = bench(t);
+	const packages = ["a", "b", "c", "d", "e"];
+	for (const name of packages) x.put(`${name}/package.json`, "{}");
+	const found = async (name: string) => assert.match((await x.write(`${name}/x.ts`, "error: m")).text as string, /1 errors/);
+	const lives = () => x.children.map(({ exitCode, signalCode }) => exitCode === null && signalCode === null);
+	for (const name of ["a", "b", "c", "d", "a", "e"]) await found(name);
+	assert.deepEqual(lives(), [true, false, true, true, true], "b has the oldest last use");
+	await found("b");
+	assert.deepEqual(lives(), [true, false, false, true, true, true]);
+	assert.equal(x.machine.most, 4);
+});
+
+test("lsp: 4 busy servers: a fifth one does not start", async (t) => {
+	const x = bench(t);
+	for (const name of ["a", "b", "c", "d", "e"]) x.put(`${name}/package.json`, "{}");
+	for (const name of ["a", "b", "c"]) await x.write(`${name}/x.ts`, "");
+	const slow = ["a", "b", "c", "d"].map((name) => x.write(`${name}/x.ts`, "say: late 1000\nerror: m"));
+	await sleep(500);
+	const { text, ms } = await x.write("e/x.ts", "");
+	assert.equal(text, "[lsp] typescript: not checked (4 servers are busy)");
+	within(ms, 0, 400);
+	assert.equal(x.starts(), 4);
+	for (const edit of slow) assert.match((await edit).text as string, /1 errors/);
+	assert.match((await x.write("e/x.ts", "")).text as string, /no finding/);
+});
+
 test("lsp: mise reads no config; a program of npm gets a Node", async (t) => {
 	for (const [args, want] of [
 		["x npm:a@1 -- a --stdio", "--no-config x node@26 npm:a@1 -- a --stdio"],
