@@ -5,7 +5,7 @@ import { actions } from "./actions.mjs";
 import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
 import { inTime } from "./connection.mjs";
-import { apply, CHANGES, EXTENSION, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
+import { apply, CHANGES, EXTENSION, noFiles, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
 import { clean, historyEnd, line, messagesOf } from "./mirror.mjs";
 import { queued } from "./pump.mjs";
 
@@ -106,6 +106,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		};
 	};
 	const onStart = ({ reason }, ctx) => {
+		ui.addAutocompleteProvider(noFiles);
 		ui.setEditorComponent((tui, theme, keybindings) => {
 			const editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does });
 			// pi itself fills the history of Up only at its start.

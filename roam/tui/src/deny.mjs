@@ -91,6 +91,19 @@ export function apply(target, table, notice) {
 			};
 }
 
+/**
+ * pi's lists of the editor without the files of this machine: the agent works on another one. pi looks for files at an
+ * "@", also in a command, and at Tab (`force`).
+ */
+export const noFiles = (own) => ({
+	async getSuggestions(lines, row, column, options) {
+		const before = lines[row].slice(0, column);
+		const isCommand = before.trimStart().startsWith("/") && !before.includes("@") && !options.force;
+		return isCommand ? own.getSuggestions(lines, row, column, options) : null;
+	},
+	applyCompletion: (...args) => own.applyCompletion(...args),
+});
+
 const firstWord = (text) => text.trim().split(/\s/)[0];
 const isCommand = (text) => text.trim().startsWith("!") || Object.hasOwn(COMMANDS, firstWord(text));
 

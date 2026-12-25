@@ -78,6 +78,15 @@ peer other 'for the new one'; result $? "/new: the text is in the new session, a
 key '/resume' Enter; see "/resume: the list" "Select the session"; see "/resume: a row has a name and an age" "Renamed · 0 min ago"
 key Enter; see "/resume: the old session is drawn" "THREE: the third answer."; gone "/resume: the text of the new one is gone" "for the new one"
 
+# A list of files has the names of this machine, but the agent works on another one.
+touch "$HOME/roam-local.txt"
+for text in "@$HOME/roam-lo" '@~/roam-lo' "see $HOME/roam-lo" "/name $HOME/roam-lo" '/name @~/roam-lo'; do
+	key "$text"; until_ok has "${text: -12}"; sleep 0.7; key Tab; sleep 0.7
+	hasnt "roam-local"; result $? "no local file for '$text' and Tab" 20
+	key C-u; gone "the editor is empty" "roam-lo"
+done
+key '/mod'; see "/: the list of commands" "→ model"; key Escape; gone "/: the list closes" "→ model"; key C-u
+
 state=$(peer state)
 key '/settings' Enter; refused /settings "Not in pi-roam yet: /settings"
 key '/clone' Enter; refused /clone "This server has no fork."

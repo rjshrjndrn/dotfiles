@@ -46,6 +46,7 @@ export async function openTerminal(link, extensionFactories = [], extensions = [
 			lists.push({ title, options });
 			return user.choose(options);
 		},
+		addAutocompleteProvider() {},
 		setFooter: (factory) => (footer = factory(SCREEN[0], { fg: (_color, text) => text }, footerData)),
 		setEditorComponent(factory) {
 			const draft = editor.getExpandedText();
