@@ -1,74 +1,115 @@
-# Decisions
+# Decisions for you to check
 
-Each row says what we chose, why, and what you can change. "You" means you decided it. "Council" means that Fable, the
-project manager, decided it for you. To change a council decision, name its number.
+Only choices that you can feel, or may want to reverse. [README.md](README.md) tells how to install and use the system.
+"Ask" means that the reverse needs new code.
 
-## Base
+## What you have
 
-| # | Decision | Why | Who |
-|---|---|---|---|
-| 1 | Roam is the core and stays unmodified. Each UI attaches to it. | You want layers that you can add and remove. | You |
-| 2 | The terminal is pi's own screen, not a copy of it. | You want its history, double Esc and `/tree`. | You |
-| 3 | The terminal calls no model and loads no user extension. | An extension sent session text to a second provider in a test. | Council |
-| 4 | An action without a rule for Roam is refused with a message. | Without it, an action can seem to work but change nothing on Roam. | Council |
+- Pi Roam does the work and keeps the sessions. We did not change it.
+- pi's own screen shows a session of Roam, together with the web page and other terminals.
+- 3 plugins: `tree` (branches, copies, summaries), `tla-gate` (your rule), `ext` (your other extensions).
+- The tests used a false model on a test server. No real model ran, and no provider login.
 
-## Branch moves
+## Choices in the terminal
 
-| # | Decision | Why | Who |
-|---|---|---|---|
-| 5 | A small Roam plugin (`tree/`) does the move. | Roam has no public call for it. | Council |
-| 6 | A select in a run stops the run first, then moves. | The model shows that a Stop after the move hides withdrawn messages. | Council |
-| 7 | When another client moves the session, the terminal ends with a message. | A live redraw costs more than a new start. | Council |
-| 31 | `/tree` asks for a summary after the move, not before it. This replaces an earlier cut. | The move and your next message never wait for the model. | Council |
-| 31a | No summary if the branch has a new message, a run or a newer move. A notice tells why. | The model must not get it in the middle of its work. | Council |
+| Choice | Why | Reverse |
+|---|---|---|
+| An extension loads only if you name it with `--extension` | An extension can send session text to a network | Ask |
+| An extension cannot replace the editor | The editor stops a double send | Ask |
+| A message that Roam did not confirm is never sent again by itself | It could run 2 times | Ask |
+| The terminal ends when another client moves the session | A redraw in place costs more than a new start | Ask |
+| A select in `/tree` during a run stops the run first | A later stop hides messages that wait | Ask |
+| The question about a summary comes after the move | You never wait for the model | Ask |
+| Alt+Up also takes your messages from the web page | "Yours" is the person, as on Roam's page | Ask |
+| `/model` is a plain list | pi's list connects to the real providers | Ask |
+| `/settings` is refused; `--pi-dir` gives your keys | pi's menu shows a success for a value that Roam refuses | Ask |
+| `/resume` cannot delete or rename | pi's delete shows a success, but Roam keeps the session | Ask |
+| `/new` takes the model and folder of this session | Roam's defaults can give no model | Ask |
+| `/new` in a private session makes a private one | You cannot take a leak back | Ask |
+| A crash during a copy can leave an empty session | Faulty delete code could remove a real one | Ask |
+| `!command` output after a Stop is only on your screen until the next prompt | The model gets it with that prompt | Ask |
+| A message that starts with `!` gets `message: ` before it when it comes back | Enter must not run it by accident | Ask |
+| Grey text never starts with `!` or `/` | Tab and Enter would run a command that the model wrote | Ask |
 
-## Lost connection
+## Choices for the agent
 
-| # | Decision | Why | Who |
-|---|---|---|---|
-| 8 | The terminal attaches again from zero, in the same process. | Old state across a gap is the risk. | Council |
-| 9 | It never sends an unconfirmed message again. The text goes to the editor, and the first Enter only warns. | A message must not run two times without your choice. | Council |
-| 10 | No copy of unsent messages on disk. | The terminal cannot know when it may delete the copy. | Council |
+To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam apply`.
 
-## Commands
+| Choice | Why | Reverse |
+|---|---|---|
+| `acm`: only the short view of large results, and `acm_read` | It stores nothing, so nothing can be lost | Ask for the clear at 40 % or the pins |
+| `sec`: a stop of the worker loses the values, and `$SEC_` commands are then blocked | An empty secret can do damage | Ask |
+| `sec` promises only the exact value and the forms in [its list](ext/README.md#sec) | No cleaner can know each form | Use tokens |
+| `lsp`: 3 servers, and only the edited file | Your library blocks the worker and gave a false "clean" | Ask |
+| `todo` runs alone in its round | Only a good result may change the list | Ask |
+| `skill-filter` hides all skills, as your file says | The agent finds them with `skill_search` | Name skills in `skill-filter.json` |
+| `web_fetch` gives text, not Markdown | It needs no library and no key | Use exa or tinyfish |
+| caveman and ponytail are 1 fixed text, level `full` | Roam runs no code of a pi package | Edit `~/.config/pi/AGENTS.md` |
+| `tla-gate` is a link to this repo | A copy gets old, and you do not see it | [The policy](tla-gate/README.md#second-way-roam-does-not-work-without-the-gate) |
+| `tla-gate` blocks edits on another machine | It cannot read the config there | Remove the plugin |
 
-| # | Decision | Why | Who |
-|---|---|---|---|
-| 15 | `/model` shows a plain list, not pi's selector. | pi's selector contacts the real providers. | Council |
-| 16 | The footer shows only what Roam says. It shows a cost only if Roam has one. | A wrong value is worse than none. | Council |
-| 17 | `/settings` is refused as a whole. This replaces an earlier plan to allow some rows. | pi's menu shows a success for a refused value. | Council |
-| 18 | A compaction shows a notice at its start and end. Esc does not cancel it. | The cancel costs more than its use. | Council |
-| 19 | Alt+Up (take back queued messages) is cut. Say "build Alt+Up" to reverse it. | It needs the largest model and gets the lowest use. The web page can do it. | Council |
-| 20 | `/resume` and `/new` refuse while a message is unconfirmed. | The message must not go to the wrong session. | Council |
-| 21 | `/fork` and `/clone` are built, in the `tree/` plugin. | A test copied a whole conversation, with its tool calls. The earlier plan was to cut them. | Council |
-| 35 | `/resume` is a plain list. Delete and rename are not in it. | The delete key of pi's list shows a success, but Roam keeps the session. | Council |
-| 36 | `/new` takes the model and folder of the present session. | Roam's defaults can give no model. Then the first message fails. | Council |
-| 37 | For a fork, the terminal sends only ids. The server copies the messages. | A terminal that sends messages could write false answers. | Council |
-| 38 | A server crash during a fork can leave an empty session. We do not delete it. | Faulty delete code could remove a real session. | Council |
+**3 of your pi files changed.** pi works as before.
 
-## Your extensions
+- `tla-gate-lib/config.ts`: Node can load it now, and it has a new option that pi does not use. Roam needs this file.
+- `sec-lib/redact.ts`: a new function that pi does not call, and a true comment. Roam needs it.
+- `__tests__/tla-gate-parents.test.ts`: the test of that option.
 
-| # | Decision | Why | Who |
-|---|---|---|---|
-| 22 | The terminal loads an extension only by `--extension <file>`. We test `footer` and `tmux-attention`. | An extension can send session text to a network. | Council |
-| 23 | An extension cannot replace the editor. | Our editor holds the guards against a double send. | Council |
-| 24 | `tla-gate` is the only plugin for Roam's agent now. | It is your own rule, and its library works without pi. | Council |
-| 25 | Not built now: `acm`, `sec`, `skill-filter`, and `omp`. | Most need a rewrite. Each can get its own round. | Council |
-| 26 | Not needed on Roam: `subagent`, `auto-session-name`, `image-resize`, `gateway-hide`, `session-switch`, `adhoc-commands`, `reload-all`. | Roam does this, with some loss. | Council |
+## What you lost against pi
 
-## Cut
+| Of yours | On Roam |
+|---|---|
+| `acm` | No pins, no notes, no clear at 40 %, no search in other sessions |
+| `sec` | The values, at each stop of the worker |
+| `omp`: `lsp` | No `lsp_*` tools, no errors in other files, 10 servers less |
+| `omp`: `/btw`, `graphic-render` | Absent |
+| `omp`: `intent`, `todo`, `compact-row`, `prediction` | They work. The web page shows them only as plain calls and text |
+| `footer` | It can miss the folder, branch, session name and tok/s. No `@` search of its own |
+| `tmux-attention`, `tla-gate`, `skill-filter` | They work |
+| `adhoc-commands` (`/task-log`, `/handover`) | Absent: they call a model with your key |
+| `subagent` | Roam's own subagents. The terminal does not show them |
+| `auto-session-name` | Roam takes the first message as the name. `/name` changes it |
+| `image-resize` | Roam uses the size limit of the model, not your 800 px |
+| `session-switch` | `/resume`: you do it, not the agent |
+| `gateway-hide`, `reload-all`, `zz-context-dump`, `pi-tap` | Not needed, or only for pi |
+| pi-fetch | `web_fetch`, without Markdown |
+| pi-mcp-adapter | Roam's own MCP, without `includeTools` and `headers` |
+| pi-caveman, ponytail | No levels, no status |
+| humanizer, diagram-design | They work. The 6 prompts of diagram-design are absent |
+| `/import`, `/export`, `/share`, `/login`, `/scoped-models`, labels in `/tree` | Refused. The web page has the login |
 
-| # | Cut | Why | Who |
-|---|---|---|---|
-| 27 | Labels in `/tree` | Roam has none. None of your 24 stored sessions uses one. | Council |
-| 28 | Saved terminal settings | The terminal never writes to your pi folder. | Council |
-| 29 | Ctrl+P model cycle | `/model` does the same. | Council |
-| 30 | `!command`, image paste, `/import`, `/export`, `/share`, `/login` | Each needs new work for Roam. The web page has a login. | Council |
+## Your steps
 
-## Trial
+1. **Merge the branch `pi-roam`,** then follow [README.md](README.md). Your trial server runs from the worktree of that
+   branch: stop the server before you remove the worktree. Its sessions stay in `~/roam-trial`.
+2. **The trial's OpenTunnel link:** only Roam's sign-in protects it, not Authelia. Stop it if you do not need it.
+3. **Packages and MCP:** [6 steps](ext/README.md#your-pi-packages-and-mcp-servers), the least risk first. They have the
+   skill links, the `AGENTS.md` text, the MCP file, and the sign-in for exa and tinyfish.
+4. **Your own skills:** Roam does not read `~/.pi/agent/skills`. Link each one into `~/.agents/skills`.
+5. **Your own rules:** Roam does not read `SYSTEM.md` and `APPEND_SYSTEM.md`. Copy the parts that you want into
+   `~/.config/pi/AGENTS.md`. Prompt files go to `~/.config/pi/prompts`.
+6. **On each machine where an agent works:** [install `mise` and the 3 language servers](ext/README.md#lsp).
+7. **In each repo with a TLA guard:** add [the gate line](tla-gate/README.md#install-and-remove) to its `AGENTS.md`.
 
-| # | Decision | Why | Who |
-|---|---|---|---|
-| 32 | Your trial server is in `~/roam-trial`, port 45857. The council does not use it. | Its data stays in one folder. | You |
-| 33 | The work goes on before your trial result. | You asked us not to wait. A trial result can change work that is already built. | You |
-| 34 | An OpenTunnel address with a random name goes to the trial server. Authelia does not protect it, only the Roam sign-in. | You asked for a link. | You |
+## Runs that need a real model or a real person
+
+- **A real model:** does it write the field `i`, call `acm_read` and `skill_search`, and obey the gate line? Are the grey
+  text and the summary useful? Is the cost in the footer right? Does a real provider error show its reason?
+- **Sign-in:** a provider, exa, tinyfish, and each of your MCP servers.
+- **The network:** `wss://` through a proxy, a laptop that sleeps, a slow link.
+- **Other machines:** macOS; a session on another machine with `tla-gate`, `skill-filter` and `sec`.
+- **Images:** your real clipboard, a model without image input, and `graphic-render`.
+- **Size:** a large TypeScript project, a very large folder for `@`, a list of 600 sessions, archived sessions.
+- **The gate:** your spec with 55 million states; `tlc_check` stops at 300 s. The policy, which needs your `sudo`.
+- **Faults:** a server crash during a copy, a terminal that closes during a summary.
+- **Your tmux:** your real `pi-tmux.sh` with `tmux-attention.ts`.
+
+## Open questions
+
+1. **Do you share a session with others?** If yes, read the first limit in the README. The fault is in Roam.
+2. **Do we report 3 faults to the makers of Roam?** 1 is that fault. The others: a Stop names no run, and a first
+   request can have no skill list.
+3. **Do we repair the pasted `!` that is above the visible part?** pi's editor scrolls it away, and Enter runs it.
+4. **Must the first Python edit have a check?** Add `python@3.12` to `settings.json`. The server then asks that Python,
+   not yours, for its packages.
+5. **Do you want the better `sec` cleaner in pi too?** It is 1 line in `redact.ts`.
+6. **Which lost part do you miss most?** `/btw`, the clear at 40 % and `lsp_*` are the largest.
