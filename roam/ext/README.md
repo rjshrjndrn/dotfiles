@@ -64,7 +64,7 @@ Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.
 - After `/cc` with a large key, the worker does nothing else for 1 to 2 seconds.
 - Use the name in the command itself. In a script file, the name is empty.
 
-**What it hides, as `[sec:NAME]`:**
+**What it hides, as `[sec:NAME]`.** It promises only this list:
 
 - The exact value.
 - Its JSON, URL, hex and base64 form, in 1 piece.
@@ -120,9 +120,10 @@ you this option. You need the right of an editor.
 - The session keeps the last 50 KB or 2000 lines, also of `!!command`. Each terminal on the session shows both.
 - `$SEC_NAME` works as in `bash`, and the value is hidden. A value that you type in the command itself runs as typed, but the
   session has `[sec:NAME]` in its place. This is only for a value that you gave to `/cc` before; others stay in the session.
-- `@` names and images cannot be in a command. Enter runs only a text whose `!` you see and typed or pasted. A message that
-  starts with `!` has `message: ` before it here, also after Alt+Up, `/fork`, `/tree` or a lost connection. The same for a
-  large paste: it shows as `[paste #1 +14 lines]`, so its `!` is not on the screen, and it goes to the agent.
+- `@` names and images cannot be in a command. Enter runs only a text whose `!` you typed or pasted. The editor can
+  scroll the `!` of a short paste out of view in a low window: look before Enter. A message that starts with `!` has
+  `message: ` before it here, also after Alt+Up, `/fork`, `/tree` or a lost connection. The same for a large paste: it
+  shows as `[paste #1 +14 lines]`, so its `!` is not on the screen, and it goes to the agent.
 
 ## `lsp`
 
