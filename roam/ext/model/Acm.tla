@@ -41,7 +41,7 @@
 (*  GateOrder   - with an open ask, a slide has a map and a pin.           *)
 (*  KeepCurrent - each request has the newest human question 1 time. A     *)
 (*                slide keeps the round before it. No head moves back.     *)
-(*  SummaryKept - a summary of Roam that a slide replaced                  *)
+(*  SummaryKept - a summary or a handoff of Roam that a slide replaced     *)
 (*                is in each request 1 time.                               *)
 (*  TrueReport  - no request shows a false text about a slide.             *)
 (*  OnePrune    - 1 ask at most for each `key`.                            *)
@@ -121,8 +121,8 @@ Inputs == {"human", "typed", "ask"}
 \* A place where a round starts, with something before it that leaves.
 Cuts(h) == {i \in Rest(h) : h[i].k \in Inputs \cup {"answer"} /\ \E j \in Rest(h) : j < i}
 
-\* Where acm_slide can cut.
-Later(h) == {c \in Cuts(h) : Marker(h) = 0 \/ c > Start(h)}
+\* Where acm_slide can cut. After a handoff, a cut at the first answer replaces only the handoff.
+Later(h) == IF Marker(h) = 0 THEN Cuts(h) ELSE {c \in Rest(h) : h[c].k \in Inputs \cup {"answer"} /\ c > Start(h)}
 \* Without a message that needs an answer, Roam starts no run.
 Due(h) == IF Rest(h) = {} THEN TRUE ELSE h[Max(Rest(h))].k # "answer"
 
@@ -137,7 +137,7 @@ Live(h) == {p \in DOMAIN h : LET ops == {i \in Of(h, {"pin", "unpin"}) : p \in h
 Question(h) == Newest(Of(h, {"human"}))
 \* The last question before the last cut: it changes only with a cut, so the bytes stay equal.
 CutQuestion(h) == {i \in Of(h, {"human"}) : i < Marker(h) /\ \A j \in Of(h, {"human"}) : j < Marker(h) => j <= i}
-CutSummary(h) == {i \in Of(h, {"comp"}) : \E j \in Of(h, {"slide"}) : i < j /\ \A l \in Of(h, Heads) : ~(i < l /\ l < j)}
+CutSummary(h) == {i \in Of(h, Heads \ {"slide"}) : \E j \in Of(h, {"slide"}) : i < j /\ \A l \in Of(h, Heads) : ~(i < l /\ l < j)}
 Front(h) ==
   LET want == Live(h) \cup (IF Keep = "view" THEN CutQuestion(h) \cup CutSummary(h) ELSE {})
   IN IF Pins = "slide" THEN {} ELSE want \ (IF Once = "seen" THEN Visible(h) ELSE Rest(h))
@@ -200,7 +200,7 @@ define
             /\ rounds \in 0..MaxRounds /\ j \in 1..4 /\ Env <= MaxEnv
             /\ (at = "idle") => ~stop
   PinVisible == Sent => \A p \in Live(hist) : Times(hist, p) = 1
-  PinExact == Sent => \A p \in Live(hist) : hist[p].k \in {"human", "typed", "answer", "comp"}
+  PinExact == Sent => \A p \in Live(hist) : hist[p].k \in {"human", "typed", "answer", "comp", "hand"}
   PairOK == Sent => \A r \in Rest(hist) : hist[r].k = "result" => (hist[r].c \div 10) \in Rest(hist)
   GateOrder == Sent => \A i \in Of(hist, {"slide"}) : \A r \in Of(hist, {"result"}) :
                  hist[r].c = hist[i].c => Gate(SubSeq(hist, 1, r - 1))
@@ -314,7 +314,7 @@ R: while TRUE do
          at := IF Keep = "view" \/ auto \subseteq Live(hist) THEN "put" ELSE "pin";
        else
          if calls[j] = "pin" then
-           with p \in {Min(Of(hist, {"human"})), Min(Of(hist, {"answer"}))} \cup (Of(hist, {"comp"}) \cap {Marker(hist)}) do
+           with p \in {Min(Of(hist, {"human"})), Min(Of(hist, {"answer"}))} \cup (Of(hist, {"comp", "hand"}) \cap {Marker(hist)}) do
              hist := hist \o <<E("pin", 0, 0, "model", {p}), E("result", 0, Call, "ok", {})>>;
            end with;
            pins := pins + 1;
@@ -398,7 +398,7 @@ X: while TRUE do
    end while;
 end process;
 end algorithm *)
-\* BEGIN TRANSLATION (chksum(pcal) = "b2a5f99" /\ chksum(tla) = "3d98bbfb")
+\* BEGIN TRANSLATION (chksum(pcal) = "e3fa34ed" /\ chksum(tla) = "b733c0b8")
 VARIABLES hist, inbox, reqs, asked, at, got, usage, key, calls, j, cut, auto, 
           stop, quiet, rounds, pins, full, users, stops, crashes, errs, moves, 
           comps
@@ -412,7 +412,7 @@ TypeOK == /\ at \in {"idle", "prepare", "sent", "steer", "answer", "yield", "cal
           /\ rounds \in 0..MaxRounds /\ j \in 1..4 /\ Env <= MaxEnv
           /\ (at = "idle") => ~stop
 PinVisible == Sent => \A p \in Live(hist) : Times(hist, p) = 1
-PinExact == Sent => \A p \in Live(hist) : hist[p].k \in {"human", "typed", "answer", "comp"}
+PinExact == Sent => \A p \in Live(hist) : hist[p].k \in {"human", "typed", "answer", "comp", "hand"}
 PairOK == Sent => \A r \in Rest(hist) : hist[r].k = "result" => (hist[r].c \div 10) \in Rest(hist)
 GateOrder == Sent => \A i \in Of(hist, {"slide"}) : \A r \in Of(hist, {"result"}) :
                hist[r].c = hist[i].c => Gate(SubSeq(hist, 1, r - 1))
@@ -599,7 +599,7 @@ run == /\ \/ /\ stop
                                                                                                j, 
                                                                                                pins >>
                                                                           ELSE /\ IF calls[j] = "pin"
-                                                                                     THEN /\ \E p \in {Min(Of(hist, {"human"})), Min(Of(hist, {"answer"}))} \cup (Of(hist, {"comp"}) \cap {Marker(hist)}):
+                                                                                     THEN /\ \E p \in {Min(Of(hist, {"human"})), Min(Of(hist, {"answer"}))} \cup (Of(hist, {"comp", "hand"}) \cap {Marker(hist)}):
                                                                                                hist' = hist \o <<E("pin", 0, 0, "model", {p}), E("result", 0, Call, "ok", {})>>
                                                                                           /\ pins' = pins + 1
                                                                                      ELSE /\ IF calls[j] = "unpin"
