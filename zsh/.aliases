@@ -613,7 +613,8 @@ alias or-unset-aws='unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TO
 
 function or-aws() {
   otp=$(gopass otp -o work/ora)
-  mfa "$otp"
+  # or-key: the long-term key in gopass. The session goes to default-tmp
+  AWS_CLI_PROFILE_TMP=default-tmp mfa "$otp" or-key
   echo "unsetting current session"
   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
   export AWS_PROFILE=default-tmp
