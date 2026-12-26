@@ -85,7 +85,7 @@ test("deny: Alt+Enter with a command does what Enter does: Roam never gets a com
 test("deny: !command goes to pi's Enter, but not as a prompt; else a reason, and the text stays", () => {
 	for (const key of [false, true]) {
 		assert.deepEqual(typed("!ls /", key), { got: [["pi's Enter", "!ls /"]], back: [], left: "" });
-		assert.deepEqual(typed("!ls /", key, false), { got: [["notice", `Not run: ${deny.NO_LINK}`]], back: [], left: "!ls /" });
+		assert.deepEqual(typed("!ls /", key, false), { got: [["notice", deny.NO_LINK]], back: [], left: "!ls /" });
 		assert.deepEqual(typed(" !ls", key, true, "a reason"), { got: [["notice", "Not run: a reason"]], back: [], left: " !ls" });
 	}
 	const words = typed("hello").got;

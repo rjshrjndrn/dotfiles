@@ -127,7 +127,7 @@ export class RoamEditor extends CustomEditor {
 				const reason = shut() ?? bang(text);
 				if (!reason) return submit(text);
 				this.setText(text);
-				return notice(`Not run: ${reason}`);
+				return notice(shut() ?? `Not run: ${reason}`);
 			}
 			const why = refusedInput(text);
 			if (why) return notice(why);

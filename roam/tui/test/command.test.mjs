@@ -13,6 +13,7 @@ import { until } from "./terminal.mjs";
 const PART = fileURLToPath(new URL("../../ext/terminal/shell.ts", import.meta.url));
 const EXT = fileURLToPath(new URL("../../ext/", import.meta.url));
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+const NOTHING = "There was no connection to Roam: the last Enter or key did nothing.";
 /** What pi gets from Enter. */
 function enter(s, text) {
 	const got = [];
@@ -119,4 +120,15 @@ test("!command: after a lost connection, the new screen tells that its result is
 	assert.match(await done, /not known/);
 	await s.again();
 	await until("the notice", () => s.notices.some((text) => /^!echo START; sleep 20: The result is not known, and pi-roam did not run it again/.test(text)));
+	assert.equal(s.count(NOTHING), 0, "it did go out");
+});
+test("!command in a cut: it does not run, its text stays, and the new screen tells it with the words for each Enter", async (t) => {
+	const s = await open(t, [], { extensions: [PART] });
+	s.proxy.refuse = true;
+	s.proxy.cut();
+	await s.lost();
+	assert.deepEqual(enter(s, "!ls"), { got: [], left: "!ls", notice: "No connection to Roam." });
+	s.proxy.refuse = false;
+	await s.again();
+	assert.deepEqual([s.typed(), s.count(NOTHING), s.notices.filter((text) => text.startsWith("Not run"))], ["!ls", 1, []]);
 });
