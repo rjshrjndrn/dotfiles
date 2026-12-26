@@ -32,7 +32,7 @@ export class BranchSummary {
 	async ask(question) {
 		const { agent, link } = this.screen;
 		const words = await this.#choose(agent);
-		if (words === undefined || agent.over) return;
+		if (words === undefined) return;
 		const call = { ...question, session: link.session };
 		this.#call = call;
 		this.#notice(GOES);

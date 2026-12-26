@@ -611,7 +611,7 @@ export function joinRoam({ session, agent, link, summary, notice, once, holdsBac
 		const why = (await asked) ?? (session.isStreaming ? "The run did not stop, so the session did not move." : undefined);
 		if (why === undefined) {
 			const result = await agent.move(id, () => own.navigateTree(id), question);
-			if (question?.to) setImmediate(() => void summary.ask(question)); // pi draws in the turn of the answer
+			if (question?.to) void summary.ask(question);
 			return result;
 		}
 		notice(why);
