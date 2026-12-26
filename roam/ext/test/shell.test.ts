@@ -83,7 +83,8 @@ async function start(t: TestContext, { script = ["ONE", "TWO"], role, plugins = 
 		return { ...terminal, get session() { return terminal.session; }, link, box, prompts, enter, press, esc, typed: terminal.typed };
 	};
 	const shells = async () => (await x.history()).filter(({ kind }) => kind === "roamtui.ext.shell");
-	const last = () => JSON.parse(requestsOf(x.roam).at(-1) as string) as any[];
+	/** The last request, without the note of acm. */
+	const last = () => (JSON.parse(requestsOf(x.roam).at(-1) as string) as any[]).filter((m) => !textOf(m).startsWith("<acm-context>"));
 	return { ...x, dir, proxy, screen, shells, last };
 }
 /** How many times a command ran: it adds a line to the file. */
