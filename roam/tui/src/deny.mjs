@@ -184,6 +184,11 @@ export class RoamEditor extends CustomEditor {
 		const space = /\S$/.test(this.getLines()[line].slice(0, col)) ? " " : "";
 		super.insertTextAtCursor(label ? `${space}@${label} ` : (label ?? text));
 	}
+	/** For Enter, Alt+Enter and Ctrl+G. A large paste shows as `[paste #1 +14 lines]`: its `!` is not on the screen, so it is no command. */
+	expandPasteMarkers(text) {
+		const all = super.expandPasteMarkers(text);
+		return isBang(all) && !isBang(text) ? `message: ${all}` : all;
+	}
 	/** Not sooner: at the end of an external editor, pi sets its text in place of all that is here. */
 	render(width) {
 		if (this.#back.length > 0) {

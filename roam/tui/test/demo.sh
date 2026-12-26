@@ -358,6 +358,9 @@ key '!echo START-$((6*7)); sleep 60' Enter; see "the output comes live" "START-4
 key Escape; see "Esc stops the command" "(cancelled)"
 key 'what did I run?' Enter; see "the model answers" "ONE: the first answer."
 key '!!echo HIDDEN-$((6*7))' Enter; see "!!command runs" "HIDDEN-42"
+{ echo "!touch $work/pasted"; seq 12; } | tm load-buffer -; tm paste-buffer -p -t demo; see "a large paste shows no !" "[paste #1 +"
+key Enter; peer wait "message: !touch $work/pasted"; result $? "it goes to the agent as a message"
+[ ! -e "$work/pasted" ]; result $? "and it does not run"
 key '/quit' Enter; see "quit" "EXIT 0"; see "no model call" "local model calls = 0"
 tm_end
 kill "$server"; wait "$server" 2>/dev/null; server=

@@ -108,6 +108,36 @@ test("deny: a text that comes back never becomes a !command, alone or with other
 		assert.equal(editor.getText(), want);
 	}
 });
+test("deny: Enter runs only a ! that the person sees, not one in a large paste, which shows as [paste #1]", () => {
+	const lines = "text\n".repeat(12);
+	const [ENTER, UP] = ["\r", "\x1b[A"];
+	const paste = (text) => `\x1b[200~${text}\x1b[201~`;
+	for (const [keys, want] of [
+		[[paste(`![logo](x.png)\n${lines}`)], `message: ![logo](x.png)\n${lines}`],
+		[[paste(`!!${"x".repeat(1100)}`)], `message: !!${"x".repeat(1100)}`],
+		[[" ", paste(`\n !ls\n${lines}`)], `message:  \n !ls\n${lines}`],
+		[[paste(`!ls\n${lines}`), paste(`!ls\n${lines}`)], `message: !ls\n${lines}!ls\n${lines}`],
+		[["!", paste(`cat <<X\n${lines}X`)], `!cat <<X\n${lines}X`], // the person sees "![paste #1 +14 lines]"
+		[["!", paste(`!ls\n${lines}`)], `!!ls\n${lines}`],
+		[[paste("!ls\npwd")], "!ls\npwd"], // it shows as it is
+		[["see ", paste(`!ls\n${lines}`)], `see !ls\n${lines}`],
+		[[paste(`# Title\n${lines}`)], `# Title\n${lines}`],
+	]) {
+		const got = [];
+		const editor = new deny.RoamEditor(...SCREEN, { notice() {}, back: [], held: { count: 0, set() {} }, shut() {}, typed() {}, does: {}, bang() {} });
+		editor.onSubmit = (own) => got.push(own.trim()); // pi trims it too
+		editor.onAction("app.message.followUp", () => got.push(editor.getExpandedText().trim()));
+		for (const key of [...keys, ENTER]) editor.handleInput(key);
+		assert.deepEqual(got.splice(0), [want.trim()]);
+		editor.addToHistory(want.trim()); // as pi does
+		editor.handleInput(UP);
+		assert.equal(editor.getText(), want.trim(), "Up gives what went out");
+		editor.setText("");
+		for (const key of keys) editor.handleInput(key);
+		editor.actionHandlers.get("app.message.followUp")(); // Alt+Enter
+		assert.deepEqual(got, [want.trim()]);
+	}
+});
 test("deny: a command that takes no words, with words: a notice, and the text comes back", () => {
 	for (const text of ["/quit now", "/tree of life"]) {
 		const { got, back } = typed(text);
