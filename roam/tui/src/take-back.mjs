@@ -89,7 +89,8 @@ export class TakeBack {
 			this.#copies.delete(item);
 			// Roam gives no link from an item to its entry, only the order of the ids.
 			const isIt = (entry) => entry.id > item && isOf(person, entry) && saidIn(entry.model[0].content, entry) === text;
-			if ([...history(), ...view.entries].some(isIt)) tell(`Alt+Up came too late: the agent has "${short(text)}".`);
+			if ([...history(), ...view.entries].some(isIt))
+				tell(`The session has the message "${short(text)}" now, so Alt+Up does not bring it. If you sent it more than 1 time, count them there.`);
 			else nowhere.push(copy);
 		}
 		const why = "Roam did not confirm that it gave this message back. Look in the session before you send it again.";

@@ -15,6 +15,8 @@ const UNKNOWN = (n) => `Roam gave no answer for ${n} messages. A message that Ro
 const DOUBT = "Roam did not confirm that it gave this message back. Look in the session before you send it again.";
 const EXTENSION = (n) => `${n} messages of an extension stay in Roam's queue.`;
 
+const HAS = 'The session has the message "one" now, so Alt+Up does not bring it. If you sent it more than 1 time, count them there.';
+
 /** A run goes on; the queue has `texts`: [text, whenBusy]. The user has "draft" in the editor. */
 async function open(t, texts = [], { script = [slowTool, "TWO", "THREE"], ...options } = {}) {
 	const s = await openLive(t, script, options);
@@ -190,7 +192,7 @@ for (const when of ["in the loss", "after it"])
 		await until("the end", async () => (await s.onRoam()).includes("one") && !s.running());
 		s.proxy.refuse = false;
 		await s.again();
-		await until("the notice", () => s.count('Alt+Up came too late: the agent has "one".') === 1).catch(() => assert.fail(s.notices.join("\n")));
+		await until("the notice", () => s.count(HAS) === 1).catch(() => assert.fail(s.notices.join("\n")));
 		assert.deepEqual([s.typed(), s.unsent(), s.count(DOUBT)], ["draft", [], 0]);
 	});
 
@@ -257,7 +259,7 @@ test("a copy in doubt: an older entry with the same text, or one of another pers
 test("a copy in doubt: the agent took the text before the last attach", async () => {
 	const { backs, tells, look } = await inDoubt((entry) => [entry(7)]);
 	look("1");
-	assert.deepEqual([backs, tells()], [[], ['Alt+Up came too late: the agent has "one".']]);
+	assert.deepEqual([backs, tells()], [[], [HAS]]);
 });
 test("the second call for a text has a limit too", async () => {
 	const { copies } = await inDoubt(() => [], { withdraw: async () => "gone", take: () => new Promise(() => {}) });
