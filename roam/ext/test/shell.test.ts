@@ -66,11 +66,14 @@ async function start(t: TestContext, { script = ["ONE", "TWO"], role, plugins = 
 			await done;
 			return box;
 		};
-		/** Real keys, with no wait between them. It ends with the last command. */
+		/** Real keys, with a draw after each one, but no wait. It ends with the last command. */
 		const press = async (...keys: string[]) => {
 			const all: Promise<void>[] = [];
 			terminal.editor.onSubmit = (own: string) => void all.push(run(own));
-			for (const key of keys) terminal.editor.handleInput(key);
+			for (const key of keys) {
+				terminal.editor.handleInput(key);
+				terminal.typed();
+			}
 			await Promise.all(all);
 		};
 		const esc = () => {

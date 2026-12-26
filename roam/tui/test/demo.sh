@@ -35,6 +35,8 @@ see() { until_ok has "$2"; result $? "$1" 20; }
 gone() { until_ok hasnt "$2"; result $? "$1" 20; }
 # typed <text>: the text is in the editor. The transcript has a space before the text, the editor has none.
 typed() { screen | grep -q "^$1"; }
+# run <command>: a person types it, sees it and presses Enter
+run() { key "$1"; until_ok has "$1"; key Enter; }
 peer() { "${node[@]}" peer.mjs "$@"; }
 # refused <name> <text on the screen>: the action is refused, and Roam's state is the same as before
 refused() { see "$1: refused" "$2"; [ "$(peer state)" = "$state" ]; result $? "$1: Roam unchanged"; }
@@ -111,7 +113,7 @@ state=$(peer state)
 key '/settings' Enter; refused /settings "Not in pi-roam yet: /settings"
 key '/clone' Enter; refused /clone "This server has no fork."
 key '/skill:nope' Enter; refused "/skill: with an unknown name" 'Roam has no skill "nope".'; key C-u
-key '!ls /' Enter; refused '!command without its part' "Not run: Start pi-roam-tui with --extension"; key C-u
+run '!ls /'; refused '!command without its part' "Not run: Start pi-roam-tui with --extension"; key C-u
 has "Session name set"; [ $? = 1 ]; result $? "no false success line"
 key '/tree' Enter; see "tree drawn" "Session Tree"
 key Up Up Enter; refused "tree select without the plugin" "This Roam server has no tree plugin."
@@ -352,15 +354,22 @@ until_ok tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; TMP
 see "the list of sessions" "1"; key 1 Enter; see "its screen" "faux-1"
 key '/tod'; see "omp.ts is there" "→ todo"; key Escape; gone "its list closes" "→ todo"; key C-u; gone "the editor is empty again" "/tod"
 key '/cc' Enter; see "cc.ts is there" "No secrets."
-key '!echo HELLO-$((6*7)); pwd' Enter; see "!command runs" "HELLO-42"
+run '!echo HELLO-$((6*7)); pwd'; see "!command runs" "HELLO-42"
 peer wait "HELLO-42"; result $? "its output is in the session"
-key '!echo START-$((6*7)); sleep 60' Enter; see "the output comes live" "START-42"
+run '!echo START-$((6*7)); sleep 60'; see "the output comes live" "START-42"
 key Escape; see "Esc stops the command" "(cancelled)"
 key 'what did I run?' Enter; see "the model answers" "ONE: the first answer."
-key '!!echo HIDDEN-$((6*7))' Enter; see "!!command runs" "HIDDEN-42"
+run '!!echo HIDDEN-$((6*7))'; see "!!command runs" "HIDDEN-42"
 { echo "!touch $work/pasted"; seq 12; } | tm load-buffer -; tm paste-buffer -p -t demo; see "a large paste shows no !" "[paste #1 +"
 key Enter; peer wait "message: !touch $work/pasted"; result $? "it goes to the agent as a message"
 [ ! -e "$work/pasted" ]; result $? "and it does not run"
+tm resize-window -t demo -x 110 -y 24
+{ echo "!touch $work/hidden"; seq 6; } | tm load-buffer -; tm paste-buffer -p -t demo; see "24 rows: 8 pasted lines hide the !" "↑ 1 more"
+key Enter; see "Enter tells it" "Not run: the start of this command was not on the screen."
+[ ! -e "$work/hidden" ]; result $? "and does not run it"
+until_ok eval 'key Up; typed "!touch $work/hidden"'; result $? "Up shows the !, and the text is still there" 24
+key Enter; until_ok test -e "$work/hidden"; result $? "now Enter runs it"
+tm resize-window -t demo -x 110 -y 50
 key '/quit' Enter; see "quit" "EXIT 0"; see "no model call" "local model calls = 0"
 tm_end
 kill "$server"; wait "$server" 2>/dev/null; server=

@@ -67,6 +67,7 @@ function typed(text, key, connected = true, why) {
 	editor.onSubmit = (own) => got.push(["pi's Enter", own]);
 	editor.onAction("app.message.followUp", () => got.push(["queue", editor.getText()]));
 	editor.setText(text);
+	editor.render(80);
 	if (key) editor.actionHandlers.get("app.message.followUp")();
 	else {
 		editor.setText(""); // as pi's editor does before it gives the text
@@ -127,13 +128,17 @@ test("deny: Enter runs only a ! that the person sees, not one in a large paste, 
 		const editor = new deny.RoamEditor(...SCREEN, { notice() {}, back: [], held: { count: 0, set() {} }, shut() {}, typed() {}, does: {}, bang() {} });
 		editor.onSubmit = (own) => got.push(own.trim()); // pi trims it too
 		editor.onAction("app.message.followUp", () => got.push(editor.getExpandedText().trim()));
-		for (const key of [...keys, ENTER]) editor.handleInput(key);
+		const type = (key) => {
+			editor.handleInput(key);
+			editor.render(80);
+		};
+		[...keys, ENTER].forEach(type);
 		assert.deepEqual(got.splice(0), [want.trim()]);
 		editor.addToHistory(want.trim()); // as pi does
 		editor.handleInput(UP);
 		assert.equal(editor.getText(), want.trim(), "Up gives what went out");
 		editor.setText("");
-		for (const key of keys) editor.handleInput(key);
+		keys.forEach(type);
 		editor.actionHandlers.get("app.message.followUp")(); // Alt+Enter
 		assert.deepEqual(got, [want.trim()]);
 	}
@@ -149,4 +154,72 @@ test("deny: a command of Roam with words, without a connection: the words come b
 	for (const key of [false, true]) assert.deepEqual(typed("/compact keep the 3 decisions", key, false).back, ["/compact keep the 3 decisions"]);
 	assert.deepEqual(typed("/model", false, false).back, []);
 	assert.deepEqual(typed("/compact x").back, []);
+});
+
+const [ENTER, UP, DOWN] = ["\r", "\x1b[A", "\x1b[B"];
+const pasted = (text) => `\x1b[200~${text}\x1b[201~`;
+const lines = (first, count) => [first, ...Array(count - 1).fill("word")].join("\n");
+const LONG = `!echo ${"word ".repeat(180)}end`;
+/** Each step is what the person does before the next draw: keys, or a function. `runs`: Enter runs the command. */
+const SEEN = [
+	["8 pasted lines", [pasted(lines("!ls", 8))], false],
+	["7 pasted lines", [pasted(lines("!ls", 7))], true],
+	["8 pasted lines with !!", [pasted(lines("!!ls", 8))], false],
+	["8 pasted lines, then Up to the start", [pasted(lines("!ls", 8)), ...Array(7).fill(UP)], true],
+	["1 long line", [pasted(LONG)], false],
+	["1 long line, then its start", [pasted(LONG), "\x01"], true], // Ctrl+A
+	["9 typed lines", ["!ls", ...Array(8).fill(["\\", ENTER, "word"]).flat()], false],
+	["Up: a message from before, its start first", [(s) => s.addToHistory(lines("!ls", 20)), UP], true],
+	["Up, then Down to its end", [(s) => s.addToHistory(lines("!ls", 20)), UP, ...Array(19).fill(DOWN)], false],
+	["Ctrl+G: pi sets the text of the other editor", [(s) => s.setText(lines("!ls", 8))], false],
+	["a smaller window", [(s) => (s.tui.terminal.rows = 40), pasted(lines("!ls", 8)), (s) => (s.tui.terminal.rows = 14)], false],
+	["a smaller window, then the old size", [(s) => (s.tui.terminal.rows = 40), pasted(lines("!ls", 8)), (s) => (s.tui.terminal.rows = 14), (s) => (s.tui.terminal.rows = 40)], true],
+	["a window of 7 rows, with 2 rows of the footer", [pasted(lines("!ls", 5)), (s) => (s.tui.terminal.rows = 7)], false],
+	["a window of 8 rows", [pasted(lines("!ls", 5)), (s) => (s.tui.terminal.rows = 8)], true],
+	["a window of 5 rows, 1 line", ["!ls", (s) => (s.tui.terminal.rows = 5)], true],
+	["a paste in the input of Enter", [(s) => s.handleInput(pasted("!ls\npwd"))], false, "no draw"],
+	["typed in the input of Enter", [(s) => s.handleInput("!ls")], false, "no draw"],
+	["only the end typed in the input of Enter", ["!l", (s) => s.handleInput("s")], true, "no draw"],
+	["Up in the input of Enter, after another command", [(s) => s.addToHistory("!rm x"), "!ls", "\x01", (s) => s.handleInput(UP)], false, "no draw"],
+	["empty lines before it", [pasted(`\n\n\n \u00a0!ls\nword`)], true],
+	["empty lines before it, some of them hidden", [pasted(`\n\n\n${lines("!ls", 6)}`)], true],
+	["only the empty lines before it", [pasted(`${"\n".repeat(9)}!ls`), ...Array(9).fill(UP)], false],
+	["a long message", [pasted(lines("hello", 8))], true],
+	["a long message with a ! in it", [pasted(lines("hello\n!ls", 8))], true],
+	["a long message in the input of Enter", [(s) => s.handleInput(pasted(lines("hello", 8)))], true, "no draw"],
+];
+test("deny: at 24 rows, Enter and Alt+Enter run a !command only if the last draw showed the row of its !", () => {
+	for (const [name, steps, runs, noDraw] of SEEN)
+		for (const [mode, enter] of [["regular", (s) => s.handleInput(ENTER)], ["fullscreen", (s) => s.actionHandlers.get("app.message.followUp")()]]) {
+			let all = [];
+			const tui = { requestRender() {}, terminal: { rows: 24 } };
+			const visible = () => all.slice(-tui.terminal.rows);
+			Object.defineProperty(tui, ...(mode === "regular" ? ["previousLines", { get: () => all }] : ["getScreenLines", { value: visible }]));
+			const [got, notices] = [[], []];
+			const keys = { matches: (data, id) => ({ "tui.input.submit": ENTER, "tui.editor.cursorUp": UP, "tui.editor.cursorDown": DOWN, "tui.editor.cursorLineStart": "\x01" })[id] === data };
+			const s = new deny.RoamEditor(tui, SCREEN[1], keys, { notice: (why) => notices.push(why), back: [], held: { count: 0, set() {} }, shut() {}, typed() {}, does: {}, bang() {} });
+			s.onSubmit = (text) => got.push(text.trim());
+			s.onAction("app.message.followUp", () => got.push(s.getText()));
+			const draw = () => {
+				all = [...Array(30).fill("of before"), ...s.render(80).map((row) => row.replace(/\x1b_[^\x07]*\x07/g, "")), "footer", "footer"];
+				return visible().some((row) => row.trim().startsWith("!"));
+			};
+			let shown = draw();
+			for (const [at, step] of steps.entries()) {
+				typeof step === "string" ? s.handleInput(step) : step(s);
+				if (!noDraw || at < steps.length - 1) shown = draw();
+			}
+			const [text, cursor] = [s.getText(), s.getCursor()];
+			const command = text.trim().startsWith("!");
+			if (command && !noDraw) assert.equal(shown, runs, `${name}: the screen`);
+			enter(s);
+			if (runs) assert.deepEqual([got, notices], [[text.trim()], []], name);
+			else {
+				assert.deepEqual([got, notices, s.getText(), s.getCursor()], [[], [deny.UNSEEN], text, cursor], name);
+				tui.terminal.rows = Math.max(tui.terminal.rows, 14); // in a smaller one, no key can show it
+				for (let left = 25; left > 0 && !draw(); left--) s.handleInput(name.startsWith("only the empty") ? DOWN : UP);
+				enter(s);
+				assert.deepEqual([got, notices.length, s.getText()], [[text.trim()], 1, ""], `${name}: its start is there now`);
+			}
+		}
 });

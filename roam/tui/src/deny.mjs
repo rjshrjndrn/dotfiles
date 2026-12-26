@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
 import { matchesKey, renderFakeCursor, visibleWidth } from "@earendil-works/pi-tui";
 import { createRequire } from "node:module";
+import { stripVTControlCharacters } from "node:util";
 
 // `require`: see mirror.mjs.
 const { withGhost } = createRequire(import.meta.url)("../../../pi/.pi/agent/omp-lib/prediction-ghost.ts");
@@ -85,6 +86,7 @@ export const KEYS = {
 export const NO_LINK = "No connection to Roam.";
 export const NO_PART = `Start pi-roam-tui with --extension ${fileURLToPath(new URL("../../ext/terminal/shell.ts", import.meta.url))} for !command.`;
 export const CHANGES = "The session changes now.";
+export const UNSEEN = "Not run: the start of this command was not on the screen. Press Up until you see its !, then Enter.";
 
 /** Puts the refusals of `table` in place of the members of `target`. */
 export function apply(target, table, notice) {
@@ -114,6 +116,8 @@ export class RoamEditor extends CustomEditor {
 	#back;
 	#held;
 	#paste;
+	/** The first row with text, if the last draw showed it. */
+	#seen;
 	/** `paste(path, draft)`: see images.mjs. */
 	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does, paste, bang, next = nothing }) {
 		super(tui, theme, keybindings);
@@ -121,6 +125,12 @@ export class RoamEditor extends CustomEditor {
 		withGhost(this, () => (back.length > 0 ? undefined : next()), { matchesKey, renderFakeCursor, visibleWidth, dim: (text) => `\x1b[2m${text}\x1b[22m` });
 		this.#back = back;
 		this.#held = held;
+		const starts = (text) => this.#seen !== undefined && text.trim().startsWith(this.#seen);
+		// A small window can cut the editor itself. The 2 names are of pi's 2 screens.
+		const isCut = () => tui.terminal.rows < 20 && !(tui.getScreenLines?.() ?? tui.previousLines.slice(-tui.terminal.rows)).some((row) => starts(stripVTControlCharacters(row)));
+		// Before pi takes the text: a text that stays keeps its cursor and its undo.
+		const unseen = () => isBang(this.getText()) && (!starts(this.getText()) || isCut()) && (notice(UNSEEN), true);
+		this.submitValue = () => unseen() || super.submitValue();
 		let submit;
 		const onSubmit = (text) => {
 			if (isBang(text)) {
@@ -161,6 +171,7 @@ export class RoamEditor extends CustomEditor {
 			const queue = () => {
 				const text = this.getExpandedText();
 				if (!isCommand(text)) return handler();
+				if (unseen()) return;
 				this.setText("");
 				onSubmit(text);
 			};
@@ -198,6 +209,10 @@ export class RoamEditor extends CustomEditor {
 		const empty = () => this.#back.length === 0 && this.getText() === "";
 		// The user deleted the text. Not at once: Enter also empties the editor, a moment before the session gets the text.
 		if (this.#held.count > 0 && empty()) setImmediate(() => empty() && this.#held.set(0));
-		return super.render(width);
+		const drawn = super.render(width);
+		const { rows } = this.getVisualLayout(this.lastWidth);
+		const first = rows.findIndex((row) => row.text.trim());
+		this.#seen = first >= this.scrollOffset && first < this.scrollOffset + this.renderedVisibleLineCount ? rows[first].text.trim() : undefined;
+		return drawn;
 	}
 }
