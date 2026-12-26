@@ -92,6 +92,8 @@ test("acm_recall: what it does not search, and no match", async () => {
 	// A summary is not the text of the person, and it stays: a copy of a session has no other source.
 	const summary = entry(8, "user", [text("<summary>zebra</summary>")], {}, "pi.compaction");
 	assert.match(await ask([...entries, summary], { query: "zebra" }), /\n#1 this session \| id 8 \| compaction \| 1 h ago\n/);
+	const kept = entry(8, "user", "[user]\nzebra", {}, "roamtui.ext.acm.kept");
+	assert.match(await ask([...entries, kept], { query: "zebra" }), /\n#1 this session \| id 8 \| kept \| 1 h ago\n/);
 });
 
 test("acm_recall: a hidden value is out before a cut, and each cut is between 2 characters", async () => {

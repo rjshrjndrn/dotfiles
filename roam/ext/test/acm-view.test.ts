@@ -1,6 +1,7 @@
 // The view of acm as a table: entries and messages in, the request out. No server.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { forCopy } from "../src/acm-copy.ts";
 import { type Entry, fold, type Limits, mapText, type Message, type State, toClear, view } from "../src/acm-view.ts";
 import { textOf } from "./open.ts";
 
@@ -55,6 +56,76 @@ test("fold: parts of a history, also read 2 times, give the state of the whole o
 	const parts = fold(history.slice(0, 4));
 	for (const part of [history.slice(0, 4), history.slice(2, 6), history, []]) fold(part, parts);
 	assert.deepEqual(parts, whole);
+});
+
+test("fold: a kept entry is a pin of itself until its del", () => {
+	const kept: Entry = { id: 3, kind: "roamtui.ext.acm.kept", model: [user(9, "[user]\nold")] };
+	const state = stateOf([kept, entry(4, user(9, "q"))]);
+	assert.deepEqual(texts(view([], state)), ["[pinned:3 user]\n[user]\nold"]);
+	assert.deepEqual(texts(view([user(9, "[user]\nold"), user(9, "q")], state)), ["[user]\nold", "q"], "in the request, it is there 1 time");
+	assert.deepEqual(live(fold([kept, pin(5, { del: [3] })])), []);
+	assert.deepEqual(live(fold([{ ...kept, kind: "other.kept" }])), []);
+});
+
+const COPY = "[acm copy] From the source session: its ids open other entries here. Search with a query.";
+const acmEntry = (id: number, name: string, more: object): Entry => ({ id, kind: `roamtui.ext.acm.${name}`, ...more });
+const cut = (id: number, head: number, note = "[acm slide]") => acmEntry(id, "slide", { head, model: [user(id, note)], data: { call: "s", clearBefore: head } });
+const question = (id: number, text: string): Entry => ({ ...entry(id, user(id, text)), kind: "pi.harness.input" });
+
+test("forCopy: the pins and carried messages that the copy does not get are 1 entry at its front", () => {
+	const history = [
+		...[question(2, "first"), entry(3, result(3, "c", "out\nend")), entry(4, answer(4, "dead")), question(5, "the question")],
+		...[entry(6, answer(6, "a")), pin(7, { add: [{ id: 6, at: 6 }, { id: 3, at: 3 }, { id: 2, at: 2 }, { id: 4, at: 99 }] })],
+		...[acmEntry(8, "clear", { data: { ids: [3] } }), acmEntry(9, "briefing", { data: { text: "notes" } }), cut(10, 6), question(11, "last")],
+	];
+	const active = [history[8], ...history.slice(4, 8), history[9]];
+	const [kept, ...rest] = forCopy(active, history);
+	assert.deepEqual(kept, { kind: "roamtui.ext.acm.kept", model: [user(5, "[user]\nfirst\n\n[bash]\nout\nend\n\n[user]\nthe question")] });
+	assert.deepEqual(rest.map(({ kind }) => kind), ["roamtui.ext.acm.slide", "pi.any", "roamtui.ext.acm.briefing", "pi.harness.input"], "no pin and no clear");
+	assert.deepEqual([rest[1], rest[2], rest[3]], [history[4], history[7], history[9]]);
+	const all = history.slice(0, 6);
+	assert.deepEqual(forCopy(all, all), all.slice(0, 5), "a pin of an entry in the copy is no pin there");
+});
+
+test("forCopy: the texts with ids of the source say it, 1 time", () => {
+	const two = [{ type: "text", text: "id 42 | text" }, { type: "text", text: "second" }];
+	const recalled = entry(2, result(2, "r", two, "acm_recall"));
+	const image = { type: "image", data: "AAAA", mimeType: "image/png" };
+	const history = [
+		...[entry(1, answer(1, "acm_ [acm slide]")), recalled, entry(3, result(3, "s", "[acm] Slide requested: the entries before 1", "acm_slide"))],
+		...[entry(4, result(4, "b", "out")), entry(5, result(5, "m", [image, two[1]], "acm_map")), cut(6, 1), acmEntry(7, "briefing", { data: {} })],
+	];
+	const copy = forCopy(history, history);
+	const told = (message: Message, content: object[]) => [{ ...message, content }];
+	assert.deepEqual(copy.map(({ model }) => model), [
+		history[0].model,
+		told(result(2, "r", "", "acm_recall"), [{ type: "text", text: `${COPY}\nid 42 | text` }, two[1]]),
+		told(result(3, "s", "", "acm_slide"), [{ type: "text", text: `${COPY}\n[acm] Slide requested: the entries before 1` }]),
+		history[3].model,
+		told(result(5, "m", "", "acm_map"), [image, { type: "text", text: `${COPY}\nsecond` }]),
+		[user(6, `${COPY}\n[acm slide]`)],
+		undefined,
+	]);
+	assert.deepEqual(copy.map(({ kind, data }) => [kind, data]), history.map(({ kind, data }) => [kind, data]));
+	const again = copy.map((one, n) => ({ ...one, head: undefined, id: n + 1 }));
+	assert.deepEqual(forCopy(again, again), again, "a copy of the copy");
+	assert.ok(texts(view(again.flatMap(({ model }) => model ?? []), fold(again))).every((text) => !text.includes("did not land")));
+	assert.equal(textOf(forCopy([recalled], [recalled])[0].model?.[0]), `${COPY}\nid 42 | textsecond`, "no entry of acm, but a result");
+	const pinned = [recalled, pin(3, { add: [{ id: 2, at: 2 }] }), cut(4, 4)];
+	assert.equal(textOf(forCopy([], pinned)[0].model?.[0]), `[acm_recall]\n${COPY}\nid 42 | text\nsecond`, "a pin of such a result");
+});
+
+test("forCopy: a copy of a copy has the old text as it was", () => {
+	const kept = acmEntry(1, "kept", { model: [user(1, "[user]\nold\n\n[bash]\nout")] });
+	const history = [kept, question(2, "[pinned:9 x]\nq"), entry(3, answer(3, "a")), cut(4, 3)];
+	assert.deepEqual(forCopy([history[3], history[2]], history)[0], { kind: kept.kind, model: [user(2, "[user]\nold\n\n[bash]\nout\n\n[user]\n[pinned:9 x]\nq")] });
+	assert.deepEqual(forCopy(history.slice(0, 3), history.slice(0, 3)), history.slice(0, 3), "it is in the copy as it is");
+});
+
+test("forCopy: no entry and no result of acm: the same list", () => {
+	const history = [question(1, "q"), entry(2, result(2, "b", "out")), { id: 3, kind: "pi.compaction", head: 2, model: [user(3, "<summary>")] }];
+	const active = [history[2], history[1]];
+	assert.equal(forCopy(active, history), active);
 });
 
 test("view: each message has the id of its own entry", () => {

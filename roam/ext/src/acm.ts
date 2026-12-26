@@ -2,6 +2,7 @@
 import type { Context } from "@earendil-works/pi-roam/v1";
 import { type ConversationHandle, type Extension, GenerationTask, type HookApi, hook, type ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
+import { forCopy } from "./acm-copy.ts";
 import type { notes } from "./acm-notes.ts";
 import { entryOf, type recall } from "./acm-recall.ts";
 import { historyOf, slide } from "./acm-slide.ts";
@@ -10,7 +11,7 @@ import { library, tell } from "./user.ts";
 
 type Conversation = HookApi["conversationId"];
 
-export function acm(name: string, search: ReturnType<typeof recall>, limits?: Limits, project?: ReturnType<typeof notes>): Extension {
+export function acm(name: string, search: ReturnType<typeof recall>, limits?: Limits, project?: ReturnType<typeof notes>): Extension & { forCopy: typeof forCopy } {
 	const config = limits ?? (library("extensions/acm.json") as Limits);
 	const { cacheTools, cacheMinChars, previewChars, ephemeralTools = [], clearMinChars = 0 } = config;
 	const whole = [cacheMinChars, previewChars, clearMinChars].every(Number.isInteger);
@@ -125,5 +126,6 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 			return tell("acm", error) as undefined;
 		}
 	};
-	return { name, tools: [search, map, pin, clear, slide(), ...(project?.tools ?? [])], hooks: [hook(GenerationTask, { beforeRequest })] };
+	// `roam/tree` finds `forCopy` here: a plugin cannot import a file of another one.
+	return { name, forCopy, tools: [search, map, pin, clear, slide(), ...(project?.tools ?? [])], hooks: [hook(GenerationTask, { beforeRequest })] };
 }

@@ -58,6 +58,7 @@ export function fold(history: readonly Entry[], state: State = { last: 0, ids: n
 			for (const { id, at } of add) state.pins.set(id, { at });
 			for (const id of del) state.pins.delete(id);
 		}
+		if (kind === `${KIND}kept`) state.pins.set(id, { at: model?.[0]?.timestamp ?? 0 });
 		if (kind === `${KIND}briefing`) state.briefing ??= (data as { text: string }).text;
 		if (kind === `${KIND}clear`) for (const id of (data as { ids: number[] }).ids) state.clears.add(id);
 		if (isQuestion(entry)) {

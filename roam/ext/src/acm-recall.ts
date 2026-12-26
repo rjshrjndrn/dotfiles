@@ -136,7 +136,7 @@ export function recall(clean: (text: string) => string, dir: () => string | unde
 			for (const message of model) {
 				if (message.role === "assistant" && !session) for (const part of message.content) if (part.type === "toolCall") calls.set(part.id, JSON.stringify(part.arguments));
 				const tool = message.role === "toolResult" ? message.toolName : "";
-				if (message.role === "system" || tool.startsWith("acm_") || kind.startsWith(KIND)) continue;
+				if (message.role === "system" || tool.startsWith("acm_") || (kind.startsWith(KIND) && kind !== `${KIND}kept`)) continue;
 				// A summary has the role of the person, but it is not the person's text.
 				const role = message.role === "user" && kind !== "pi.harness.input" ? kind.slice(kind.lastIndexOf(".") + 1) : message.role;
 				const text = searched(message);
