@@ -98,7 +98,7 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 		name: "acm_clear",
 		description:
 			"Replace messages in the context with 1 line and the call that reads them. Without arguments: all large tool results. " +
-			"`messages`: old messages of the user and of you in their place. Your pins and the last question stay, and each text that is shorter than its line.",
+			"`messages`: old messages of the user and of you in their place. Your pins, the last question and each `[carried:…]` message stay, and each text that is shorter than its line.",
 		parameters: {
 			type: "object",
 			properties: {

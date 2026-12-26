@@ -489,6 +489,7 @@ test("acm: the direct tools are for the model only", () => {
 	const direct = tools.filter((tool) => tool.direct);
 	assert.deepEqual(direct.map(({ name, callers }) => [name, callers]).sort(), ["acm_map", "acm_pin", "acm_recall", "acm_slide"].map((name) => [name, ["model"]]));
 	assert.ok(tools.find(({ name }) => name === "acm_slide")?.description.endsWith(" Your pins and the newest questions of the user stay: 5 at most, 8000 characters together, the newest one always. Keeps the rounds that are in both windows: the last 30 minutes and the last 10 questions of the user. Smaller numbers remove more."));
+	assert.ok(tools.find(({ name }) => name === "acm_clear")?.description.endsWith(" Your pins, the last question and each `[carried:…]` message stay, and each text that is shorter than its line."));
 });
 
 test("acm_map and acm_pin: only the model can call them, no script", async () => {
