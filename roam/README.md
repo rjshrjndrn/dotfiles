@@ -1,45 +1,108 @@
-# pi-roam-tui
-pi's terminal screen on a session of Roam. Roam does the work; this program shows it and sends what you type.
+# pi's terminal and your extensions on Pi Roam
+Roam does the work and keeps the sessions. The terminal shows a session on pi's own screen and sends what you type.
 
 ```
   pi's screen  ── prompt, steer, stop, move ──▶  Roam server  ◀──▶  web page
-  (unchanged)  ◀── entries, live text ─────────  (session)
+  (tui/)       ◀── entries, live text ─────────  + 3 plugins: tree/, tla-gate/, ext/
 ```
 
-## Start
+## Install
 
-You need [mise](https://mise.jdx.dev); it gets Node 26 for this folder only. A server on another machine needs `wss://`.
+You need Linux, `git`, `make`, `curl`, `jq`, [mise](https://mise.jdx.dev), and `uv` or `pipx`. Node comes from mise. The
+steps use `~/dotfiles`; it must stay there, because Roam links to it. Do not use a git worktree that you will remove.
 
+**1. The packages** (about 1.2 GB):
+
+```sh
+cd ~/dotfiles/roam && make install
 ```
-make install
-export PI_ROAM_TOKEN=<your Roam token>
-mise x node@26 -- node tui/bin/pi-roam-tui.mjs --url wss://<server>/chord \
+
+**2. The command.** Put this line in your shell's start file, and run it now:
+
+```sh
+pi-roam() { mise x node@26 -- ~/dotfiles/roam/node_modules/.bin/pi-roam "$@"; }
+```
+
+**3. The server.** `pi-roam` starts it in the background, on port 8799, and prints a link. Open the link in a browser on
+this machine: it works 1 time, for 10 minutes. Run `pi-roam` again for a new link, and after each start of the machine.
+
+**4. A model.** On the page, choose a model provider and sign in.
+
+**5. The 3 plugins:**
+
+```sh
+for p in tree tla-gate ext; do pi-roam plugin install ~/dotfiles/roam/$p --yes; done
+pi-roam plugin list | grep yours    # 3 lines, each with "on" and a version
+```
+
+**6. A token for the terminal.** It is a sign-in as you, so keep the file private. Run this on the server's machine:
+
+```sh
+link=$(pi-roam | grep -o 'http[^ ]*#.*')
+(umask 077; printf '{"token":"%s"}' "${link#*#}" | curl -sS --json @- "${link%#*}" | jq -er .token > ~/.config/pi-roam-token)
+```
+
+**7. Your packages, MCP servers and rules:** [decisions.md](decisions.md#your-steps) has these steps.
+
+## Start the terminal
+
+Make the first session on the page: **Coding**, then send a message. For work in a repo, choose its project there. Then:
+
+```sh
+cd ~/dotfiles/roam
+export PI_ROAM_TOKEN=$(cat ~/.config/pi-roam-token)
+URL=ws://127.0.0.1:8799/chord
+mise x node@26 -- node tui/bin/pi-roam-tui.mjs --url "$URL" --pi-dir ../pi/.pi/agent \
   --extension ext/terminal/omp.ts --extension ext/terminal/cc.ts --extension ext/terminal/shell.ts
 ```
-The 3 parts need the plugin [ext](ext/README.md) on the server. The program shows your sessions and asks for a number. `--session <id>` goes to it at once; the exit prints the id.
+
+- Type the number of a session. `--session <id>` opens one at once; the exit prints the id.
+- For a server on another machine, `URL` is `wss://<server>/chord`, and the token comes from there.
+- `--pi-dir` takes your keys and `hideThinkingBlock`, and nothing else.
+- For your footer or tmux signs, add `--extension ../pi/.pi/agent/extensions/footer.ts` or `tmux-attention.ts`. The
+  footer can miss the folder, branch, session name, tok/s and `@` search.
+
+## Update and stop
+
+```sh
+pi-roam stop                                               # ends all runs; the sessions stay
+cd ~/dotfiles && git pull && cd roam && make install && pi-roam
+```
+
+After a change in a plugin only, `pi-roam apply` is sufficient. `/quit` closes the terminal; a run on Roam goes on.
 
 ## What works
 
-- The active branch, live, with the prompts and the chat of other people and the answers of the agent.
-- Enter sends. After an answer, the editor can show your likely next message in grey ([`prediction`](ext/README.md)): Tab or Right takes it. In a run, Enter steers, Alt+Enter queues and Esc stops the run on Roam. `/quit` closes only the terminal.
-- [`!command`](ext/README.md) runs a command where the agent works, not on this machine, and the model sees the output. `!!command`: the model does not. Esc stops it.
-- `/resume [words]` goes to another session (1 match: at once). `/new` makes one with the model and folder of this one; from a private session it is private. The run here goes on.
-- With the [plugin](tree/README.md): `/tree` shows all branches; a select stops a run and moves the session for all clients. Then pi's question "Summarize branch?" comes: see [the summary](tree/README.md#the-summary-of-the-branch-that-you-leave). `/clone` copies what the model gets of this branch into a new session, `/fork` only up to a prompt. The old one stays as it is.
-- A second plugin, [tla-gate](tla-gate/README.md): an agent can edit guarded code only after its TLA+ spec passes. It works without this terminal too.
-- The footer is live, but its folder is not real. `--pi-dir ~/.pi/agent` takes your keys and `hideThinkingBlock` from your own pi, and nothing else. `/model [words]` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people. With a removed model, use `/model` before `/new`, `/fork` or `/clone`.
-- `--extension <file>`, also more than 1 time, runs an extension of pi here. Tested: `footer.ts` and `tmux-attention.ts` of this repo. Another one is your risk: it can start programs and use the network. A model call through pi is blocked and counted. pi-roam keeps its own editor, so `footer.ts` can miss the folder, branch, session name, tok/s and `@` search. tmux gets "running" and "done" for the runs of all people, and keeps its last state in a lost connection and after `kill -9`. pi's `tla-gate.ts` blocks nothing here: the tools run on Roam.
-  A text that an extension sends goes to Roam as your prompt, but not while the session changes or without a connection. Its own messages, entries and pictures do not go.
-- `/` lists the commands. `@` lists the files and skills of the agent, never files of this machine: the model gets the text of a name that you select. A name that you type or change is plain words. `/skill:name` sends a skill. Other actions show "Not in pi-roam yet", or the right that you do not have. Send chat messages on the web page.
-- Ctrl+V pastes an image (max 20 MB, 4 in a message). It goes to Roam at once, and the text gets `@image 1`. Enter before Roam has it: a notice; the next Enter sends the text without it. The clipboard is of the machine that runs this program, so over ssh it is not yours.
+| Type | It does |
+|---|---|
+| Enter, Alt+Enter | Sends. In a run, Enter steers and Alt+Enter queues |
+| Esc | Stops 1 thing: a command, a compaction, the run or a branch summary |
+| Alt+Up | Takes your queued and stopped messages back to the editor, also those from the web page |
+| Tab, Right | Takes the grey text, a guess of your next message |
+| `@`, `/skill:name`, Ctrl+V | A file or a skill of the agent; an image (max 20 MB, 4 in a message) |
+| `!command`, `!!command` | Runs where the agent works. With `!!`, the model does not see it ([more](ext/README.md#command)) |
+| `/tree`, double Esc, `/fork`, `/clone` | Goes to another branch, or copies into a new session ([more](tree/README.md)) |
+| `/new`, `/resume [words]` | Makes a session with this model and folder, or goes to another one |
+| `/model`, `/thinking`, `/name`, `/compact` | Changes the session for all people. Keys: Ctrl+L, Shift+Tab, or your own |
+| `/cc NAME`, `/todo` | Gives a secret to `bash`; hides the step list ([more](ext/README.md)) |
 
-## Good to know
+An agent can edit guarded code only after its TLA+ spec passes ([more](tla-gate/README.md)). Other pi actions show "Not in
+pi-roam yet". Chat messages show here, but you send them on the web page.
 
-- **Another client moves the session:** the program ends. In a lost connection it stays, and shows the new branch.
-- **Alt+Up** takes your queued messages, and those that a Stop took out of the queue, back to the editor: also those from the web page. A message of an extension stays on Roam. If Roam does not answer, the program keeps a copy, and prints it if you quit. If no list of Roam has the message then, it comes to the editor with a warning. If Roam lists it later, the program takes it from there, so it does not come 2 times. After a new start the program does not know this, and it can come again.
-- **Lost connection:** found in 45 s. The program attaches again, and ends only if Roam refuses you. Menus close; the editor text stays. After a command without an answer, a notice tells you to look if Roam did it.
-- **Messages that Roam did not confirm** come back before your draft. They can still come late: look first. The first Enter shows a notice; the next Enter sends them. Before that, you cannot change the session.
-- **Compaction:** the screen keeps all messages; the model gets a summary. Without a run, Esc cancels it for all, also one of another person. The percent in the footer is old until the next answer.
-- **While the session changes,** no text goes to Roam. It waits in the editor, and you send it with Enter. Esc still stops the run of the old session.
-  Each call that Roam does not answer ends after 45 s, and a change is some calls, one after the other: the sum can be longer. Then you stay here, and `/resume` shows a session that came late. A command that you type after such a text is a part of it, so it goes to the model.
+## Limits
 
-Tests: `make test`, `make demo` (private tmux) and `make page` (Firefox). After an update of pi, `make test` names each new action without a rule in `tui/src/deny.mjs`.
+- **Share view access only with people that you trust.** With a hand-made request, a person who may only read can cut
+  all clients of that session. Its secrets are then lost. This is a fault of Roam.
+- **Look at a paste before Enter.** The editor shows 30 % of the window, and 5 lines at least. The `!` of a longer pasted
+  text is above the visible part, and Enter still runs it. A paste of more than 10 lines never runs.
+- **A late Stop can stop a newer run,** because Roam's stop does not name a run.
+- **Another client moves the session:** the terminal ends, and prints the text of your editor.
+- **Lost connection:** found in 45 s. The terminal attaches again. It never sends a message again by itself.
+- **A message that Roam did not confirm** comes back to the editor. The first Enter warns; the next Enter sends it. If you
+  delete it and Roam has it later, the terminal takes it from there, and only a notice has its words.
+- **Each call to Roam waits 45 s at most.** `/model` can wait so long for the list. A change of the session is some calls.
+  After "result unknown", look in `/resume`.
+- **An image goes as a path, in words,** if pi needs more than 2 s to write it. Over ssh, the clipboard is not yours.
+- **An extension of pi** in the terminal can start programs and use the network. Its model calls through pi are blocked.
+
+Tests: `make test`, `make demo` (tmux), `make page` (Firefox), `make model` (TLA+).
