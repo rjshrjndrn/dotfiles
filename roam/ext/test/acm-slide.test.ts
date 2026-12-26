@@ -306,6 +306,36 @@ test("acm_slide: Roam's compaction in a long run carries the question, and a sli
 	}
 });
 
+test("acm_slide: acm_recall opens each carried id, and each entry before the cut", async (t) => {
+	// The script cannot know the ids, so it reads all of them. A line of the script has 10,000 characters at most.
+	const read = (from: number) => callsAnswer(Array.from({ length: 100 }, (_, n) => ({ tool: "acm_recall", args: { id: from + n, limit: 300 } })));
+	const x = await start(t, [...LARGE, callsAnswer([slow(3)]), slideNow, read(1), read(101), read(201), "end"]);
+	try {
+		await during(x, "THE QUESTION", () => compact(x));
+		const history = await x.history();
+		const slide = history.find(({ kind }) => kind === "roamtui.ext.acm.slide");
+		const results = (await x.results()).filter(({ toolName }) => toolName === "acm_recall");
+		assert.equal(results.length, 300);
+		const answers = new Map(results.map((result, n) => [n + 1, textOf(result)]));
+		const old = history.filter(({ id, model }) => id < slide.id && model?.length > 0);
+		assert.ok(slide.id < 300 && old.filter(({ id }) => id < slide.head).length > 25);
+		for (const { id, model } of old) {
+			const [{ content }] = model;
+			const parts = typeof content === "string" ? [{ type: "text", text: content }] : content;
+			const start = parts.map((part: { type: string; text: string; name: string }) => (part.type === "toolCall" ? `call ${part.name} ` : part.text)).join("\n");
+			const [first, ...rest] = (answers.get(id) as string).split("\n");
+			assert.match(first, /^\[characters 0 to \d+ of \d+\]$/, `entry ${id}`);
+			assert.equal(rest.join("\n").slice(0, 10), start.slice(0, 10));
+		}
+		const last = requestsIn(x)[7];
+		const carried = last.messages.flatMap((message) => /^\[carried:(\d+) user\]\n([^]*)$/.exec(textOf(message)) ?? []);
+		assert.equal(carried.length, 6, "the question and the summary");
+		for (const [id, text] of [carried.slice(1, 3), carried.slice(4)]) assert.ok(answers.get(Number(id))?.endsWith(`]\n${text}`), `${id}: ${answers.get(Number(id))}`);
+	} finally {
+		await x.close();
+	}
+});
+
 test("acm_slide: a summary that waits in the queue when acm_slide runs is carried too", async (t) => {
 	const x = await start(t, [...LARGE, callsAnswer([slow(3), SLIDE]), "end"]);
 	try {

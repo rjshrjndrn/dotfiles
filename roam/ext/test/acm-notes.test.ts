@@ -109,6 +109,29 @@ test("acm notes: a note of session A is in session B and in pi, and it is frozen
 	assert.equal(x.log(), "");
 });
 
+test("acm notes: a slide and a new worker after it keep the frozen notes, byte for byte", async (t) => {
+	const root = repo(t);
+	await pi(root, (bridge) => bridge.saveUserNote("The first."));
+	const x = await start(t, { script: ["one", callAnswer("acm_slide", { keepMessages: 1 }), "two", "three", "spare"] });
+	const a = await x.session(root);
+	await a.say("call one");
+	await pi(root, (bridge) => bridge.saveUserNote("Later."));
+	await a.say("call two");
+	const worker = x.worker();
+	process.kill(worker);
+	await until("the end of the worker", () => !x.alive(worker));
+	await a.say("call three");
+	const history = await a.history();
+	const [briefing, ...more] = history.filter(({ kind }) => kind === BRIEFING);
+	const [slide] = history.filter(({ kind }) => kind === "roamtui.ext.acm.slide");
+	assert.ok(more.length === 0 && briefing.id < slide.head, "the entry is before the cut");
+	assert.ok(textOf(x.requests().at(-1)?.messages.find((message) => textOf(message).startsWith("[acm slide]"))));
+	const notes = new Set(x.requests().map(({ messages }) => noteIn(messages)));
+	assert.equal(notes.size, 1, "equal bytes");
+	assert.match([...notes][0], /\n {4}- The first\.\n<\/acm-context>$/);
+	assert.equal(x.log(), "");
+});
+
 test("acm notes: a session that starts without notes stays without them", async (t) => {
 	const root = repo(t);
 	const x = await start(t);
