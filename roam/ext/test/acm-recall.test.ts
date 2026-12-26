@@ -10,12 +10,13 @@ import { TREE } from "../../tui/test/fixture.ts";
 import * as search from "../../../pi/.pi/agent/acm-lib/session-search.ts";
 import { recall } from "../src/acm-recall.ts";
 import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
+import { project } from "./project.ts";
 import { secretsOf } from "./secrets.ts";
 
 const HOUR = 3_600_000;
 const VALUE = "hunter2-FAKE-9f8e7d6c5b4a";
 
-type Args = { query?: string; session?: string; id?: number; pattern?: string; offset?: number; limit?: number };
+type Args = { query?: string; session?: string; note?: string; id?: number; pattern?: string; offset?: number; limit?: number };
 type Part = { type: string; [key: string]: unknown };
 const text = (text: string): Part => ({ type: "text", text });
 const call = (name: string, args: object, id = "c1"): Part => ({ type: "toolCall", id, name, arguments: args });
@@ -24,8 +25,8 @@ const entry = (id: number, role: string, content: string | Part[], more: object 
 const result = (id: number, toolName: string, content: string, toolCallId = "c1", more: object = {}) => entry(id, "toolResult", [text(content)], { toolName, toolCallId, ...more });
 
 /** The answer of the tool for a branch with these entries, 2 on each page. */
-async function ask(entries: { id: number }[], args: Args, clean = (text: string) => text, dir?: string) {
-	const { execute } = recall(clean, () => dir, search) as unknown as { execute: (...args: object[]) => Promise<{ output: Part[]; isError?: boolean }> };
+async function ask(entries: { id: number }[], args: Args, clean = (text: string) => text, dir?: string, notes?: Parameters<typeof recall>[3]) {
+	const { execute } = recall(clean, () => dir, search, notes) as unknown as { execute: (...args: object[]) => Promise<{ output: Part[]; isError?: boolean }> };
 	const scanEntries = async ({ minEntryId = 0, maxEntryId = Infinity, order }: { minEntryId?: number; maxEntryId?: number; order?: string }, _limit: number, from = 0) => {
 		const found = entries.filter(({ id }) => id >= minEntryId && id <= maxEntryId);
 		if (order !== "ascending") found.reverse();
@@ -487,4 +488,141 @@ test("acm_recall: the tool in the worker finds an older session, without a known
 		secrets.close();
 		await x.close();
 	}
+});
+
+const same = (text: string) => text;
+const nothing = "[acm recall] No match in the 0 entries of this session. Try other words.";
+
+test("acm_recall: a word of an old project note, and all of its text", async (t) => {
+	const { add, use, all } = project(t);
+	const long = `The heron is old.\n${"x".repeat(300)}\nIts port is 8080.`;
+	const id = await add(long, { days: 200, files: ["b.md", "src/a.c"] });
+	for (let at = 0; at < 11; at++) await add(`Note ${at}.`, { days: at });
+	const ask12 = (args: Args) => ask([], args, same, undefined, all);
+	const full = `${long}\nb.md\nsrc/a.c`;
+	const read = `Read: acm_recall({"note":"${id}"})`;
+	assert.equal(await ask12({ query: "Heron port" }), [nothing, "Project notes, 1 match, top 1:", `note ${id} | b.md, src/a.c | 200 d ago`, "   0: The heron is old.", `   ${long.indexOf("Its")}: Its port is 8080.`, read].join("\n"));
+	assert.equal(await ask12({ note: id }), `[characters 0 to ${full.length} of ${full.length}]\n${full}`);
+	assert.equal(await ask12({ note: id, offset: 4, limit: 5 }), `[characters 4 to 9 of ${full.length}]\nheron`);
+	assert.equal(await ask12({ note: id, pattern: "8080" }), `${long.indexOf("Its")}: Its port is 8080.`);
+	await use("acm_forget", { ids: [id], confirm: true });
+	assert.equal(await ask12({ query: "heron" }), nothing);
+	assert.equal(await ask12({ note: id }), `No note ${id}. A deleted note is gone.`);
+});
+
+test("acm_recall: an old note is not behind new results; a tool event of pi is no note", async (t) => {
+	const { add, sql, all } = project(t);
+	const id = await add("The heron.", { days: 200 });
+	const event = await add("An edit of the heron.");
+	sql("UPDATE nodes SET event_type = 'edit' WHERE id = ?", event);
+	const answer = await ask(Array.from({ length: 6 }, (_, at) => result(at + 1, "bash", `heron ${at}`)), { query: "heron" }, same, undefined, all);
+	assert.match(answer, /^\[acm recall\] 6 matches in 1 session, top 5:\n#1 /);
+	assert.ok(answer.includes(`\n#5 `) && answer.endsWith(`\nRead: acm_recall({"id":${/id (\d)/.exec(answer)?.[1]}}) | acm_recall({"note":"${id}"})`), answer);
+	assert.ok(answer.includes(`\nProject notes, 1 match, top 1:\nnote ${id} | 200 d ago\n   0: The heron.\n`), answer);
+	assert.ok(!answer.includes(event));
+});
+
+test("acm_recall: the words of a note: its files, and a capital letter that is not ASCII", async (t) => {
+	const { add, sql, all } = project(t);
+	const file = await add("Look there.", { files: ["src/heron.ts"] });
+	const capital = await add("\u00c4rger mit dem Port.");
+	const short = await add("Only the first words.");
+	sql("UPDATE nodes SET summary = '' WHERE id = ?", short);
+	for (const [query, id] of [["heron", file], ["\u00e4rger", capital], ["first", short]]) {
+		const answer = await ask([], { query }, same, undefined, all);
+		assert.ok(answer.includes(`Project notes, 1 match, top 1:\nnote ${id} | `), answer);
+	}
+});
+
+test("acm_recall: 3 notes at most, the best first, and they stay whole in a full answer", async (t) => {
+	const { add, all } = project(t);
+	const ids = [];
+	for (const [at, days] of [40, 10, 30, 0, 20].entries()) ids.push(await add(`${"y".repeat(250)} heron ${"y".repeat(250)}\n`.repeat(4) + at, { days, files: [`${"d".repeat(300)}.ts`] }));
+	const noteRows = (answer: string) => [...answer.matchAll(/^note (\S+) \| .{200} \| \d+ (min|d) ago$/gm)].map(([, id]) => id);
+	const alone = await ask([], { query: "heron" }, same, undefined, all);
+	assert.match(alone, /\nProject notes, 5 matches, top 3:\n/);
+	assert.deepEqual(noteRows(alone), [ids[3], ids[1], ids[4]]);
+
+	const entries = Array.from({ length: 5 }, (_, at) => result(at + 1, "bash", `${"z".repeat(250)} heron ${"z".repeat(250)}\n`.repeat(4)));
+	const both = await ask(entries, { query: "heron" }, same, undefined, all);
+	assert.ok(both.length <= 8900 && both.length > 8800, `${both.length}`);
+	assert.ok(both.includes(alone.slice(alone.indexOf("\nProject notes"), alone.indexOf("\nRead:"))), "the same note rows");
+	assert.match(both.split("\n").at(-1) as string, /^Read: acm_recall\({"id":\d}\) \| acm_recall\({"note":"\S+"}\)$/);
+
+	const word = "w".repeat(1000);
+	for (let at = 0; at < 3; at++) await add(`${"y".repeat(250)}${word}${"y".repeat(250)}\n`.repeat(4) + at);
+	const large = await ask([result(1, "bash", `${word}\n`.repeat(9))], { query: word }, same, undefined, all);
+	assert.ok(large.length <= 8900, `${large.length}`);
+	assert.equal(large.match(/^note /gm)?.length, 3);
+	assert.match(large, /\nRead: .*"note"[^\n]*$/);
+});
+
+test("acm_recall: a note whose time is over is there until garbage collection", async (t) => {
+	const { add, use, all } = project(t);
+	const id = await add("The heron.", { ttlDays: 0 });
+	assert.ok((await ask([], { query: "heron" }, same, undefined, all)).includes(id));
+	await use("acm_collect_garbage", { apply: true });
+	assert.equal(await ask([], { query: "heron" }, same, undefined, all), nothing);
+});
+
+test("acm_recall: a hidden value in a note is out before each cut", async (t) => {
+	const { add, all } = project(t);
+	const clean = (text: string) => text.replaceAll(VALUE, "[sec:K]");
+	const id = await add(`${VALUE}${"b".repeat(190)} heron ${"b".repeat(190)}${VALUE}`, { files: [`${"d".repeat(190)}${VALUE}`] });
+	for (const args of [{ query: "heron" }, { note: id }, { note: id, offset: 3 }, { note: id, pattern: "heron" }]) {
+		const answer = await ask([], args, clean, undefined, all);
+		assert.match(answer, /\[sec:K/, JSON.stringify(args));
+		for (let at = 0; at + 6 <= VALUE.length; at++) assert.ok(!answer.includes(VALUE.slice(at, at + 6)), answer);
+	}
+});
+
+test("acm_recall: a place without notes: no new line for a query, and the reason for a read", async (t) => {
+	for (const [options, reason] of [[{ git: false }, "the folder is not in a git repository"], [{ env: "ssh:other" }, "the folder is on another machine"]] as const) {
+		const { all } = project(t, options);
+		assert.equal(await ask([], { query: "heron" }, same, undefined, all), nothing);
+		assert.equal(await ask([], { note: "x" }, same, undefined, all), `[acm] Project notes are not available here: ${reason}.`);
+	}
+});
+
+test("acm_recall: a broken or locked file of notes gives 1 line, and the other hits stay", async (t) => {
+	const { add, all, file, root } = project(t);
+	await add("The heron.");
+	const query = () => ask([result(1, "bash", "a heron")], { query: "heron" }, same, undefined, all);
+	const good = await query();
+	const own = good.slice(0, good.indexOf("\nProject notes"));
+	assert.match(own, /\n {3}0: a heron$/);
+
+	const lock = new DatabaseSync(file);
+	lock.exec("BEGIN EXCLUSIVE");
+	const from = Date.now();
+	const locked = await query();
+	t.diagnostic(`1 query during a lock that does not end: ${(Date.now() - from) / 1000} s`);
+	lock.exec("COMMIT");
+	lock.close();
+	const line = `Project notes: not readable (${file} is locked or broken).`;
+	assert.equal(locked, `${own}\n${line}\nRead: acm_recall({"id":1})`);
+	assert.equal(await query(), good);
+
+	rmSync(join(root, ".pi"), { recursive: true });
+	mkdirSync(join(root, ".pi"));
+	writeFileSync(file, "no database ".repeat(1000));
+	assert.equal(await query(), locked);
+	assert.equal(await ask([], { note: "x" }, same, undefined, all), line);
+});
+
+test("acm_recall: the time for 200 notes", async (t) => {
+	const { add, all } = project(t);
+	for (let at = 0; at < 200; at++) await add(`Heron ${at} ${"text ".repeat(100)}`);
+	const time = async (notes?: typeof all) => {
+		const times = [];
+		for (let run = 0; run < 9; run++) {
+			const from = performance.now();
+			await ask([], { query: "heron" }, same, undefined, notes);
+			times.push(performance.now() - from);
+		}
+		return times.sort((a, b) => a - b)[4];
+	};
+	const [without, more] = [await time(), await time(all)];
+	t.diagnostic(`without notes ${without.toFixed(1)} ms, with 200 notes ${more.toFixed(1)} ms`);
+	assert.ok(more - without < 50, `${more - without} ms more`);
 });

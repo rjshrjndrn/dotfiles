@@ -22,11 +22,12 @@ export default defineFacet((host) => {
 	contribute(host, extPlugin.id("ports"), (self) => {
 		const plugins = self.registry(HarnessPlugins);
 		const runtime = self.registry(WorkerRuntime);
+		const project = notes(self);
 		const ports: Record<string, (name: string) => Extension> = {
 			intent: (name) => intent(name, () => plugins.value.values()),
 			todo,
 			"skill-filter": skillFilter,
-			acm: (name) => acm(name, recall(withoutSecrets, () => runtime.value?.dir), undefined, notes(self)),
+			acm: (name) => acm(name, recall(withoutSecrets, () => runtime.value?.dir, undefined, project.all), undefined, project),
 			sec,
 			lsp: (name) => lsp(name, self, withoutSecrets),
 			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches), cleanStart),

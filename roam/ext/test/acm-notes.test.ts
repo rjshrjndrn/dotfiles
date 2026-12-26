@@ -11,6 +11,7 @@ import * as search from "../../../pi/.pi/agent/acm-lib/session-search.ts";
 import { acm } from "../src/acm.ts";
 import { recall } from "../src/acm-recall.ts";
 import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
+import { project } from "./project.ts";
 
 // biome-ignore-start lint/suspicious/noExplicitAny: Roam's values as plain data
 type Client = Pick<Awaited<ReturnType<typeof open>>, "say" | "results">;
@@ -307,7 +308,7 @@ test("acm notes: a file that is broken does not stop a request, and the next one
 	const a = await x.session(root);
 	const kinds = async () => (await a.history()).filter(({ kind }) => kind === BRIEFING).length;
 	const { answer, notes } = await x.call(a, "acm_save_memory", { note: "x" });
-	assert.ok(answer.includes(`Error: ${file} is locked or broken.`), answer);
+	assert.ok(answer.includes(`Error: ${file} is locked or broken`), answer);
 	for (const note of notes) assert.doesNotMatch(note, /Project Memory/);
 	assert.match(x.log(), /roam\/ext acm: .*memory\.db is locked or broken/);
 	assert.equal(readFileSync(file, "utf8"), "no database ".repeat(1000));
@@ -341,4 +342,17 @@ test("acm notes: a model that cannot see them gets no entry", async () => {
 		assert.ok(await beforeRequest({ messages: [] }, api, {}));
 		assert.equal(frozen, times);
 	}
+});
+
+test("acm notes: the model finds an old note with acm_recall", async (t) => {
+	const root = repo(t);
+	await pi(root, (bridge) => bridge.saveUserNote("The heron has port 8080."));
+	const [{ id }] = await pi(root, (bridge) => bridge.getUserNotes());
+	const x = await start(t, { script: [callAnswer("acm_recall", { query: "heron" }), callAnswer("acm_recall", { note: id }), "done"] });
+	const a = await x.session(root);
+	await a.say("start");
+	const [found, read] = (await a.results()).map(textOf);
+	assert.ok(found.includes(`\nProject notes, 1 match, top 1:\nnote ${id} | 0 min ago\n   0: The heron has port 8080.\nRead: acm_recall({"note":"${id}"})`), found);
+	assert.equal(read, "[characters 0 to 24 of 24]\nThe heron has port 8080.");
+	assert.equal(x.log(), "");
 });

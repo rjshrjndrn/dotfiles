@@ -13,7 +13,7 @@ type Args = { note: string; files?: string[]; ttlDays?: number; query?: string; 
 const OPEN_MS = 1000;
 const LISTED = 20;
 
-export function notes(self: Pick<StoreSelf, "registry">) {
+export function notes(self: Pick<StoreSelf, "registry">, load = library) {
 	const harness = self.registry(SessionHarness);
 	const runtime = self.registry(WorkerRuntime);
 
@@ -23,22 +23,24 @@ export function notes(self: Pick<StoreSelf, "registry">) {
 		const env = location && (await harness.value?.env(location, context));
 		if (!env) return "this conversation has no folder";
 		if (env.id !== "node:local") return "the folder is on another machine";
-		const { detectRepoRootUncached, detectWorktreeRoot } = library("acm-lib/git-root.ts") as typeof Git;
+		const { detectRepoRootUncached, detectWorktreeRoot } = load("acm-lib/git-root.ts") as typeof Git;
 		const gitRoot = detectRepoRootUncached(env.cwd);
 		if (!gitRoot) return "the folder is not in a git repository";
-		const found = new (library("acm-lib/project-memory-bridge.ts") as typeof Memory).ProjectMemoryBridge({});
+		const found = new (load("acm-lib/project-memory-bridge.ts") as typeof Memory).ProjectMemoryBridge({});
 		found.setWorktreeRoot(detectWorktreeRoot(env.cwd) ?? gitRoot);
 		// The library waits for a lock only after its first command, so 2 opens of a new file at the same time can fail.
 		for (const end = Date.now() + OPEN_MS; ; await new Promise((resolve) => setTimeout(resolve, 50))) {
 			await found.onSessionStart({ sessionId: String(runtime.value?.session), cwd: env.cwd, gitRoot });
 			if (found.isReady()) return found;
-			if (Date.now() > end) throw new Error(`${gitRoot}/.pi/memory.db is locked or broken.`);
+			if (Date.now() > end) throw new Error(`${gitRoot}/.pi/memory.db is locked or broken`);
 		}
 	}
-	async function use(api: Api, context: Context, work: (store: Memory.ProjectMemoryBridge) => Promise<string>, none: (reason: string) => string) {
+	async function use<T>(api: Api, context: Context, work: (store: Memory.ProjectMemoryBridge) => Promise<T>) {
 		const found = await store(api, context);
-		return typeof found === "string" ? none(found) : work(found).finally(() => found.onSessionShutdown());
+		return typeof found === "string" ? { reason: `Project notes are not available here: ${found}.` } : { result: await work(found).finally(() => found.onSessionShutdown()) };
 	}
+	/** All notes, the newest first, or the reason that there are none. */
+	const all = (api: Api, context: Context) => use(api, context, (found) => found.getUserNotes());
 
 	const tool = (name: string, description: string, parameters: object, work: (store: Memory.ProjectMemoryBridge, args: Args) => Promise<string>) =>
 		defineTool({
@@ -46,8 +48,8 @@ export function notes(self: Pick<StoreSelf, "registry">) {
 			description,
 			parameters: { type: "object", ...parameters },
 			execute: async (args: Args, api: Api, context: Context) => {
-				const text = await use(api, context, (found) => work(found, args), (reason) => `Project notes are not available here: ${reason}.`);
-				return { output: [{ type: "text", text: `[acm] ${text}` }] };
+				const { result, reason } = await use(api, context, (found) => work(found, args));
+				return { output: [{ type: "text", text: `[acm] ${result ?? reason}` }] };
 			},
 		} as never);
 
@@ -91,11 +93,11 @@ export function notes(self: Pick<StoreSelf, "registry">) {
 	/** Writes the notes of now as an entry, so that a later note does not change the requests of this conversation. After an error there is none: the next request tries again. */
 	async function freeze(api: Api, context: Context) {
 		try {
-			const text = await use(api, context, (found) => found.formatSessionBriefing(), () => "");
+			const { result: text = "" } = await use(api, context, (found) => found.formatSessionBriefing());
 			await (await harness.value?.durable.conversation(api.conversationId, context))?.submit({ type: "write", entry: { kind: `${KIND}briefing`, data: { text } } }, context);
 		} catch (error) {
 			tell("acm", error);
 		}
 	}
-	return { tools, freeze };
+	return { tools, freeze, all };
 }

@@ -1,5 +1,5 @@
 // acm_recall: finds or reads the text of this branch, also what a slide or a compaction took out of the request, and
-// the text of the other sessions of this Roam.
+// the text of the other sessions of this Roam and of the project notes.
 import { readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,14 +8,17 @@ import type { Context } from "@earendil-works/pi-roam/v1";
 import type { HookApi, ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import type * as Search from "../../../pi/.pi/agent/acm-lib/session-search.ts";
+import type { notes } from "./acm-notes.ts";
 import { border, KIND, type Message, textIn } from "./acm-view.ts";
 import { library } from "./user.ts";
 
-type Args = { query?: string; session?: string; id?: number; pattern?: string; offset?: number; limit?: number };
+type Args = { query?: string; session?: string; note?: string; id?: number; pattern?: string; offset?: number; limit?: number };
 /** The most characters of 1 answer. With its first line, a read is less than a result that is cut. */
 const PAGE = 8900;
 const AROUND = 200;
-const [HITS, PLACES] = [5, 3];
+const [HITS, PLACES, NOTES] = [5, 3, 3];
+/** The most characters of 1 note in a list, so that a very long word leaves room for the last line. */
+const NOTE = 2000;
 const SESSIONS = 50;
 
 const plain = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -110,7 +113,18 @@ function ago(ms: number) {
  * `clean`: the text without secrets. It must come before each cut: `sec` does not know a part of a value.
  * `dir`: the folder of this session.
  */
-export function recall(clean: (text: string) => string, dir: () => string | undefined, { scoreHit } = library("acm-lib/session-search.ts") as typeof Search) {
+export function recall(clean: (text: string) => string, dir: () => string | undefined, { scoreHit } = library("acm-lib/session-search.ts") as typeof Search, notesOf?: ReturnType<typeof notes>["all"]) {
+	/** The project notes. `reason`: why this place has none. `fault`: an error. */
+	async function project(api: ToolExecutionApi, context: Context): Promise<{ list: { id: string; files: string; text: string; at: number }[]; reason?: string; fault?: string }> {
+		try {
+			const { result = [], reason } = (await notesOf?.(api, context)) ?? {};
+			const list = result.map(({ id, summary, keyTerms, files, timestamp }) => ({ id, files: files.join(", "), text: [summary || keyTerms, ...files].join("\n"), at: timestamp }));
+			return { list, reason: reason && `[acm] ${reason}` };
+		} catch (error) {
+			return { list: [], fault: `Project notes: not readable (${(error as Error).message}).` };
+		}
+	}
+
 	async function search(query: string, api: ToolExecutionApi, context: Context) {
 		const now = Date.now();
 		const own = basename(dir() ?? "");
@@ -155,24 +169,33 @@ export function recall(clean: (text: string) => string, dir: () => string | unde
 				rate(entry, `session ${name}${kin}`, name);
 			}
 		}
-		if (top.length === 0) return `[acm recall] No match in the ${seen.size} entries of this session${others ? ` and in ${others} other sessions` : ""}. Try other words.${fault}`;
+		const { list, fault: unread } = await project(api, context);
+		if (unread) fault += `\n${unread}`;
+		const rated = list.map((note) => ({ ...note, score: scoreHit(query, note.text, "user", "", note.at, now) })).filter(({ score }) => score > 0);
+		const best = rated.sort((a, b) => b.score - a.score).slice(0, NOTES);
 		const words = new RegExp(query.trim().split(/\s+/).map(plain).join("|"), "gi");
-		const rows = top.map(({ id, place, who, text, at }, index) => {
+		const row = (start: string, who: string, text: string, at: number) => {
 			const name = clean(who);
 			const around = [...places(clean(text), words)].slice(0, PLACES).map((line) => `   ${line}`);
-			return `#${index + 1} ${place} | id ${id} | ${name.slice(0, border(name, AROUND))} | ${ago(now - at)}\n${around.join("")}`;
-		});
-		const answer = `[acm recall] ${matches} match${matches === 1 ? "" : "es"} in ${found.size} session${found.size === 1 ? "" : "s"}, top ${top.length}:\n${rows.join("")}`.trimEnd();
-		const reads = [top.find(({ session }) => !session), top.find(({ session }) => session)].flatMap((hit) => (hit ? [`acm_recall(${JSON.stringify({ session: hit.session, id: hit.id })})`] : []));
-		const last = `${fault}\nRead: ${reads.join(" | ")}`;
+			return `${start} | ${name && `${name.slice(0, border(name, AROUND))} | `}${ago(now - at)}\n${around.join("")}`;
+		};
+		const count = (matches: number) => `${matches} match${matches === 1 ? "" : "es"}`;
+		const rows = top.map(({ id, place, who, text, at }, index) => row(`#${index + 1} ${place} | id ${id}`, who, text, at));
+		const none = `[acm recall] No match in the ${seen.size} entries of this session${others ? ` and in ${others} other sessions` : ""}. Try other words.`;
+		const answer = top.length === 0 ? none : `[acm recall] ${count(matches)} in ${found.size} session${found.size === 1 ? "" : "s"}, top ${top.length}:\n${rows.join("")}`.trimEnd();
+		const noteRows = best.map(({ id, files, text, at }) => row(`note ${id}`, files, text, at)).map((text) => `\n${text.slice(0, border(text, NOTE)).trimEnd()}`);
+		if (best.length > 0) fault += `\nProject notes, ${count(rated.length)}, top ${best.length}:${noteRows.join("")}`;
+		const reads = [top.find(({ session }) => !session), top.find(({ session }) => session)].flatMap((hit) => (hit ? [{ session: hit.session, id: hit.id }] : []));
+		const reading = [...reads, ...best.slice(0, 1).map(({ id }) => ({ note: id }))].map((args) => `acm_recall(${JSON.stringify(args)})`);
+		const last = `${fault}${reading.length > 0 ? `\nRead: ${reading.join(" | ")}` : ""}`;
 		return answer.slice(0, border(answer, PAGE - last.length)) + last;
 	}
 
 	return defineTool({
 		name: "acm_recall",
 		description:
-			"Find old text of this conversation, also what is no longer in your context, and of older sessions. Give `query`: key words, not a sentence. " +
-			"Or read 1 entry by its `id` (and its `session`, if the answer names one): give `pattern` (plain text) for the places that have it, or `offset` and `limit` (characters).",
+			"Find old text of this conversation, also what is no longer in your context, of older sessions and of all project notes. Give `query`: key words, not a sentence. " +
+			"Or read 1 entry by its `id` (and its `session`, if the answer names one), or 1 project note by `note`: give `pattern` (plain text) for the places that have it, or `offset` and `limit` (characters).",
 		direct: true,
 		// In the result of a script, the next search would find this answer.
 		callers: ["model"],
@@ -181,6 +204,7 @@ export function recall(clean: (text: string) => string, dir: () => string | unde
 			properties: {
 				query: { type: "string", minLength: 1, maxLength: 1000 },
 				session: { type: "string" },
+				note: { type: "string", minLength: 1 },
 				id: { type: "integer" },
 				pattern: { type: "string", minLength: 1 },
 				offset: { type: "integer", minimum: 0 },
@@ -188,19 +212,27 @@ export function recall(clean: (text: string) => string, dir: () => string | unde
 				limit: { type: "integer", minimum: 2, maximum: PAGE },
 			},
 		},
-		execute: async ({ query, session, id, pattern, offset = 0, limit = PAGE }: Args, api: ToolExecutionApi, context: Context) => {
+		execute: async ({ query, session, note, id, pattern, offset = 0, limit = PAGE }: Args, api: ToolExecutionApi, context: Context) => {
 			const say = (text: string, isError = false) => ({ isError, output: [{ type: "text", text }] });
+			const show = (raw: string) => {
+				const text = clean(raw);
+				if (pattern) return say(find(text, pattern));
+				const from = border(text, offset);
+				const to = border(text, Math.min(from + limit, text.length));
+				return say(`[characters ${from} to ${to} of ${text.length}]\n${text.slice(from, to)}`);
+			};
+			if (note !== undefined) {
+				const { list, reason, fault } = await project(api, context);
+				const found = list.find(({ id }) => id === note);
+				return found ? show(found.text) : say(reason ?? fault ?? `No note ${note}. A deleted note is gone.`, true);
+			}
 			if (id === undefined) return query ? say(await search(query, api, context)) : say("Give `query` or `id`.", true);
 			const [old] = session === undefined ? [] : otherSessions(dir(), "e.id = ?", id, session);
 			if (session !== undefined && !old) return say("This session is not on this Roam now.", true);
 			if (old?.fault) return say(old.fault, true);
 			const model = (old ? old.entries[0] : await entryOf(id, api, context))?.model;
 			if (!model?.length) return say(`This ${old ? "session" : "branch"} has no entry ${id} with a message.`, true);
-			const text = clean(model.map(textIn).join("\n"));
-			if (pattern) return say(find(text, pattern));
-			const from = border(text, offset);
-			const to = border(text, Math.min(from + limit, text.length));
-			return say(`[characters ${from} to ${to} of ${text.length}]\n${text.slice(from, to)}`);
+			return show(model.map(textIn).join("\n"));
 		},
 	} as never);
 }
