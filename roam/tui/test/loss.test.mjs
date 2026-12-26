@@ -97,6 +97,31 @@ test("Enter in the cut: refused, the text stays, and Roam gets nothing", async (
 	await new Promise((r) => setTimeout(r, 200));
 	assert.deepEqual([s.typed(), s.count(UNCONFIRMED), await s.onRoam()], ["in the wait", 0, []]);
 });
+const REFUSED = "There was no connection to Roam: the last Enter or key did nothing.";
+const EXPORT = "Not in pi-roam yet: /export";
+test("a refusal before the new attach is on the new screen too, 1 time, and not after the next one", async (t) => {
+	let s;
+	// The new screen starts here, before pi-roam tells "Connected again.".
+	const early = (api) => api.on("session_start", () => s?.enter("/export"));
+	s = await open(t, ["ONE"], { factories: [early] });
+	const after = () => s.notices.slice(s.notices.findLastIndex((text) => text === AGAIN) + 1);
+	s.proxy.refuse = true;
+	s.proxy.cut();
+	await s.lost();
+	for (const n of [1, 2, 3, 4, 5]) await s.session.prompt(`text ${n}`);
+	s.editor.onEscape = () => {};
+	s.editor.onEscape();
+	await s.enter("/tree words");
+	assert.deepEqual(s.notices.slice(-7), [...Array(6).fill("No connection to Roam."), "/tree takes no words."], "at once");
+	s.proxy.refuse = false;
+	await s.again();
+	assert.deepEqual(after(), [REFUSED, "/tree takes no words.", EXPORT]);
+	assert.equal(s.count(EXPORT), 1);
+	s.proxy.cut();
+	await s.again(2);
+	assert.deepEqual(after(), [EXPORT]);
+	assert.deepEqual(await s.onRoam(), []);
+});
 test("a token that Roam does not accept after the cut: the loop ends with today's text", async (t) => {
 	const s = await open(t, ["ONE"]);
 	s.proxy.expired = true;

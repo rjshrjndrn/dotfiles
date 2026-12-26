@@ -4,7 +4,7 @@ import { actions } from "./actions.mjs";
 import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
 import { inTime } from "./connection.mjs";
-import { apply, CHANGES, EXTENSION, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
+import { apply, CHANGES, EXTENSION, NO_LINK, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
 import { Images } from "./images.mjs";
 import { Labels, roamNames } from "./mentions.mjs";
 import { clean, historyEnd, messagesOf, short } from "./mirror.mjs";
@@ -45,7 +45,16 @@ async function read(link) {
 /** `extensions`: files of extensions of pi. `hideThinkingBlock`: see pi-dir.mjs. */
 export async function createTerminal({ link, cwd, agentDir, extensionFactories = [], extensions = [], hideThinkingBlock }) {
 	let ui;
-	const notice = (text) => void ui?.notify(clean(text), "warning");
+	/** Notices for the screen of the next attach: it clears the old one. */
+	const late = [];
+	const later = (text) => late.push(text);
+	/** "cut" after a loss, "attach" while the new screen comes, then "". Until then, a refusal must come again, 1 time. */
+	let away = "";
+	const notice = (text) => {
+		const then = [NO_LINK, CHANGES].includes(text) ? "There was no connection to Roam: the last Enter or key did nothing." : text;
+		if (away && !late.includes(then)) later(then);
+		if (away !== "attach") ui?.notify(clean(text), "warning");
+	};
 	const told = new Set();
 	/** For what an extension does again and again. */
 	const once = (text) => {
@@ -54,9 +63,6 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	};
 	const unanswered = new Map();
 	const back = [];
-	/** Notices of commands that a loss cut off. A new attach clears the screen, so they come after it. */
-	const late = [];
-	const later = (text) => late.push(text);
 	/** The unconfirmed texts in the editor. An Enter that the user typed for a menu or a draft must not send them. */
 	const held = {
 		...{ count: 0, armed: false, round: 0 },
@@ -308,6 +314,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			agent.end();
 			editor?.closeList();
 			notice("The connection to Roam is lost. Trying again.");
+			away = "cut";
 		},
 		/** The new screen after a loss, from what `read` gave. Only the editor text stays. */
 		async show(screen) {
@@ -318,7 +325,9 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			back.push(...lost.map(({ text }) => text));
 			for (const { mentions } of lost) labels.add(...mentions);
 			held.set(held.count + lost.length);
+			away = "attach";
 			await newSession();
+			away = "";
 			notice("Connected again.");
 			for (const text of late.splice(0)) notice(text);
 			const look = "They can still come. Look in the session before you send them again.";

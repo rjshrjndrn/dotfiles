@@ -189,7 +189,8 @@ network; see "a cut: the notice" "The connection to Roam is lost. Trying again."
 key ' grows' Enter; see "Enter in the cut: refused" "No connection to Roam."
 until_ok typed 'my draft grows'; result $? "Enter in the cut: the text is in the editor" 20
 peer send "sent in the cut"; until_ok peer idle
-network; see "a new attach: the notice" "Connected again."
+network; gone "a new attach" "Trying again."; see "a new attach: the notice" "Connected again."
+see "a new attach: it says again why the Enter did nothing" "the last Enter or key did nothing."
 see "a new attach: the prompt of the cut is there" " sent in the cut"
 until_ok typed 'my draft grows'; result $? "a new attach: the draft is in the editor" 20
 gone "a new attach: idle" "Working"
@@ -202,6 +203,7 @@ again "the next cut"
 key Up; until_ok typed 'my draft grows'; result $? "Up shows a prompt from before the cut" 20
 key C-g; sleep 0.5; network; sleep 0.5; network # the editor is open for 3 s
 until_ok typed 'my draft grows from outside'; result $? "a cut in the external editor: its text comes back" 20
+gone "a cut in the external editor: the new attach" "Trying again."; see "a cut in the external editor: the notice" "Connected again."
 key Enter; until_ok peer said 'my draft grows from outside'; result $? "a cut in the external editor: the next Enter comes to Roam" 20
 until_ok peer idle; gone "idle before the lost answer" "Working"
 
