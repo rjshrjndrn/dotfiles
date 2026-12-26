@@ -167,7 +167,7 @@ export class Summaries {
 	}
 	async #run({ id, to }: Question, durable: Harness, context: Context): Promise<End> {
 		// In the background, the call is no run: a send does not wait for it, and a Stop does not end it.
-		const options = { ownership: { kind: "conversation" }, conversationId: to, background: true, abandonOnRestart: true } as const;
+		const options = { ownership: { kind: "conversation" }, conversationId: to, background: true } as const;
 		const task = await durable.commit((tx) => tx.createTask(this.#task, { id }, options), context);
 		durable.resume();
 		const { state } = await durable.waitForTask(task, context);

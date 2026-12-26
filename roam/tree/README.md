@@ -14,9 +14,13 @@ After a select in `/tree`, the terminal asks pi's question: no summary, a summar
 the call with the model and the key of the branch that you go to.
 
 - **You can write and send during the call.** But if you send, the summary does not come. A run on the branch, a newer
-  move, an error, and 120 s without an answer do the same. Each time, a notice tells why.
+  move, an error, and 120 s without an answer do the same. A notice tells why. After a stop of the session on Roam, it
+  only tells that Roam has no result.
+- **After a lost connection,** a question without an answer comes again. It does not come if another client moved the
+  session, or if the server has no plugin now: a notice tells it.
 - **Esc** cancels the call, if no run is active. At the last moment, Esc can be too late, and the summary comes.
 - **A long branch:** only its newest part goes to the model, as much as the model can take.
+- **No size limit:** a very long summary goes to the model as it is, as in pi.
 - **Cost:** the footer counts a summary that comes. A call without a summary can also cost, but only Roam counts it.
 - **The web page** shows the summary as a message from "Someone", with all the text that the model gets.
 - **If you close the terminal during the call,** no notice comes. The summary can still come.
