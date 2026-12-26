@@ -115,6 +115,7 @@ you this option. You need the right of an editor.
 - A command during the call for a branch summary ends that call, as a message does.
 - In a run, the entry waits for the end of the present tool call. **After a Stop, only the screen of the person who ran the
   command shows its output.** The model and the other clients get it with your next prompt.
+- After `/tree` during a command, its output stays on the branch where it started. `/fork`, `/new` and `/resume` stop it.
 - A lost connection stops the command. The terminal never runs it again: look at what it did.
 - The session keeps the last 50 KB or 2000 lines, also of `!!command`. Each terminal on the session shows both.
 - `$SEC_NAME` works as in `bash`, and the value is hidden. A value that you type in the command itself runs as typed, but the

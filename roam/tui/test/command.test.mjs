@@ -1,7 +1,7 @@
 // `!command` at the editor of a terminal: what never runs, and why.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { open } from "./live.mjs";
 import { attach } from "../src/link.mjs";
 import { requestsOf, TREE } from "./fixture.ts";
-import { openTerminal, select, until } from "./terminal.mjs";
+import { fork, openTerminal, select, until } from "./terminal.mjs";
 
 const PART = fileURLToPath(new URL("../../ext/terminal/shell.ts", import.meta.url));
 const EXT = fileURLToPath(new URL("../../ext/", import.meta.url));
@@ -259,4 +259,68 @@ test("the summary of a branch: the call has no rule for <next>, and there is no 
 	const { data } = (await s.peer.history()).at(-1) ?? {};
 	assert.equal(s.agent.next, undefined);
 	assert.ok(!JSON.stringify(data ?? "").includes("<next>"));
+});
+
+/** A real command of the person that waits for the file `go`: [its end, what lets it go]. */
+async function waits(t, s, words) {
+	const go = join(tmpdir(), `roam-go-${randomUUID()}`);
+	t.after(() => rmSync(go, { force: true }));
+	const command = `echo ${words}; until [ -e ${go} ]; do sleep 0.05; done; echo END`;
+	const { operations } = await s.session.extensionRunner.emitUserBash({ type: "user_bash", command, excludeFromContext: false, cwd: "" });
+	let live = "";
+	const end = s.session.executeBash(command, (text) => (live += text), { operations }).catch((error) => error.message);
+	await until("the start", () => live);
+	return { end, go: () => writeFileSync(go, "") };
+}
+const rolesOf = (s) => s.sessionManager.buildSessionContext().messages.map(({ role }) => role);
+/** The commands of a branch that Roam has: [the output, a stop]. */
+const shells = async (branch) => (await branch.history()).filter(({ kind }) => kind === "roamtui.ext.shell").map(({ data }) => [data.output, data.cancelled]);
+test("!command in a compaction: an end in it and a start in it, each entry comes 1 time, and the model sees both", async (t) => {
+	const s = await open(t, ["ONE", "TWO", "THREE", "FOUR"], { plugins: [EXT], extensions: [PART], compactMs: 4000 });
+	for (const text of ["a", `long ${"y ".repeat(60000)}`, "b"]) await s.session.prompt(text);
+	const early = await waits(t, s, "EARLY");
+	const compacts = s.peer.branch(s.peer.main()).compact();
+	await until("the compaction", () => s.agent.compaction !== undefined);
+	early.go();
+	await early.end;
+	const late = await waits(t, s, "LATE");
+	assert.ok(s.agent.compaction !== undefined);
+	await compacts;
+	await until("the end of the compaction", () => s.agent.compaction === undefined);
+	late.go();
+	await late.end;
+	const kinds = (await s.peer.history()).map(({ kind }) => kind).filter((kind) => /compaction|shell/.test(kind));
+	assert.deepEqual(kinds, ["roamtui.ext.shell", "pi.compaction", "roamtui.ext.shell"]);
+	await until("the screen", () => rolesOf(s).at(-1) === "bashExecution");
+	assert.equal(rolesOf(s).filter((role) => role === "bashExecution").length, 2);
+	await s.session.prompt("next");
+	const last = requestsOf(s.roam).at(-1);
+	assert.deepEqual(["EARLY", "LATE"].map((word) => last.split(`Ran \`echo ${word}`).length - 1), [1, 1]);
+});
+test("!command during a move to another branch: its entry stays on the branch where it began", async (t) => {
+	const s = await open(t, ["ONE", "TWO", "THREE"], { plugins: [TREE, EXT], extensions: [PART] });
+	await until("the plugin", () => s.agent.hasTree);
+	for (const text of ["first", "second"]) await s.session.prompt(text);
+	const old = s.peer.main();
+	s.user.choose = () => "No summary";
+	const command = await waits(t, s, "BRANCH");
+	const at = s.sessionManager.getEntries().find(({ message }) => message?.role === "assistant").id;
+	assert.equal((await select(s.session, at)).cancelled, false);
+	command.go();
+	assert.equal((await command.end).output, "BRANCH\nEND\n");
+	assert.notEqual(s.peer.main(), old);
+	assert.deepEqual([await shells(s.peer.branch(old)), await shells(s.peer.branch(s.peer.main())), rolesOf(s)], [[["BRANCH\nEND\n", false]], [], ["user", "assistant"]]);
+	await s.session.prompt("next");
+	assert.ok(!requestsOf(s.roam).at(-1).includes("BRANCH"));
+});
+test("!command during /fork: it stops, the first session gets its entry, and the copy does not", async (t) => {
+	const s = await open(t, ["ONE", "TWO", "THREE"], { plugins: [TREE, EXT], extensions: [PART] });
+	await until("the fork", () => s.live.link.hasFork());
+	for (const text of ["first", "second"]) await s.session.prompt(text);
+	const command = await waits(t, s, "FORK");
+	assert.equal((await fork(s, s.session.getUserMessagesForForking().at(-1).entryId)).cancelled, false);
+	assert.equal((await command.end).cancelled, true);
+	command.go();
+	await until("the entry", async () => (await shells(s.peer)).length > 0);
+	assert.deepEqual([await shells(s.peer), rolesOf(s)], [[["FORK\n", true]], ["user", "assistant"]]);
 });

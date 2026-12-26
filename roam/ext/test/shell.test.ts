@@ -11,10 +11,11 @@ import { attach } from "../../tui/src/link.mjs";
 import { startProxy } from "../../tui/test/proxy.mjs";
 import { requestsOf, slowTool } from "../../tui/test/fixture.ts";
 import { openTerminal } from "../../tui/test/terminal.mjs";
+import { Shell } from "../contract.ts";
 import { shell as worker } from "../src/shell.ts";
 import shell from "../terminal/shell.ts";
 import { copyOfExt, EXT, open, textOf, until } from "./open.ts";
-import { PROVE, secretsOf, sha } from "./secrets.ts";
+import { hostOf, PROVE, secretsOf, sha } from "./secrets.ts";
 
 const V = "hunter2-FAKE-9f8e7d6c5b4a";
 const PART = fileURLToPath(new URL("../terminal/shell.ts", import.meta.url));
@@ -46,6 +47,7 @@ async function start(t: TestContext, { script = ["ONE", "TWO"], role, plugins = 
 			const text = typed.trim();
 			const excludeFromContext = text.startsWith("!!");
 			const command = text.slice(excludeFromContext ? 2 : 1).trim();
+			if (!text) return;
 			if (!text.startsWith("!") || !command) return void prompts.push(text);
 			Object.assign(box, { text: "", result: undefined, error: undefined });
 			const { session } = terminal;
@@ -64,11 +66,18 @@ async function start(t: TestContext, { script = ["ONE", "TWO"], role, plugins = 
 			await done;
 			return box;
 		};
+		/** Real keys, with no wait between them. It ends with the last command. */
+		const press = async (...keys: string[]) => {
+			const all: Promise<void>[] = [];
+			terminal.editor.onSubmit = (own: string) => void all.push(run(own));
+			for (const key of keys) terminal.editor.handleInput(key);
+			await Promise.all(all);
+		};
 		const esc = () => {
 			terminal.editor.onEscape = () => void terminal.session.abort();
 			terminal.editor.onEscape();
 		};
-		return { ...terminal, get session() { return terminal.session; }, link, box, prompts, enter, esc, typed: terminal.typed };
+		return { ...terminal, get session() { return terminal.session; }, link, box, prompts, enter, press, esc, typed: terminal.typed };
 	};
 	const shells = async () => (await x.history()).filter(({ kind }) => kind === "roamtui.ext.shell");
 	const last = () => JSON.parse(requestsOf(x.roam).at(-1) as string) as any[];
@@ -212,6 +221,54 @@ test("!command with the value of a secret in its text: the command gets it, and 
 	const seen = [await x.history(), x.last(), other.events, other.session.messages, again.session.messages, s.box, s.notices, x.log()];
 	assert.deepEqual(seen.map((part) => JSON.stringify(part).includes(V)), seen.map(() => false));
 	assert.match(JSON.stringify(x.last()), /Ran `printf %s '\[sec:K\]'/);
+});
+
+test("!command: a raw call without the right does not run: the server refuses it, not only the client", async (t) => {
+	const x = await start(t);
+	/** A client that holds the remote. `sent` and `got`: its frames. */
+	const client = async (token: string) => {
+		const { host, socket } = await hostOf(x.roam, token);
+		t.after(() => socket.close());
+		const [sent, got] = [[] as Buffer[], [] as string[]];
+		const send = socket.send.bind(socket) as (...own: any[]) => void;
+		socket.send = ((...own: any[]) => (sent.push(Buffer.from(own[0])), send(...own))) as never;
+		socket.on("message", (data) => got.push(Buffer.from(data as ArrayBuffer).toString("latin1")));
+		const held: any = host.hold(Shell, { session: x.roam.session } as never, BACKGROUND_CONTEXT);
+		await until("the remote", () => held.state.value.kind === "live");
+		return { held, send, sent, got };
+	};
+	const call = { command: `echo X >> ${x.dir}/ran`, id: "raw", hidden: false };
+	const owner = await client(x.roam.token);
+	owner.sent.length = 0;
+	await owner.held.run(call, BACKGROUND_CONTEXT);
+	const frame = owner.sent.find((own) => own.includes("echo X"));
+	assert.ok(frame);
+	const replay = async (token: string) => {
+		const { send, got } = await client(token);
+		got.length = 0;
+		send(frame);
+		await until("the answer", () => /"error"|exitCode/.test(got.join()));
+		return got.join();
+	};
+	/** A new client: Roam ends the objects of all clients of this worker when it gets such a frame. */
+	const count = async () => (await (await x.on(x.roam.session)).history()).filter(({ kind }) => kind === "roamtui.ext.shell").length;
+	for (const role of ["viewer", "participant"] as const) {
+		assert.match(await replay(await x.roam.tokenOf(role)), /"error"/, role);
+		assert.deepEqual([runs(`${x.dir}/ran`), await count()], [1, 1]);
+	}
+	assert.match(await replay(x.roam.token), /exitCode/); // the same frame with the right
+	assert.deepEqual([runs(`${x.dir}/ran`), await count()], [2, 2]);
+});
+
+test("!command: 2 fast Enters give 1 run", async (t) => {
+	const x = await start(t);
+	const s = await x.screen();
+	const typed = [...`!echo X >> ${x.dir}/ran; sleep 0.5`];
+	await s.press(...typed, "\r", "\r");
+	assert.equal(runs(`${x.dir}/ran`), 1);
+	await s.press(...typed, "\r", ...typed, "\r"); // the same command again, while the first one runs
+	assert.match(s.box.error ?? "", /Another command runs/);
+	assert.deepEqual([runs(`${x.dir}/ran`), (await x.shells()).length, s.prompts], [2, 2, []]);
 });
 
 test("!command: very long and binary output", async (t) => {
