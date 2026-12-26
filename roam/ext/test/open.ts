@@ -60,7 +60,8 @@ export async function open(script: string[], plugins: string[] = [EXT], prepare 
 	process.env.EXT_SPY = file; // a worker is a process of the server, so it gets the variable
 	const roam = await startRoam(script, { plugins: [...plugins, SPY] });
 	prepare(join(dirname(roam.dataDir), "home"));
-	const seen = (): Seen[] => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
+	// The worker can be in the middle of the last line, so a line counts from its end.
+	const seen = (): Seen[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line)) : []);
 	const main = await client(roam);
 	const others: Awaited<ReturnType<typeof client>>[] = [];
 	return {
