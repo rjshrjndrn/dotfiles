@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { open } from "./live.mjs";
-import { TREE } from "./fixture.ts";
-import { until } from "./terminal.mjs";
+import { attach } from "../src/link.mjs";
+import { requestsOf, TREE } from "./fixture.ts";
+import { openTerminal, select, until } from "./terminal.mjs";
 
 const PART = fileURLToPath(new URL("../../ext/terminal/shell.ts", import.meta.url));
 const EXT = fileURLToPath(new URL("../../ext/", import.meta.url));
@@ -131,4 +132,110 @@ test("!command in a cut: it does not run, its text stays, and the new screen tel
 	s.proxy.refuse = false;
 	await s.again();
 	assert.deepEqual([s.typed(), s.count(NOTHING), s.notices.filter((text) => text.startsWith("Not run"))], ["!ls", 1, []]);
+});
+
+/** A session with "first" -> ONE -> "second" -> TWO, and a select of ONE in /tree. pi's question gets `answer`. */
+async function tree(t, answer, { one = "ONE", hang = false, ms = 0, ...options } = {}) {
+	const s = await open(t, [one, "TWO", "THREE"], { plugins: [TREE], extensions: [PART], ...options });
+	await until("the plugin", () => s.agent.hasTree);
+	for (const text of ["first", "second"]) await s.session.prompt(text);
+	s.roam.summary({ text: "S", hang, ms });
+	s.user.choose = answer;
+	s.events.length = 0;
+	const at = s.sessionManager.getEntries().find(({ message }) => message?.role === "assistant").id;
+	assert.equal((await select(s.session, at)).cancelled, false);
+	await until("the question", () => s.lists.length === 1);
+	return s;
+}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const JUST = "The command ended just now, so this Esc did nothing.";
+const CANCELLED = "No summary of the branch that you left: it was cancelled.";
+/** A command that runs until its stop; `end` gives its result. */
+async function long(s) {
+	const { promise, reject } = Promise.withResolvers();
+	let signal;
+	const exec = (_command, _cwd, options) => ({ signal } = options).signal.addEventListener("abort", () => reject(new Error("stopped"))) ?? promise;
+	const end = s.session.executeBash("x", undefined, { operations: { id: "x", exec } });
+	await until("the start", () => signal);
+	return { end };
+}
+test("Esc stops 1 thing: a command, then a compaction, then the run, then the summary of a branch", async (t) => {
+	const s = await tree(t, () => "Summarize", { hang: true });
+	const did = [];
+	let task = "task";
+	Object.defineProperty(s.agent, "compaction", { get: () => task });
+	s.agent.cancelCompaction = async () => void did.push("compaction");
+	s.editor.onEscape = () => did.push("run");
+	const esc = async () => {
+		s.editor.onEscape();
+		await pause(300);
+		return [...did.splice(0), ...s.notices.splice(0)];
+	};
+	await until("the call", () => s.agent.state.isStreaming === false && s.notices.some((text) => text.startsWith("Roam summarizes")));
+	s.notices.length = 0;
+	s.agent.state.isStreaming = true;
+	const { end } = await long(s);
+	assert.deepEqual([await esc(), (await end).cancelled], [[], true]);
+	assert.deepEqual(await esc(), [JUST]);
+	await pause(1000);
+	assert.deepEqual(await esc(), ["compaction"]);
+	task = undefined;
+	assert.deepEqual(await esc(), ["run"]);
+	s.agent.state.isStreaming = false;
+	assert.deepEqual(await esc(), [CANCELLED]);
+	assert.deepEqual(await esc(), ["run"], "pi's own Esc");
+});
+test("Esc just after the end of a !command does not cancel the summary of a branch", async (t) => {
+	const s = await tree(t, () => "Summarize", { hang: true });
+	const { end } = await long(s);
+	s.editor.onEscape = () => {};
+	s.editor.onEscape();
+	await end;
+	s.editor.onEscape();
+	await pause(500);
+	assert.deepEqual([s.count(JUST), s.count(CANCELLED)], [1, 0]);
+	await pause(600);
+	s.editor.onEscape();
+	await until("the end", () => s.count(CANCELLED) === 1);
+});
+test("a !command during the call for a summary: its entry is a new message, so no summary comes", async (t) => {
+	const s = await tree(t, () => "Summarize", { ms: 4000, plugins: [TREE, EXT], files: { "a.txt": "a" } });
+	const { operations } = await s.session.extensionRunner.emitUserBash({ type: "user_bash", command: "echo X", excludeFromContext: false, cwd: "" });
+	assert.equal((await s.session.executeBash("echo X", undefined, { operations })).output, "X\n");
+	await until("the notice", () => s.count("No summary of the branch that you left: the branch has a new message.") === 1);
+	assert.deepEqual(s.sessionManager.buildSessionContext().messages.map(({ role }) => role), ["user", "assistant", "bashExecution"]);
+});
+test("the question about a branch is open, or comes again after a cut: no !command and no grey text", async (t) => {
+	const held = { now: false };
+	const opened = ({ summary }) => {
+		const { isServed } = summary;
+		summary.isServed = () => (held.now ? undefined : isServed());
+	};
+	const s = await tree(t, () => new Promise(() => {}), { one: "ONE\n<next>run the tests</next>", opened });
+	const isGrey = () => {
+		s.type("");
+		return s.editor.render(80).join("").includes("\x1b[2m");
+	};
+	const refused = { got: [], left: "!ls", notice: "Not run: first answer the question about the branch that you left." };
+	assert.deepEqual([enter(s, "!ls"), isGrey()], [refused, false]);
+	held.now = true;
+	s.type("!ls");
+	s.proxy.cut();
+	await s.again();
+	assert.equal(s.typed(), "!ls");
+	assert.deepEqual([enter(s, "!ls"), isGrey()], [refused, false]);
+	s.user.choose = () => "No summary";
+	held.now = false;
+	await until("the end of the question", () => s.lists.length === 2 && isGrey());
+	assert.deepEqual(enter(s, "!ls").got, ["!ls"]);
+});
+test("the summary of a branch: the call has no rule for <next>, and there is no grey text after it", async (t) => {
+	const s = await tree(t, () => "Summarize", { one: "ONE\n<next>run the tests</next>", plugins: [TREE, EXT] });
+	await until("the summary", () => s.sessionManager.buildSessionContext().messages.at(-1).role === "branchSummary");
+	const [{ system, text }] = s.roam.summaries();
+	assert.match(requestsOf(s.roam).at(-1), /<next>/, "the agent has the rule");
+	assert.doesNotMatch(system + text, /<next>/);
+	const { data } = (await s.peer.history()).at(-1) ?? {};
+	assert.equal(s.agent.next, undefined);
+	assert.ok(!JSON.stringify(data ?? "").includes("<next>"));
 });

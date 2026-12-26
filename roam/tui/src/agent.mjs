@@ -493,10 +493,10 @@ export class RoamAgent {
 			this.#commandEnd = Date.now();
 		}
 	};
-	/** Esc: true if it was for a `!command`, also for one that ended before the person saw it (model/Command.tla). */
-	stopsCommand() {
+	/** Esc: true if it was for a `!command`, also for one that ended before the person saw it (model/Command.tla). `isSummary`: a call for a summary goes on. */
+	stopsCommand(isSummary) {
 		this.command?.abort();
-		const isLate = !this.command && Date.now() - this.#commandEnd < 1000 && (this.state.isStreaming || this.compaction !== undefined);
+		const isLate = !this.command && Date.now() - this.#commandEnd < 1000 && (this.state.isStreaming || this.compaction !== undefined || isSummary);
 		if (isLate) this.#notice("The command ended just now, so this Esc did nothing.");
 		return isLate || this.command !== undefined;
 	}

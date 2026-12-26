@@ -110,7 +110,9 @@ you this option. You need the right of an editor.
 
 - The command runs in the folder of the agent, with its rights. On the screen, the output comes live.
 - The web page shows a command at its end, as a message of "Someone". It does not show `!!command`.
-- Esc stops the command first, then the run. An Esc less than 1 second after the end of the command does nothing in a run.
+- 1 Esc stops 1 thing, in this order: the command, a compaction, the run, the call for a branch summary. An Esc less than
+  1 second after the end of the command stops none of the others.
+- A command during the call for a branch summary ends that call, as a message does.
 - In a run, the entry waits for the end of the present tool call. **After a Stop, only the screen of the person who ran the
   command shows its output.** The model and the other clients get it with your next prompt.
 - A lost connection stops the command. The terminal never runs it again: look at what it did.

@@ -162,12 +162,13 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		if (!text.trim().replace(/^!!?/, "").trim()) return "type a command after !.";
 		if (images.has(text) || labels.of(text).length > 0) return "a command cannot have an image or a name from the list after @.";
 		if (!runner.hasHandlers("user_bash")) return NO_PART;
+		if (summary.asked) return "first answer the question about the branch that you left.";
 	};
 	let editor;
 	const onStart = ({ reason }, ctx) => {
 		ui.addAutocompleteProvider((own) => roamNames(own, { ask, take }));
 		ui.setEditorComponent((tui, theme, keybindings) => {
-			editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does, paste, bang, next: () => agent.next });
+			editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does, paste, bang, next: () => (summary.asked ? undefined : agent.next) });
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())
