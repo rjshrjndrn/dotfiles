@@ -50,9 +50,9 @@ Make the first session on the page: **Coding**, then send a message. For work in
 
 ```sh
 cd ~/dotfiles/roam
-export PI_ROAM_TOKEN=$(cat ~/.config/pi-roam-token)
 URL=ws://127.0.0.1:8799/chord
-mise x node@26 -- node tui/bin/pi-roam-tui.mjs --url "$URL" --pi-dir ../pi/.pi/agent \
+PI_ROAM_TOKEN=$(cat ~/.config/pi-roam-token) mise x node@26 -- node tui/bin/pi-roam-tui.mjs \
+  --url "$URL" --pi-dir ../pi/.pi/agent \
   --extension ext/terminal/omp.ts --extension ext/terminal/cc.ts --extension ext/terminal/shell.ts
 ```
 
@@ -69,7 +69,9 @@ pi-roam stop                                               # ends all runs; the 
 cd ~/dotfiles && git pull && cd roam && make install && pi-roam
 ```
 
-After a change in a plugin only, `pi-roam apply` is sufficient. `/quit` closes the terminal; a run on Roam goes on.
+`--port` is for 1 start: `pi-roam restart` goes back to 8799. To keep another port, write `{"port": 8800}` in
+`~/.config/pi/server/default/pi.json`. After a change in a plugin only, `pi-roam apply` is sufficient. `/quit` closes
+the terminal; a run on Roam goes on.
 
 ## What works
 
@@ -93,8 +95,8 @@ pi-roam yet". Chat messages show here, but you send them on the web page.
 
 - **Share view access only with people that you trust.** With a hand-made request, a person who may only read can cut
   all clients of that session. Its secrets are then lost. This is a fault of Roam.
-- **Look at a paste before Enter.** The editor shows 30 % of the window, and 5 lines at least. The `!` of a longer pasted
-  text is above the visible part, and Enter still runs it. A paste of more than 10 lines never runs.
+- **Enter runs a `!command` only if its `!` was on the screen.** The editor shows 30 % of the window, and 5 lines at least.
+  If the `!` is above them, nothing runs and your text stays. Press Up until you see the `!`, then Enter.
 - **A late Stop can stop a newer run,** because Roam's stop does not name a run.
 - **Another client moves the session:** the terminal ends, and prints the text of your editor.
 - **Lost connection:** found in 45 s. The terminal attaches again. It never sends a message again by itself.

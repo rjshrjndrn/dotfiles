@@ -108,8 +108,7 @@ To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam
 1. **Do you share a session with others?** If yes, read the first limit in the README. The fault is in Roam.
 2. **Do we report 3 faults to the makers of Roam?** 1 is that fault. The others: a Stop names no run, and a first
    request can have no skill list.
-3. **Do we repair the pasted `!` that is above the visible part?** pi's editor scrolls it away, and Enter runs it.
-4. **Must the first Python edit have a check?** Add `python@3.12` to `settings.json`. The server then asks that Python,
+3. **Must the first Python edit have a check?** Add `python@3.12` to `settings.json`. The server then asks that Python,
    not yours, for its packages.
-5. **Do you want the better `sec` cleaner in pi too?** It is 1 line in `redact.ts`.
-6. **Which lost part do you miss most?** `/btw`, the clear at 40 % and `lsp_*` are the largest.
+4. **Do you want the better `sec` cleaner in pi too?** It is 1 line in `redact.ts`.
+5. **Which lost part do you miss most?** `/btw`, the clear at 40 % and `lsp_*` are the largest.

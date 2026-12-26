@@ -32,6 +32,7 @@ the call with the model and the key of the branch that you go to.
 
 - **It reads** what the model gets of the session: messages, tool results and images. After a compaction, that is the
   summary and the messages after it. Other branches are not in the copy.
+- **The output of `!!command` is in the copy too,** and each reader of the copy can see it. The model does not get it.
 - **It makes** 1 session beside the old one and writes the copy in it. The old session does not change.
 - **Rights:** Roam checks yours. You must read the old session and be editor of the place that has it. The copy of a
   private session is private, also when `/fork` is at the first prompt and has nothing to copy. All people who can see

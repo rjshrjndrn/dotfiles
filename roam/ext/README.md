@@ -102,6 +102,7 @@ print a secret.
 
 **What changes while a session has a secret:** the end of the live output can come late, and a large result has no file
 with the full output. Large secrets make output slow: with 3 keys of 5000 bytes, 1 MB takes about 4 seconds.
+Also with 1 short secret, 10 MB of output with many `%` takes about 5 seconds.
 
 ## `!command`
 
@@ -120,10 +121,11 @@ you this option. You need the right of an editor.
 - The session keeps the last 50 KB or 2000 lines, also of `!!command`. Each terminal on the session shows both.
 - `$SEC_NAME` works as in `bash`, and the value is hidden. A value that you type in the command itself runs as typed, but the
   session has `[sec:NAME]` in its place. This is only for a value that you gave to `/cc` before; others stay in the session.
-- `@` names and images cannot be in a command. Enter runs only a text whose `!` you typed or pasted. The editor can
-  scroll the `!` of a short paste out of view in a low window: look before Enter. A message that starts with `!` has
-  `message: ` before it here, also after Alt+Up, `/fork`, `/tree` or a lost connection. The same for a large paste: it
-  shows as `[paste #1 +14 lines]`, so its `!` is not on the screen, and it goes to the agent.
+- `@` names and images cannot be in a command.
+- **Enter runs only a text whose `!` was on the screen.** If the editor scrolled it away, a notice tells you to press Up.
+  This is also true for Enter in the same input as a paste. When you see the `!`, Enter runs the whole text.
+- A message that starts with `!` has `message: ` before it here, also after Alt+Up, `/fork`, `/tree` or a lost
+  connection. The same for a large paste: it shows as `[paste #1 +14 lines]`, and it goes to the agent.
 
 ## `lsp`
 
@@ -177,7 +179,7 @@ Without step 3, the first edits say `not checked` during the download.
 - The request leaves from the machine of the session. Thus it can read `localhost` and the private network there, as
   `bash` can.
 - Only `http` and `https`, and only text: HTML without its tags, or a text file as it is. No image and no PDF.
-- At most 50 KB of text, from the first 10 MB. A last line says that the text is cut.
+- At most 50 KB of text, from the first 10 MB. If the text is cut, 1 line of the result tells it.
 - The limit is 30 seconds. The agent can ask for 120.
 - A page that a script draws in the browser has little text.
 
