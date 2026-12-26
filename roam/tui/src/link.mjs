@@ -218,10 +218,9 @@ export async function attach({ session, limit, ...server }) {
 	};
 	follow(workspace.info, onInfo, onError).catch(onError);
 
-	let providers = [];
+	let [providers, modelsOf] = []; // undefined before Roam told them
 	let offered = () => {};
-	const modelsOf = new Map();
-	const { listed } = host.hold(SessionModels, { workspace: session, agents: "own" }, ctx);
+	const { listed, complete } = host.hold(SessionModels, { workspace: session, agents: "own" }, ctx);
 	const { list } = host.hold(v1.ThingsList, { workspace: session, kind: ModelProvider.name, from: "" }, ctx);
 	const onListed = ({ rows }) => {
 		providers = rows;
@@ -229,14 +228,16 @@ export async function attach({ session, limit, ...server }) {
 	};
 	follow(listed, onListed, onError).catch(onError);
 	const onList = ({ rows }) => {
+		modelsOf ??= new Map();
 		for (const { thing, kind } of rows.filter((row) => !modelsOf.has(row.thing))) {
-			modelsOf.set(thing, []);
-			const { models } = host.hold(providerOf(kind), { workspace: session, thing }, ctx);
+			modelsOf.set(thing, undefined);
+			const { models, state } = host.hold(providerOf(kind), { workspace: session, thing }, ctx);
 			const onModels = (value) => {
 				modelsOf.set(thing, value.rows);
 				offered();
 			};
 			follow(models, onModels, onError).catch(onError);
+			follow(state, (now) => isServed(now) === false && modelsOf.set(thing, []), onError).catch(onError);
 		}
 	};
 	follow(list, onList, onError).catch(onError);
@@ -337,7 +338,12 @@ export async function attach({ session, limit, ...server }) {
 		rename: (name) => workspace.setName({ name }, ctx),
 		/** The models that this session may use, with the id and the name of their provider. */
 		models: () =>
-			providers.flatMap(({ provider, name }) => (modelsOf.get(provider) ?? []).map((info) => ({ ...info, provider, from: name }))),
+			(providers ?? []).flatMap(({ provider, name }) => (modelsOf?.get(provider) ?? []).map((info) => ({ ...info, provider, from: name }))),
+		/** The same when Roam told all of them; undefined before. A provider that it refuses or does not show here has none. */
+		allModels() {
+			const waits = ({ provider }) => modelsOf.has(provider) && !modelsOf.get(provider);
+			if (providers && modelsOf && complete.value && !providers.some(waits)) return this.models();
+		},
 		mayConfigure: () => v1.withTicks(agent, "configure") !== undefined,
 		onModels: (on) => (offered = on),
 		/** For the terminal part of a plugin: the plugin's own remote of this session. Roam's own have no guards of a send. */

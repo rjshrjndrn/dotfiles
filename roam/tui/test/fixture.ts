@@ -60,6 +60,13 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	/** A person with a role in the session, or in `pi`: the place with all sessions. */
 	const tokenOf = async (role: "viewer" | "participant" | "editor", place: string = session) =>
 		server.token(await person(server, { name: role, in: [place as never], role }, context));
+	/** An editor of the session who does not see the provider of its models. */
+	const blind = async () => {
+		const who = await person(server, { name: "blind", in: [session as never], role: "editor" }, context);
+		const [party, by] = [who, owner].map(({ person }) => ({ kind: "person", person }) as const);
+		await (await thingsStore(server.host, context)).setRole({ workspace: pi, thing: model?.provider, party, by, source: { kind: "manual" }, role: "none" } as never, context);
+		return server.token(who);
+	};
 	/** Another session with the same model, or a project, as the owner makes it. */
 	const make = async (name: string, { kind = SessionWorkspace.name as string, place = pi as string, input = (model ? { model } : {}) as object } = {}) => {
 		const by = { kind: "person", person: owner.person } as const;
@@ -87,7 +94,7 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	/** Puts the changed code of a plugin in the server and in each worker that runs. */
 	const apply = () => server.apply(context);
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, remove, guest, page, pi, model, session, requests, summary, summaries, asServer, apply, close };
+	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, blind, make, remove, guest, page, pi, model, session, requests, summary, summaries, asServer, apply, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */

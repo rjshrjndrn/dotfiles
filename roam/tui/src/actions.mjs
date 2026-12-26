@@ -71,7 +71,7 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 		});
 
 	const selectModel = configure("change the model", async (words) => {
-		const rows = modelRows(link.models());
+		const rows = modelRows(await agent.told(() => link.allModels(), "its models"));
 		if (rows.length === 0) return notice("This Roam server does not show its models to you.");
 		const info = await choose("model", rows, words);
 		if (info) await agent.setModel(({ thinking }) => ({ provider: info.provider, model: info.model, thinking }));

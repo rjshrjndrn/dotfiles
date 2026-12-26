@@ -1,7 +1,11 @@
 // What the screen shows is what Roam has: chat, model, level, name, compaction. On the real server, with a second client.
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { FooterComponent, initTheme } from "@earendil-works/pi-coding-agent";
+import { createHost, obj, plugin } from "@earendil-works/pi-roam/v1";
+import { CompatibleKind, ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { attach } from "../src/link.mjs";
 import { clean } from "../src/mirror.mjs";
 import { chat } from "./chat.mjs";
@@ -146,6 +150,93 @@ test("/model: a list of Roam's models; a select sets it with the level of now", 
 	await got("faux-1 high");
 	await sees("faux-1");
 	assert.deepEqual(terminal.notices.filter((text) => /odel/.test(text)), []);
+});
+test("/model directly after the start: it waits for Roam's models, and says that there are none only after its answer", async () => {
+	let told = false;
+	const other = await openTerminal({ ...link, models: () => (told ? link.models() : []), allModels: () => (told ? link.allModels() : undefined) });
+	const done = command("/model faux-1", other);
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	assert.deepEqual(other.notices, []);
+	told = true;
+	await done;
+	await got("faux-1 high");
+	assert.deepEqual(other.notices, []);
+	await command("/model thinking", other);
+	await got("faux-thinking high");
+	await other.close();
+	const silent = await openTerminal({ ...link, limit: 100, models: () => [], allModels: () => undefined });
+	await command("/model", silent);
+	assert.deepEqual(silent.notices, ["Roam did not change the model: it did not tell its models"]);
+	await silent.close();
+	mine();
+});
+/** Each answer that the list of models needs: its member, and the params of its reference. */
+const ANSWERS = [
+	["complete", ({ agents }) => agents],
+	["listed", ({ agents }) => agents],
+	["list", ({ kind }) => kind === ModelProvider.name],
+	["models", ({ thing }) => thing],
+];
+for (const [name, isIts] of ANSWERS)
+	test(`the models are not told while Roam's answer "${name}" is on its way`, async (t) => {
+		const proto = Object.getPrototypeOf(createHost({ onError() {} }));
+		const { hold } = proto;
+		const answer = Promise.withResolvers();
+		let [held, come] = [0, false];
+		t.mock.method(proto, "hold", function (type, params, ctx) {
+			const ref = hold.call(this, type, params, ctx);
+			const member = isIts(params) && ref[name];
+			if (!member) return ref;
+			held++;
+			ref[name] = {
+				watch: (ctx) => answer.promise.then(() => member.watch(ctx)),
+				get value() {
+					return come || name !== "complete" ? member.value : false;
+				},
+			};
+			return ref;
+		});
+		const next = await attach(roam);
+		t.after(() => next.close());
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		assert.equal(held, 1);
+		assert.equal(next.allModels(), undefined);
+		come = true;
+		answer.resolve();
+		const all = await until("the models", () => next.allModels());
+		assert.deepEqual(all.map((info) => info.model), ["faux-1", "faux-thinking"]);
+	});
+test("/model with a provider that Roam refuses here: the models of the others, without a wait", async () => {
+	const wide = await startRoam(["ONE"]);
+	const local = { baseUrl: "http://127.0.0.1:9/v1", apiKey: "false", api: "openai-completions", models: [{ id: "local-1" }] };
+	writeFileSync(join(wide.dataDir, "models.json"), JSON.stringify({ providers: { "local-x": local } }));
+	const { contract } = CompatibleKind;
+	const names = async () => {
+		const guest = await attach(wide);
+		const all = await until("the answer", () => guest.allModels());
+		guest.close();
+		return all.map((info) => info.model).sort();
+	};
+	try {
+		await until("both providers", async () => (await names()).length === 3);
+		CompatibleKind.contract = plugin("pi.providers").thing("compatible", { implements: ModelProvider, version: 9, ticks: {}, input: obj({}) }).contract;
+		assert.deepEqual(await names(), ["faux-1", "faux-thinking"]);
+	} finally {
+		CompatibleKind.contract = contract;
+		await wide.close();
+	}
+});
+test("/model on a server without a model, and for a person who does not see its provider: the notice", async (t) => {
+	const bare = await startRoam();
+	t.after(() => bare.close());
+	for (const server of [bare, { ...roam, token: await roam.blind() }]) {
+		const guest = await attach({ ...server, limit: 5000 });
+		t.after(() => guest.close());
+		const other = await openTerminal(guest);
+		t.after(() => other.close());
+		await command("/model", other);
+		assert.deepEqual(other.notices, ["This Roam server does not show its models to you."]);
+	}
 });
 test("/model <words>: 1 row left is set without a list; no row gives a notice", async () => {
 	terminal.lists.length = 0;
