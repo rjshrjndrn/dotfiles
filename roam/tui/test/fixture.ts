@@ -82,8 +82,10 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	};
 	/** What a plugin of the server can do. */
 	const asServer = <T>(work: Parameters<typeof server.host.root<T>>[0]) => server.host.root(work, context);
+	/** Puts the changed code of a plugin in the server and in each worker that runs. */
+	const apply = () => server.apply(context);
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, remove, guest, page, pi, model, session, requests, summary, summaries, asServer, close };
+	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, make, remove, guest, page, pi, model, session, requests, summary, summaries, asServer, apply, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */

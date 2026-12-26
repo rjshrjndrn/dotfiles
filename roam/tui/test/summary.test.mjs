@@ -140,14 +140,15 @@ test("the connection is lost in the call: the summary comes after the attach, wi
 	assert.deepEqual(s.notices.filter((text) => text.startsWith("No summary")), []);
 });
 test("the connection is lost, and the call fails in that time: 1 notice after the attach", async (t) => {
-	const s = await open(t);
+	const limit = 8000;
+	const s = await open(t, { limit });
 	s.roam.summary({ ms: 500, error: "no key" });
 	await s.go();
 	await s.calls();
 	s.proxy.refuse = true;
 	s.proxy.cut();
 	await s.lost();
-	await pause(1000);
+	await pause(limit + 500);
 	assert.equal(s.count(none("no key")), 0);
 	s.proxy.refuse = false;
 	await s.again();
@@ -187,8 +188,13 @@ test("/new in the call: the new session gets no notice of its end, and the old o
 	await s.enter("/new");
 	assert.equal(s.at() === s.roam.session, false);
 	assert.equal(s.count("The summary of the branch goes on in the old session."), 1);
+	const seen = { esc: 0, asked: 0 };
+	s.editor.onEscape = () => seen.esc++;
+	s.live.link.summary.ended = async () => seen.asked++;
+	s.editor.onEscape();
 	await pause(9000);
 	assert.equal(s.count(none("no key")), 0);
+	assert.deepEqual(seen, { esc: 1, asked: 0 }, "Esc is pi's own here, and nobody asks this session for the id");
 	await s.enter("/resume Demo");
 	await until("the notice", () => s.count(none("no key")) === 1);
 	assert.equal(s.at(), s.roam.session);

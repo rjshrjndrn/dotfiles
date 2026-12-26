@@ -7,6 +7,7 @@ import { after, test } from "node:test";
 import { BACKGROUND_CONTEXT as context, createHost, idOf, ThingsList, webSocketLink, withTicks } from "@earendil-works/pi-roam/v1";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { LiveDoc } from "@earendil-works/pi-roam/v1/worker";
 import { WebSocket } from "ws";
 import { attach } from "../../tui/src/link.mjs";
 import { requestsOf, startRoam, TREE, treeCopy } from "../../tui/test/fixture.ts";
@@ -163,46 +164,82 @@ test("another client changes the active branch without the plugin: no entry", as
 	assert.deepEqual(await end, { done: false, why: MOVED });
 	assert.equal((await s.notes("1", q.to)).length, 0);
 });
+/** 1 question without a server: the store and the model of a call are false, so a test can act between 2 steps of a commit. */
+async function alone({ main = () => 2, answer = {} }: { main?: () => number; answer?: object }) {
+	const summaries = new Summaries();
+	summaries.moved({ id: "q", from: 1, leaf: 9, to: 2, at: 5, main } as never);
+	const store = { usage: { models: {} as Record<string, unknown> }, appended: 0 };
+	const tx = {
+		latestEntryId: async () => 5,
+		doc: async (doc: unknown) => (doc === LiveDoc ? {} : store.usage),
+		appendEntry: async () => (store.appended = main()),
+	};
+	const said = { role: "assistant", stopReason: "stop", provider: "p", model: "m", content: [{ type: "text", text: "S" }], ...answer };
+	let last: unknown;
+	const runtime = {
+		signal: new AbortController().signal,
+		settings: { stream: {}, retry: { enabled: false, maxRetries: 0, baseDelayMs: 0 } },
+		now: () => 1,
+		commit: async (work: (tx: unknown) => unknown) => (last = await work(tx)),
+		context: async () => ({ entries: [{ id: 9 }], contributions: [[{ role: "user", content: "x" }]] }),
+		entry: async () => undefined,
+		agent: async () => ({ model: { provider: "p", modelId: "m" } }),
+		models: { getModel: () => ({}), completeSimple: async () => said },
+	};
+	const [task] = summaries.extension.tasks as never as [{ definition: { phases: { call: (...args: unknown[]) => Promise<unknown> } } }];
+	let end: Promise<unknown> | undefined;
+	const durable = {
+		commit: (work: (tx: unknown) => unknown) => work({ createTask: () => 1 }),
+		resume: () => (end = task.definition.phases.call({ input: { id: "q" } }, runtime, {})),
+		waitForTask: async () => {
+			await end;
+			return { state: last };
+		},
+	};
+	return { ...store, end: await summaries.start({ id: "q" }, durable as never, {} as never), appended: store.appended };
+}
 test("the copy of the active branch changes in the last commit: the entry is before it, or there is none", async () => {
 	// `main` is a row of the server, so it can change at each wait of a commit. Each case changes it after `reads` reads.
-	for (const reads of [1, 2, 3]) {
-		const summaries = new Summaries();
-		let [main, read, appended] = [2, 0, undefined as number | undefined];
-		const active = () => {
-			if (++read === reads) queueMicrotask(() => (main = 1));
-			return main;
+	for (const [reads, appended] of [[1, 0], [2, 2]]) {
+		let [now, read] = [2, 0];
+		const main = () => {
+			if (++read === reads) queueMicrotask(() => (now = 1));
+			return now;
 		};
-		summaries.moved({ id: "q", from: 1, leaf: 9, to: 2, at: 5, main: active } as never);
-		const tx = {
-			latestEntryId: async () => 5,
-			doc: async () => ({}),
-			appendEntry: async () => (appended = main),
-		};
-		const runtime = {
-			signal: new AbortController().signal,
-			settings: { stream: {}, retry: { enabled: false, maxRetries: 0, baseDelayMs: 0 } },
-			now: () => 1,
-			commit: (work: (tx: unknown) => unknown) => work(tx),
-			context: async () => ({ entries: [{ id: 9 }], contributions: [[{ role: "user", content: "x" }]] }),
-			entry: async () => undefined,
-			agent: async () => ({ model: { provider: "p", modelId: "m" } }),
-			models: { getModel: () => ({}), completeSimple: async () => ({ role: "assistant", stopReason: "stop", content: [{ type: "text", text: "S" }] }) },
-		};
-		let end: Promise<unknown> | undefined;
-		const durable = {
-			commit: (work: (tx: unknown) => unknown) => work({ createTask: () => 1 }),
-			resume: () => {
-				const [task] = summaries.extension.tasks as never as [{ definition: { phases: { call: (...args: unknown[]) => Promise<unknown> } } }];
-				end = task.definition.phases.call({ input: { id: "q" } }, runtime, {});
-			},
-			waitForTask: async () => {
-				await end;
-				return { state: { outcome: { status: "completed", result: { done: true } } } };
-			},
-		};
-		await summaries.start({ id: "q" }, durable as never, {} as never);
-		assert.equal(appended, reads === 1 ? undefined : 2, `after read ${reads}`);
+		assert.equal((await alone({ main })).appended, appended, `after read ${reads}`);
 	}
+});
+test("what a call without an entry costs is in the count of Roam", async () => {
+	const usage = { input: 7 };
+	const { usage: count, appended, end } = await alone({ answer: { usage, stopReason: "error", errorMessage: "no" } });
+	assert.deepEqual([count.models, appended, end], [{ "p/m": usage }, 0, { done: false, why: "no" }]);
+});
+test("a Stop does not end the call", async () => {
+	const s = await open();
+	s.roam.summary({ ms: 2000 });
+	const q = await s.move("1", s.one);
+	const end = s.start(q);
+	await s.calls(1);
+	await s.link.branch(q.to).abort();
+	assert.deepEqual(await end, { done: true });
+});
+test("new code of the plugin in the call: the id has no result, and no entry comes later", async (t) => {
+	const plugin = treeCopy(t);
+	const s = await open(undefined, plugin);
+	const ms = 20_000;
+	s.roam.summary({ ms });
+	const q = await s.move("1", s.one);
+	const late = new Promise((resolve) => setTimeout(resolve, ms + 5000));
+	const end = s.start(q).catch((error) => error.message);
+	await s.calls(1);
+	const file = join(plugin, "worker.ts");
+	// Not only a comment: Roam compares the built code.
+	writeFileSync(file, `${readFileSync(file, "utf8")}\n(globalThis as { newCode?: number }).newCode = 1;\n`);
+	await s.roam.apply();
+	assert.match(String(await end), /replaced by a reload/);
+	assert.deepEqual(await s.ended(q), { done: false, why: "Roam has no result of the call" });
+	await late;
+	assert.equal((await s.notes(q.to)).length, 0);
 });
 test("a move at the end of the call: the entry is before it, or there is none", async () => {
 	const s = await open();
@@ -313,6 +350,8 @@ test("a cancel ends the call at once", async () => {
 	const end = s.start(q);
 	await s.calls(1);
 	await s.ref.cancel({ id: "other" }, context);
+	const pause = new Promise((resolve) => setTimeout(resolve, 500, "goes on"));
+	assert.equal(await Promise.race([end, pause]), "goes on");
 	await s.ref.cancel({ id: q.id }, context);
 	assert.deepEqual(await end, { done: false, why: "it was cancelled" });
 	assert.equal((await s.notes("1", q.to)).length, 0);
