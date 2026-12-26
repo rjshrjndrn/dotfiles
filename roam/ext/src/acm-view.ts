@@ -5,7 +5,7 @@ import { extPlugin } from "../plugin.ts";
 export type Message = NonNullable<NonNullable<Awaited<ReturnType<HookApi["entry"]>>>["model"]>[number];
 /** The parts of an entry of Roam that acm uses. */
 export type Entry = { readonly id: number; readonly kind: string; readonly head?: number; readonly data?: unknown; readonly model?: readonly Message[] };
-export type Limits = { cacheTools: string[]; cacheMinChars: number; previewChars: number; ephemeralTools?: string[]; clearMinChars?: number };
+export type Limits = { cacheTools: string[]; cacheMinChars: number; previewChars: number; ephemeralTools?: string[]; clearMinChars?: number; autoPrunePercent?: number };
 /** `at`: the time of the pinned message. `message`: what the entry with this id has. In a copy of a session that can be another one. */
 export type Pin = { at: number; message?: Message };
 /** An entry with a message of the role `user`. */
@@ -14,6 +14,7 @@ type FromUser = Entry & { readonly model: readonly [Message, ...Message[]] };
  * `last`: the newest entry that is in the state. `ids`: the entries of each message key, the oldest first. `slide`: the first entry after the cut.
  * `cut`: the newest one. `landed`: the calls of `acm_slide` with an entry. `latest`: the newest questions. `asked`: those that the newest cut carries.
  * `summary`: the newest cut, if Roam made it. `summaries`: the newest that a slide replaced. `questions`: the ids of all.
+ * `ask`: the newest one. `slides`: those after the newest question, with the tokens of the first answer after each.
  * `clears`: what `acm_clear` took. `clearBefore`: of the newest slide, where its old results end.
  */
 export type State = {
@@ -29,6 +30,8 @@ export type State = {
 	summary?: FromUser;
 	summaries: FromUser[];
 	questions: number[];
+	ask: number;
+	slides: { id: number; first?: number }[];
 	clears: Set<number>;
 	clearBefore?: number;
 };
@@ -42,12 +45,35 @@ export const KIND = `${extPlugin.id("acm")}.`;
 /** A provider can use the id of a call again, so the time is a part of the key. */
 const keyOf = (message: Message) => `${message.role} ${message.timestamp} ${message.role === "toolResult" ? message.toolCallId : ""}`;
 
+/** What acm asks the model at the limit, and what `/acm-prune` means. pi has the same text. */
+export const ASK = `Compact this session now. Do NOT ask for confirmation.
+Don't skip pinning because the data is written to file. This is your context
+Steps, in order:
+1. Call acm_map to see the current entries and their IDs.
+2. Review the ALREADY-PINNED entries. Unpin any that are no longer
+   useful: superseded decisions, stale intermediate results, or
+   anything irrelevant to the current task. Call acm_pin with those
+   entry IDs and action: unpin.
+3. Identify the IMPORTANT entries not yet pinned: durable decisions,
+   final results/summaries, config or design conclusions, and
+   anything needed to continue the current task. Skip routine tool
+   output, intermediate steps, and noise. Call acm_pin with those
+   entry IDs and action: pin.
+4. Call acm_slide to discard the rest.
+   acm_slide is REFUSED until steps 1 and 3 are done (acm_map, then
+   at least one successful acm_pin pin).
+5. Report in 1-3 lines: what was unpinned, pinned, and slide result.
+6. If you were in the middle of a task, resume it.`;
+
 const isFromUser = (entry: Entry): entry is FromUser => entry.model?.[0]?.role === "user";
+const isCommand = (message: Message) => message.role === "user" && saidIn(message).trim() === "/acm-prune";
+/** An ask of acm, or `/acm-prune` of the person. */
+export const isAsk = (entry: Entry) => isFromUser(entry) && (isCommand(entry.model[0]) || saidIn(entry.model[0]).trim() === ASK);
 /** An input of Roam by a person or a parent. Not the report of a subagent, not a `!command`, not an ask of acm, and not the message of a cut. */
 export function isQuestion(entry: Entry): entry is FromUser {
 	// Not `inputAuthor` of Roam: it throws on an input without data.
 	const { harness, author } = (entry.data ?? {}) as { harness?: string; author?: { kind: string; name: string } };
-	if (!isFromUser(entry) || entry.head !== undefined || (entry.kind !== "pi.harness.input" && harness !== "drawn")) return false;
+	if (!isFromUser(entry) || isAsk(entry) || entry.head !== undefined || (entry.kind !== "pi.harness.input" && harness !== "drawn")) return false;
 	// No subagent can have the name `main`. Roam's flag `main` is not there for the task from another branch.
 	return author?.kind === "conversation" ? author.name === "main" : author?.kind !== "subagent" && author?.kind !== "plugin";
 }
@@ -60,7 +86,7 @@ function carriedOf(latest: FromUser[]) {
 }
 
 /** Puts the entries of a branch, the oldest first, into its state. */
-export function fold(history: readonly Entry[], state: State = { last: 0, ids: new Map(), pins: new Map(), landed: new Set(), latest: [], asked: [], summaries: [], questions: [], clears: new Set() }) {
+export function fold(history: readonly Entry[], state: State = { last: 0, ids: new Map(), pins: new Map(), landed: new Set(), latest: [], asked: [], summaries: [], questions: [], ask: 0, slides: [], clears: new Set() }) {
 	for (const entry of history) {
 		const { id, kind, data, model, head } = entry;
 		// 2 calls can read the same entries at the same time.
@@ -78,7 +104,12 @@ export function fold(history: readonly Entry[], state: State = { last: 0, ids: n
 		if (isQuestion(entry)) {
 			state.latest = [...state.latest, entry].slice(-CARRIED);
 			state.questions.push(id);
+			state.slides = [];
 		}
+		if (isAsk(entry)) state.ask = id;
+		const [message] = model ?? [];
+		if (message?.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted")
+			for (const slide of state.slides) slide.first ??= message.usage?.totalTokens;
 		if (head === undefined) continue;
 		state.cut = id;
 		state.asked = carriedOf(state.latest);
@@ -88,6 +119,7 @@ export function fold(history: readonly Entry[], state: State = { last: 0, ids: n
 			state.slide = head;
 			state.clearBefore = clearBefore;
 			state.landed.add(call);
+			state.slides.push({ id });
 			if (state.summary) state.summaries = [...state.summaries, state.summary].slice(-SUMMARIES);
 		}
 		state.summary = !own && isFromUser(entry) ? entry : undefined;
@@ -238,7 +270,7 @@ export function view(messages: readonly Message[], state: State, limits?: Limits
 		return once ? id < (state.latest.at(-1)?.id ?? 0) : id < recent && saidIn(message).length >= clearMinChars;
 	};
 	const row = (message: Message, id?: number, args?: object): Row => {
-		const shown = honest(message, state);
+		const shown = isCommand(message) ? byUser(ASK, message.timestamp) : honest(message, state);
 		if (!limits || id === undefined) return { message: shown, id, pin: id !== undefined && pinned.has(id) };
 		const now = id < recent ? withoutThinking(shown) : shown;
 		const once = message.role === "toolResult" && ephemeralTools.includes(message.toolName);

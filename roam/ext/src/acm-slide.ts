@@ -2,6 +2,7 @@
 import type { Context } from "@earendil-works/pi-roam/v1";
 import type { ConversationHandle, ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
+import { missing } from "./acm-prune.ts";
 import { type Entry, isQuestion, KIND, lineOf, REQUESTED } from "./acm-view.ts";
 import { library } from "./user.ts";
 
@@ -40,9 +41,6 @@ export const historyOf = (api: ToolExecutionApi, context: Context) =>
 			page = await tx.scanEntries({ conversationId: api.conversationId, order: "ascending" }, 500, page.next);
 		}
 	}, context);
-
-/** The tool that must run before a slide. None, until acm asks for a prune. */
-const missing = (_history: readonly Entry[]): string | undefined => undefined;
 
 export const slide = () =>
 	defineTool({
