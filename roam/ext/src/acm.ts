@@ -1,27 +1,14 @@
-// acm: a request has only the start of each large result of `cacheTools`. The store keeps the whole one for `acm_read`.
+// acm: what a request shows of the history. The rules are in acm-view.ts. The store keeps every entry, for `acm_read`.
 import type { Context } from "@earendil-works/pi-roam/v1";
 import { type Extension, GenerationTask, type HookApi, hook, type ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
+import { border, fold, type Limits, type Message, type State, view } from "./acm-view.ts";
 import { library, tell } from "./user.ts";
 
-type Limits = { cacheTools: string[]; cacheMinChars: number; previewChars: number };
-type Message = NonNullable<Awaited<ReturnType<HookApi["entry"]>>>["model"] extends readonly (infer M)[] | undefined ? M : never;
-type Result = Extract<Message, { role: "toolResult" }>;
+type Conversation = HookApi["conversationId"];
 /** The most characters of 1 read. With its first line it is less than a result that is cut. */
 const PAGE = 8900;
 const AROUND = 200;
-
-/** The text of a result with 1 text. A second text by Roam itself (`<harness>`) stays as it is. */
-function onlyText({ content }: Result) {
-	const [first, second, third] = content;
-	const alone = !second || (!third && second.type === "text" && second.text.startsWith("<harness>\n"));
-	return first?.type === "text" && alone ? first.text : undefined;
-}
-/** The key of a result. A provider can use the id of a call again. */
-const callOf = ({ toolCallId, timestamp }: Result) => `${toolCallId} ${timestamp}`;
-
-/** `at`, or 1 less if that is inside a character of 2 units, such as an emoji. */
-const border = (text: string, at: number) => (/^[\ud800-\udbff][\udc00-\udfff]/.test(text.slice(at - 1, at + 1)) ? at - 1 : at);
 
 /** The places of `pattern`, each with the text around it on its line. */
 function find(text: string, pattern: string) {
@@ -39,39 +26,31 @@ function find(text: string, pattern: string) {
 	return found.trimEnd() || `No "${pattern}" in the ${text.length} characters. It must be the plain text, not a regular expression.`;
 }
 
+/** An entry of this conversation only: a compaction keeps it, a branch that was left is not in it. */
+async function entryOf(id: number, api: ToolExecutionApi, context: Context) {
+	const query = { conversationId: api.conversationId, minEntryId: id, maxEntryId: id } as never;
+	return (await api.commit((tx) => tx.scanEntries(query, 1), context)).items[0];
+}
+
 export function acm(name: string, limits?: Limits): Extension {
 	const { cacheTools, cacheMinChars, previewChars } = limits ?? (library("extensions/acm.json") as Limits);
 	const whole = Number.isInteger(cacheMinChars) && Number.isInteger(previewChars);
 	if (!Array.isArray(cacheTools) || !whole || previewChars < 0 || previewChars >= cacheMinChars)
 		throw new Error("acm.json needs the list cacheTools and the whole numbers previewChars < cacheMinChars");
-	/** The entry of each large result, which never changes. */
-	const ids = new Map<string, number>();
+	/** The state of each conversation. It comes from the entries, so a new worker makes it again. */
+	const states = new Map<Conversation, State>();
 
-	async function shorten(messages: readonly Message[], api: HookApi, context: Context) {
-		const large = messages.filter(
-			(message): message is Result =>
-				message.role === "toolResult" && cacheTools.includes(message.toolName) && (onlyText(message)?.length ?? 0) >= cacheMinChars,
-		);
-		// Without the tool, the model could not get the rest.
-		if (large.length === 0 || !(await api.agent(context)).tools.some((tool) => tool.name === "acm_read")) return undefined;
-		let cursor: Parameters<HookApi["entries"]>[2];
-		while (!large.every((result) => ids.has(callOf(result)))) {
-			const page = await api.entries({}, 100, cursor, context);
-			for (const { id, model } of page.items) if (model?.[0]?.role === "toolResult") ids.set(callOf(model[0]), id);
-			cursor = page.next;
-			if (cursor === undefined) break;
+	/** The state with the entries that are new since the last request. */
+	async function stateNow(api: HookApi, context: Context) {
+		const state = states.get(api.conversationId) ?? fold([]);
+		states.set(api.conversationId, state);
+		for (let more = true; more; ) {
+			const page = await api.entries({ minEntryId: (state.last + 1) as never, order: "ascending" }, 500, undefined, context);
+			fold(page.items as never, state);
+			more = page.next !== undefined;
 		}
-		const cut = (result: Result) => {
-			const [id, text] = [ids.get(callOf(result)), onlyText(result) as string];
-			if (id === undefined) return result;
-			const end = border(text, previewChars);
-			const more = [{ id, offset: end }, { id, pattern: "plain text" }].map((args) => `acm_read(${JSON.stringify(args)})`);
-			const note = `[acm: the first ${end} of ${text.length} characters. The rest: ${more.join(" or ")}]`;
-			const short = `${text.slice(0, end)}\n${note}`;
-			if (short.length >= text.length) return result;
-			return { ...result, content: [{ type: "text" as const, text: short }, ...result.content.slice(1)] };
-		};
-		return { messages: messages.map((message) => (large.includes(message as Result) ? cut(message as Result) : message)) };
+		for (const [id, pin] of state.pins) pin.message ??= (await api.entry(id as never, context))?.model?.[0];
+		return state;
 	}
 
 	const read = defineTool({
@@ -93,9 +72,7 @@ export function acm(name: string, limits?: Limits): Extension {
 		},
 		execute: async (args: { id: number; pattern?: string; offset?: number; limit?: number }, api: ToolExecutionApi, context: Context) => {
 			const { id, pattern, limit = PAGE } = args;
-			// The history of this conversation only: a compaction keeps it, a branch that was left is not in it.
-			const query = { conversationId: api.conversationId, minEntryId: id, maxEntryId: id } as never;
-			const result = (await api.commit((tx) => tx.scanEntries(query, 1), context)).items[0]?.model?.[0];
+			const result = (await entryOf(id, api, context))?.model?.[0];
 			if (result?.role !== "toolResult") return { isError: true, output: [{ type: "text", text: `This branch has no tool result ${id}.` }] };
 			const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
 			const from = border(text, args.offset ?? 0);
@@ -105,7 +82,16 @@ export function acm(name: string, limits?: Limits): Extension {
 		},
 	} as never);
 
-	const beforeRequest = async ({ messages }: { readonly messages: readonly Message[] }, api: HookApi, context: Context) =>
-		shorten(messages, api, context).catch((error) => tell("acm", error) as undefined);
+	const beforeRequest = async ({ messages }: { readonly messages: readonly Message[] }, api: HookApi, context: Context) => {
+		try {
+			// Without the tool, the model could not get the rest.
+			const able = (await api.agent(context)).tools.some((tool) => tool.name === "acm_read");
+			const rows = view(messages, await stateNow(api, context), able ? { cacheTools, cacheMinChars, previewChars } : undefined);
+			return { messages: rows.map(({ message }) => message) };
+		} catch (error) {
+			states.delete(api.conversationId);
+			return tell("acm", error) as undefined;
+		}
+	};
 	return { name, tools: [read], hooks: [hook(GenerationTask, { beforeRequest })] };
 }

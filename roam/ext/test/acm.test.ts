@@ -44,6 +44,22 @@ async function readable(x: Pick<Roam, "results">, key?: string) {
 	assert.deepEqual((returned(script) as [number, string][]).map(([id, text]) => [id, text.slice(text.indexOf("\n") + 1)]), texts);
 	return before.map(({ id }) => id);
 }
+/** The entries of a conversation, in pages of 2, as a hook reads them. `read`: the ids that it gave. */
+function store(entries: { id: number; kind?: string; model?: object[]; data?: object }[], tools = ["acm_read"]) {
+	const read: number[] = [];
+	return {
+		read,
+		conversationId: "one",
+		agent: async () => ({ tools: tools.map((name) => ({ name })) }),
+		entry: async (id: number) => entries.find((entry) => entry.id === id),
+		entries: async ({ minEntryId = 1, order = "descending" }: { minEntryId?: number; order?: string }) => {
+			assert.equal(order, "ascending");
+			const found = entries.filter(({ id }) => id >= minEntryId);
+			read.push(...found.slice(0, 2).map(({ id }) => id));
+			return { items: found.slice(0, 2), ...(found.length > 2 && { next: {} }) };
+		},
+	};
+}
 /** A large result that is different in each call. */
 const RANDOM = callAnswer("bash", { command: "echo $RANDOM$RANDOM$RANDOM; printf '0123456789%.0s' $(seq 2000)" });
 
@@ -228,12 +244,11 @@ test("acm: the limits are whole numbers, and a cut result is shorter than its or
 
 	const sizes = Array.from({ length: 300 }, (_, more) => 10 + more);
 	const messages = sizes.map((size) => ({ role: "toolResult", toolName: "read", toolCallId: `${size}`, timestamp: 1, content: [{ type: "text", text: long(size) }] }));
-	const api = {
-		agent: async () => ({ tools: [{ name: "acm_read" }] }),
-		entries: async () => ({ items: messages.map((message, id) => ({ id: 1000 + id, model: [message] })) }),
-	};
+	const api = store(messages.map((message, id) => ({ id: 1000 + id, model: [message] })));
 	const { beforeRequest } = acm("test", limits).hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<{ messages: object[] }> };
-	const sent = (await beforeRequest({ messages }, api, {})).messages.map((message) => textOf(message as never).length);
+	const [note, ...rest] = (await beforeRequest({ messages }, api, {})).messages.map((message) => textOf(message as never));
+	assert.match(note, /^<acm-context>/);
+	const sent = rest.map((text) => text.length);
 	for (const [at, size] of sizes.entries()) assert.ok(sent[at] <= size, `${size} became ${sent[at]}`);
 	assert.ok((sent.at(-1) as number) < 200, "a large result is cut");
 });
@@ -247,32 +262,33 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 	});
 	const harness = "<harness>\n[error] exit 3\n</harness>";
 	const messages = [{ role: "user", content: "a text" }, result("a", `abc\u{1f600}${long(400)}`, harness), result("b", long(400), "more"), result("c", long(400), harness, "x"), { ...result("d", long(400)), toolName: "codemode" }];
-	const pages = [{ items: [{ id: 9 }, { id: 8, model: [result("z", "")] }], next: {} }, { items: [{ id: 7, model: [messages[1]] }] }];
-	let reads = 0;
-	const agent = (...tools: string[]) => ({ agent: async () => ({ tools: tools.map((name) => ({ name })) }) });
-	const entries = async (_query: object, _limit: number, cursor?: object) => pages[(reads++, cursor ? 1 : 0)];
+	const history = [{ id: 7, model: [messages[1]] }, { id: 8, model: [result("z", "")] }, { id: 9, kind: "roamtui.ext.acm.pin", data: { add: [{ id: 6, at: 1 }] } }];
 	const ask = async (list: object[], api: object) => (await beforeRequest({ messages: list }, api, {}))?.messages;
 
-	assert.equal(await ask(messages, { ...agent("read"), entries }), undefined, "the model has no tool for the rest");
-	const broken = { ...agent("acm_read"), entries: async () => { throw new Error("no store"); } };
+	assert.deepEqual(await ask(messages, store(history, [])), messages, "the model has no tool for the rest");
+	const broken = { ...store(history), entries: async () => { throw new Error("no store"); } };
 	for (const _ of [1, 2]) assert.equal(await ask(messages, broken), undefined);
-	assert.equal(log.mock.callCount(), 1);
+	const wrong = [{ id: 10, kind: "roamtui.ext.acm.pin", data: { add: 5 } }];
+	assert.equal(await ask(messages, store([...history, ...wrong])), undefined, "a fault in `fold`");
+	assert.equal(await ask([messages[1], null as never], store(history)), undefined, "a fault in `view`");
+	assert.equal(log.mock.callCount(), 3);
 
 	const lost = result("lost", long(400));
-	const [user, cut, two, three, other, whole] = (await ask([...messages, lost], { ...agent("acm_read"), entries })) as ReturnType<typeof result>[];
+	const api = store(history);
+	const [note, user, cut, two, three, other, whole] = (await ask([...messages, lost], api)) as ReturnType<typeof result>[];
+	assert.match(textOf(note), /^<acm-context>/);
 	assert.deepEqual([user, two, three, other, whole], [messages[0], ...messages.slice(2), lost]);
-	const note = '[acm: the first 3 of 405 characters. The rest: acm_read({"id":7,"offset":3}) or acm_read({"id":7,"pattern":"plain text"})]';
-	assert.deepEqual(cut, { ...messages[1], content: [{ type: "text", text: `abc\n${note}` }, { type: "text", text: harness }] });
-	assert.equal(reads, 2);
-	await ask(messages, { ...agent("acm_read"), entries });
-	assert.equal(reads, 2, "an id is read 1 time");
-	assert.equal(await ask([messages[0]], {}), undefined);
+	const rest = '[acm: the first 3 of 405 characters. The rest: acm_read({"id":7,"offset":3}) or acm_read({"id":7,"pattern":"plain text"})]';
+	assert.deepEqual(cut, { ...messages[1], content: [{ type: "text", text: `abc\n${rest}` }, { type: "text", text: harness }] });
+	history.push({ id: 10, model: [lost] });
+	const [last] = ((await ask([lost], api)) as object[]).slice(-1);
+	assert.match(textOf(last as never), /"id":10,/);
+	assert.deepEqual(api.read, [7, 8, 9, 10], "an entry is read 1 time");
 
 	// A provider can use the id of a call again, so the time of the result is a part of its key.
 	const again = { ...messages[1], timestamp: 2 };
-	const both = { ...agent("acm_read"), entries: async () => ({ items: [{ id: 12, model: [again] }, { id: 7, model: [messages[1]] }] }) };
-	const texts = (await ask([messages[1], again], both))?.map((message) => textOf(message));
-	assert.deepEqual(texts?.map((text) => text.match(/"id":(\d+)/)?.[1]), ["7", "12"]);
+	const texts = (await ask([messages[1], again], { ...store([{ id: 7, model: [messages[1]] }, { id: 12, model: [again] }]), conversationId: "other" }))?.map((message) => textOf(message as never));
+	assert.deepEqual(texts?.map((text) => text.match(/"id":(\d+)/)?.[1]), [undefined, "7", "12"]);
 });
 
 test("acm: each cut is between 2 characters, and all parts together are the original", async () => {
@@ -280,9 +296,9 @@ test("acm: each cut is between 2 characters, and all parts together are the orig
 		for (const previewChars of [0, 1, 1000, 1001, 1002, 1003, 1004]) {
 			const { tools, hooks } = acm("test", { cacheTools: ["read"], cacheMinChars: 10000, previewChars });
 			const model = [{ role: "toolResult", toolName: "read", toolCallId: "a", timestamp: 1, content: [{ type: "text", text }] }];
-			const api = { agent: async () => ({ tools: [{ name: "acm_read" }] }), entries: async () => ({ items: [{ id: 7, model }] }) };
+			const api = store([{ id: 7, model }]);
 			const { beforeRequest } = hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<{ messages: object[] }> };
-			const [, start, first, at] = textOf((await beforeRequest({ messages: model }, api, {})).messages[0]).match(/^([^]*)\n\[acm: the first (\d+) of .*?"offset":(\d+)\}/) ?? assert.fail("no preview");
+			const [, start, first, at] = textOf((await beforeRequest({ messages: model }, api, {})).messages[1] as never).match(/^([^]*)\n\[acm: the first (\d+) of .*?"offset":(\d+)\}/) ?? assert.fail("no preview");
 			assert.equal(first, at);
 
 			const { execute } = tools?.[0] as unknown as { execute: (...args: object[]) => Promise<{ output: object[] }> };
