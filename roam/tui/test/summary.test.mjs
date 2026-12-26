@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { initTheme } from "@earendil-works/pi-coding-agent";
 import { attach } from "../src/link.mjs";
 import { requestsOf, TREE, treeCopy } from "./fixture.ts";
 import { open as openLive } from "./live.mjs";
@@ -42,7 +41,6 @@ test("yes: pi's question after the move, 1 summary on the screen, and its cost i
 	assert.match(s.summaries()[0].summary, /^The user explored a different conversation branch.*TWO things$/s);
 	const drawn = s.events.filter(({ type }) => type === "message_start" || type === "agent_start");
 	assert.deepEqual(drawn.map(({ message }) => [message?.role, message?.customType, message?.display]), [["custom", "branch", true]]);
-	initTheme("dark");
 	const lines = s.session.extensionRunner.getMessageRenderer("branch")(drawn[0].message, { expanded: true }, undefined).render(80).join("\n");
 	assert.match(lines, /\[branch\].*Branch Summary.*TWO things/s);
 	const { usage } = s.sessionManager.getEntries().find(({ type }) => type === "branch_summary");
@@ -74,6 +72,104 @@ test("an own prompt; Esc in it goes back to the question", async (t) => {
 	const box = { title: "Custom summarization instructions" };
 	assert.deepEqual(s.lists, [QUESTION, box, QUESTION, box]);
 	assert.match(s.roam.summaries()[0].text, /Additional focus: only the names$/);
+});
+const never = () => new Promise(() => {});
+const FIRST = "Not sent: first answer the question about the branch that you left.";
+/** The question is open, and the connection is lost for the time of `during`. */
+async function cut(s, during = () => {}, n = 1) {
+	s.proxy.refuse = true;
+	s.proxy.cut();
+	await s.lost(n);
+	await during();
+	s.proxy.refuse = false;
+	await s.again(n);
+}
+test("a cut in the question: it comes again, and an Enter for it never sends the text in the editor", async (t) => {
+	const seen = { hold: false };
+	const opened = ({ summary }) => {
+		const { isServed } = summary;
+		summary.isServed = () => (seen.hold ? undefined : isServed());
+	};
+	const s = await open(t, { opened });
+	s.user.choose = never;
+	await s.go('"second"');
+	await s.asked();
+	seen.hold = true;
+	s.type("second");
+	for (const n of [1, 2]) await cut(s, undefined, n);
+	s.type(""); // as pi at an Enter
+	await s.session.prompt("second");
+	assert.deepEqual([s.typed(), s.count(FIRST), s.lists.length], ["second", 1, 1]);
+	s.user.choose = () => "No summary";
+	seen.hold = false;
+	await s.asked(2);
+	await pause(300);
+	const onRoam = () => s.saidIn(s.roam.session);
+	assert.deepEqual([await onRoam(), s.lists, s.roam.summaries()], [["first"], [QUESTION, QUESTION], []]);
+	await s.session.prompt("second");
+	assert.deepEqual(await onRoam(), ["first", "second"]);
+});
+test("a cut in the own prompt: its text stays in the box", async (t) => {
+	const s = await open(t);
+	const answers = [(box) => void box.handleInput("only ") ?? never(), () => "names"];
+	s.answer = "Summarize with custom prompt";
+	s.user.write = (box) => answers.shift()(box);
+	await s.go();
+	await until("the box", () => s.lists.length === 2);
+	await cut(s);
+	await s.comes();
+	const box = { title: "Custom summarization instructions" };
+	assert.deepEqual(s.lists, [QUESTION, box, box]);
+	assert.match(s.roam.summaries()[0].text, /Additional focus: only names$/);
+});
+for (const [answer, calls] of [["Summarize", 1], ["No summary", 0]])
+	test(`"${answer}" in the cut counts: no second question`, async (t) => {
+		const s = await open(t);
+		const { promise, resolve } = Promise.withResolvers();
+		s.user.choose = () => promise;
+		await s.go();
+		await s.asked();
+		await cut(s, () => resolve(answer));
+		if (calls) await s.comes();
+		else await pause(500);
+		assert.deepEqual([s.lists, s.roam.summaries().length, s.count(GOES)], [[QUESTION], calls, calls]);
+		await s.session.prompt("go on");
+		assert.deepEqual(s.shown(), ["first", "go on"]);
+	});
+test("another client moves the session in the cut: 1 notice, and no question", async (t) => {
+	const s = await open(t);
+	s.user.choose = never;
+	const at = await s.peer.newest();
+	await s.go();
+	await s.asked();
+	await cut(s, async () => {
+		const key = await s.peer.tree.move({ from: "1", at });
+		await until("the move", () => s.peer.main() === key);
+	});
+	await until("the notice", () => s.count(none("the session moved again")) === 1);
+	await s.session.prompt("go on");
+	assert.deepEqual([s.shown(), s.lists], [["first", "second", "go on"], [QUESTION]]);
+});
+test("the plugin is gone after the cut: 1 notice, and no question", async (t) => {
+	const seen = { gone: false };
+	const opened = ({ summary }) => seen.gone && (summary.isServed = () => false);
+	const s = await open(t, { opened });
+	s.user.choose = never;
+	await s.go();
+	await s.asked();
+	seen.gone = true;
+	await cut(s);
+	await until("the notice", () => s.count(none("this Roam server has no plugin for it now")) === 1);
+	await s.session.prompt("go on");
+	assert.deepEqual([s.shown(), s.lists], [["first", "go on"], [QUESTION]]);
+});
+test("no change of the session while the question has no answer", async (t) => {
+	const s = await open(t);
+	s.user.choose = never;
+	await s.go();
+	await s.asked();
+	await s.enter("/new");
+	assert.deepEqual([s.notices, s.at()], [["First answer the question about the branch that you left."], s.roam.session]);
 });
 test("a prompt in the call goes at once, and the summary does not come", async (t) => {
 	const s = await open(t);

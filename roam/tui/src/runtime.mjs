@@ -104,6 +104,8 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	});
 	/** The first Enter only gives the text back; the next one sends it. */
 	const holdsBack = (text, mentions) => {
+		const why = "Not sent: first answer the question about the branch that you left.";
+		if (summary.asked && summary.asked !== agent) return giveBack(now.link.session)(text, { why, mentions }) ?? true;
 		if (!held.armed) {
 			held.set(0); // it goes to Roam now
 			return false;
@@ -192,6 +194,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			request.resolve({ session, done: ending(resolve), failed: ending(reject) });
 		});
 	const unconfirmed = () => {
+		if (summary.asked) return "First answer the question about the branch that you left.";
 		if (copies.size > 0) return `Roam did not answer Alt+Up for ${copies.size} messages. Wait, or press it again.`;
 		const count = held.count + unanswered.size;
 		return count > 0 && `Roam did not confirm ${count} messages. Send or delete them first.`;
@@ -261,7 +264,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	/** Follows Roam. Only after pi drew the history, or the first changes show 2 times. */
 	const start = async () => {
 		const [{ link, key, queue }, mine] = [now, agent];
-		summary.screen = { link, agent };
+		summary.show({ link, agent });
 		const texts = queue.map((text) => `"${short(text)}"`).join(", ");
 		if (texts) notice(`Roam has ${queue.length} messages in its queue: ${texts}. Do not send them again.`);
 		const failed = (error) => mine.over || notice(`Roam does not send a branch: ${error.message}`);

@@ -1,6 +1,7 @@
 // "Summarize branch?" after a select in /tree: pi's question, but the plugin on Roam makes the call. The rules are those of
 // `Term` in ../../tree/model/Summary.tla: each "yes" gets a summary or 1 notice, also after a lost answer.
 import { setTimeout as sleep } from "node:timers/promises";
+import { ExtensionEditorComponent } from "@earendil-works/pi-coding-agent";
 import { ANSWER_MS, inTime } from "./connection.mjs";
 import { line } from "./mirror.mjs";
 
@@ -9,66 +10,94 @@ const CALL_MS = 120_000 + ANSWER_MS;
 const [NO, YES, OWN] = ["No summary", "Summarize", "Summarize with custom prompt"];
 const GOES = "Roam summarizes the branch that you left. It does not come if you send a message first. Esc cancels it.";
 
+const none = (why) => `No summary of the branch that you left: ${line(why)}.`;
+const AGAIN = Symbol("a new attach");
+
 export class BranchSummary {
+	/** The agent of the screen that got the question; undefined without one. On a newer screen, an Enter in the editor is for the question. */
+	asked;
 	/** The agent and the link of the screen, after the notices of its start. */
-	screen;
+	#screen;
+	#next = Promise.withResolvers();
 	#call;
-	#ui;
-	#notice;
-
+	#user;
 	constructor({ ui, notice }) {
-		this.#ui = ui;
-		this.#notice = notice;
+		this.#user = { ui, notice };
 	}
-
+	show(screen) {
+		this.#screen = screen;
+		this.#next.resolve(AGAIN);
+		this.#next = Promise.withResolvers();
+	}
 	/** If a call goes on for the session on the screen. */
 	get open() {
-		return this.#call !== undefined && this.#call.session === this.screen.link.session;
+		return this.#call !== undefined && this.#call.session === this.#screen.link.session;
 	}
 	/** The end comes from the call itself. */
-	cancel = () => this.screen.link.summary.cancel({ id: this.#call.id });
+	cancel = () => this.#screen.link.summary.cancel({ id: this.#call.id });
 
-	/** `question`: the `id` of the move, its branch `to`, and the entry `at` its end. Nothing waits for this. */
+	/** `question`: the `id` of the move, its branch `to`, and the entry `at` its end. */
 	async ask(question) {
-		const { agent, link } = this.screen;
-		const words = await this.#choose(agent);
+		this.asked = this.#screen.agent;
+		const words = await this.#answer(question.to);
+		this.asked = undefined;
 		if (words === undefined) return;
-		const call = { ...question, session: link.session };
-		this.#call = call;
-		this.#notice(GOES);
+		const call = (this.#call = { ...question, session: this.#screen.link.session });
+		this.#user.notice(GOES);
 		const { done, why } = await this.#end(call, words);
 		if (this.#call === call) this.#call = undefined;
-		if (!done) this.#notice(why);
+		if (!done) this.#user.notice(why);
 	}
-	/** What pi asks, in its words. The own prompt, "" without one, or undefined for no summary. */
-	async #choose(agent) {
-		while (!agent.over) {
-			const choice = await agent.orOver(this.#ui().select("Summarize branch?", [NO, YES, OWN]));
-			if (choice === YES) return "";
-			if (choice !== OWN) return;
-			const words = await agent.orOver(this.#ui().editor("Custom summarization instructions"));
-			if (words !== undefined) return words;
+	/**
+	 * What pi asks, in its words. The own prompt, "" without one, or undefined for no summary. A new attach closes pi's
+	 * dialogs, so an open one comes again, if the session is still there. During the cut, the first one takes an answer.
+	 */
+	async #answer(to) {
+		let box;
+		for (let words; ; ) {
+			const { agent, link } = this.#screen;
+			const next = this.#next.promise;
+			const why = await agent.told(link.summary.isServed).then(
+				(served) => (served ? link.main() !== to && "the session moved again" : "this Roam server has no plugin for it now"),
+				(error) => (agent.connected ? error.message : AGAIN),
+			);
+			if (why && why !== AGAIN) return this.#user.notice(none(why));
+			if (!why && words !== undefined) return words;
+			const said = await (why ? next : Promise.race([next, box ? box() : this.#user.ui().select("Summarize branch?", [NO, YES, OWN])]));
+			if (said === AGAIN) continue;
+			if (box ? said === undefined : said === OWN) box = box ? undefined : this.#box();
+			else if (box || said === YES) words = box ? said : "";
+			else return;
 		}
+	}
+	/** pi's text box. The same one each time, so a cut does not take its text. */
+	#box() {
+		let [box, close] = [];
+		const message = "Custom summarization instructions";
+		const show = (tui, _theme, keys, done) => {
+			close = done;
+			return (box ??= new ExtensionEditorComponent(tui, keys, message, undefined, (words) => close(words), () => close()));
+		};
+		return () => this.#user.ui().custom(show, { blocked: { kind: "question", message } });
 	}
 	/** The call can go on without its answer. Then only the id tells the end, and Roam closes one that did not start. */
 	async #end({ id, to, at, session }, words) {
-		let { agent, link } = this.screen;
+		let { agent, link } = this.#screen;
 		const ms = link.limit ?? CALL_MS;
 		let end = Date.now() + ms;
 		let work = link.summary.start({ id, ...(words && { instructions: words }) });
 		for (;;) {
 			try {
 				const { done, why } = await inTime(agent.orFail(work), end - Date.now());
-				return { done, why: `No summary of the branch that you left: ${line(why ?? "")}.` };
+				return { done, why: none(why ?? "") };
 			} catch (error) {
 				if (error.late && agent.connected)
 					return { why: `Result of the summary unknown: Roam gave no answer in ${ms / 1000} s. It can still come.` };
 			}
-			const isHere = () => this.screen.agent.connected && this.screen.link.session === session;
 			do await sleep(500, undefined, { ref: false });
-			while (!isHere());
-			if (this.screen.agent !== agent) end = Date.now() + ms;
-			({ agent, link } = this.screen);
+			while (!this.#screen.agent.connected || this.#screen.link.session !== session);
+			if (this.#screen.agent !== agent) end = Date.now() + ms;
+			({ agent, link } = this.#screen);
 			work = link.summary.ended({ id, to, at });
 		}
 	}

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CustomEditor } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, initTheme } from "@earendil-works/pi-coding-agent";
 import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
 import { createTerminal } from "../src/runtime.mjs";
 
@@ -29,6 +29,7 @@ export const SCREEN = [
 
 /** `extensions`: files, as `--extension` gives them. `own`: what `takeFrom` gives. */
 export async function openTerminal(link, extensionFactories = [], extensions = [], own = {}) {
+	initTheme("dark");
 	const dir = mkdtempSync(join(tmpdir(), "pi-roam-test-"));
 	const notices = [];
 	const events = [];
@@ -36,7 +37,7 @@ export async function openTerminal(link, extensionFactories = [], extensions = [
 	let editor = new CustomEditor(...SCREEN);
 	let names;
 	const type = (text) => editor.setText(text);
-	/** Each list and text box that the screen opened. The user: `choose` gets the rows and gives 1 of them, `write` gives a text; undefined is Esc. */
+	/** Each list and text box that the screen opened. The user: `choose` gets the rows and gives 1 of them, `write` gets the box and gives a text; undefined is Esc. */
 	const lists = [];
 	const user = { choose: () => undefined, write: () => undefined };
 	/** The footer of an extension, on a machine whose folder has a git branch. */
@@ -48,10 +49,16 @@ export async function openTerminal(link, extensionFactories = [], extensions = [
 			lists.push({ title, options });
 			return user.choose(options);
 		},
-		editor: async (title) => {
-			lists.push({ title });
-			return user.write();
-		},
+		// A real text box of pi. An answer goes after the text that is in it already.
+		custom: (factory, { blocked }) =>
+			new Promise((resolve) => {
+				const box = factory(SCREEN[0], undefined, SCREEN[2], resolve);
+				lists.push({ title: blocked.message });
+				void Promise.resolve(user.write(box)).then((text) => {
+					if (text) box.handleInput(text);
+					box.handleInput(text === undefined ? "\x1b" : "\r");
+				});
+			}),
 		// As pi: its own source has the commands and the files of this machine.
 		addAutocompleteProvider: (factory) => (names = factory(new CombinedAutocompleteProvider([{ name: "model" }], dir))),
 		setFooter: (factory) => (footer = factory(SCREEN[0], { fg: (_color, text) => text }, footerData)),
