@@ -76,6 +76,12 @@ check "wrong PIN: the tool does not start" "" "$(out)"
 check "wrong PIN: fails" 1 "$(cat "$T/rc")"
 run "GOPASS_AGE_PASSWORD=9999 mise ls"
 check "wrong PIN: other mise commands still work" "mise ls" "$(out)"
+# a new machine: mise installs gopass, so it must run before gopass is set up
+mkdir -p "$T/empty/run"
+run "HOME=$T/empty GOPASS_HOMEDIR=$T/empty XDG_RUNTIME_DIR=$T/empty/run mise install"
+check "no store yet: mise install runs without a token" "mise install" "$(out)"
+run "path=($T/bin /usr/bin /bin); mise install"
+check "no gopass yet: mise install runs without a token" "mise install" "$(out)"
 check "the entry is unchanged" 6 "$(gopass cat files/shell.sh </dev/null 2>/dev/null | grep -c '^export ')"
 
 [ "$fails" -eq 0 ] && echo "secrets: all tests passed"

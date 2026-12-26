@@ -728,6 +728,11 @@ function _with_secrets() {
       return
     fi
   fi
+  # gopass is not set up on this machine yet: run without secrets
+  if [[ -z $(gopass ls --flat files/shell.sh </dev/null 2>/dev/null) ]]; then
+    command $tool "$@"
+    return
+  fi
   # /dev/tty: gopass asks for the PIN there, and piped input would overwrite the entry
   s=$(gopass cat files/shell.sh </dev/tty) || return 1
   (
