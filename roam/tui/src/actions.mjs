@@ -160,7 +160,7 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 	};
 	return {
 		...{ "/new": makeNew, "app.session.new": () => makeNew(), "/resume": resume, "app.session.resume": () => resume() },
-		...{ fork, "app.interrupt": interrupt, "app.message.dequeue": configure("take back messages", () => agent.takeBack(), () => true) },
+		...{ fork, "app.interrupt": () => agent.stopsCommand() || interrupt(), "app.message.dequeue": configure("take back messages", () => agent.takeBack(), () => true) },
 		...{ "/compact": compact, "/name": (words) => (words ? rename(words) : notice(`Session name: ${link.name()}`)) },
 		...{ "/model": selectModel, "app.model.select": () => selectModel() },
 		...{ "/thinking": selectLevel, "app.thinking.cycle": () => nextLevel() },

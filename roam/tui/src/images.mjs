@@ -66,6 +66,7 @@ export class Images {
 	}
 	/** The labels of all images, also of a sent one: from Up, that is only words. */
 	#parts = (text) => partsOf(text, [...this.#all.keys()].map((label) => ({ label })));
+	has = (text) => this.#parts(text).some(({ label }) => label);
 	/** An Enter on `text`: what goes to Roam. The first Enter with an image that Roam does not have calls `giveBack(why)`. */
 	enter(text, mentions, giveBack) {
 		const has = new Set(mentions.map(({ label }) => label));

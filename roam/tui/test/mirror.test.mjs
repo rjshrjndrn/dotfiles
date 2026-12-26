@@ -72,6 +72,14 @@ test("mirror: a chat message shows its person and the words, clean", () => {
 	assert.deepEqual(messagesOf(chatEntry("x\x1b[2J\u202ey", "A\x1b]0;t\x07nn")), row("Ann: xy"));
 	assert.equal(historyEnd([chatEntry("hello")]), 1);
 });
+test("mirror: a !command is pi's own kind of message, clean, also without a text for the model", () => {
+	const data = { id: "u", command: "ls\x1b[2J", output: "a\x1b]0;t\x07b", exitCode: 1, truncated: true, cancelled: false };
+	const want = { role: "bashExecution", id: "u", command: "ls", output: "ab", exitCode: 1, truncated: true, cancelled: false };
+	const entry = (model) => ({ id: 3, kind: "roamtui.ext.shell", data: { ...data, at: 5 }, ...(model && { model }) });
+	const seen = { ...want, at: 5, timestamp: 5, excludeFromContext: false };
+	assert.deepEqual(messagesOf(entry([{ role: "user", content: "Ran" }])), [seen]);
+	assert.deepEqual(messagesOf(entry()), [{ ...seen, excludeFromContext: true }]);
+});
 test("mirror: a message without content is empty, and does not stop the attach", () => {
 	for (const role of ["user", "assistant", "toolResult"]) {
 		const entry = { id: 6, kind: `pi.${role}`, model: [{ role }] };

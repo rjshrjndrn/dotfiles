@@ -53,18 +53,17 @@ test("deny: a refused member shows its name, gives its empty value and never thr
 test("deny: typed commands", () => {
 	for (const text of ["/share", " /import now ", "/settings"])
 		assert.equal(deny.refusedInput(text), `Not in pi-roam yet: ${text.trim().split(" ")[0]}`);
-	assert.equal(deny.refusedInput("!ls /"), "Not in pi-roam yet: !command");
 	for (const text of ["hello", "/tree", "/fork", "/clone", "/quit", "/ping", "say /new", "", "/constructor", "/names"])
 		assert.equal(deny.refusedInput(text), undefined);
 });
 
 /** What a text does: [who got it, what]. `key`: Alt+Enter in a run, where pi sends each text as a prompt. */
-function typed(text, key, connected = true) {
+function typed(text, key, connected = true, why) {
 	const got = [];
 	const does = Object.fromEntries(Object.keys(actions({})).map((name) => [name, (words) => got.push([name, words])]));
 	const back = [];
 	const held = { count: 0, set() {} };
-	const editor = new deny.RoamEditor(...SCREEN, { notice: (why) => got.push(["notice", why]), back, held, shut: () => (connected ? undefined : deny.NO_LINK), typed() {}, does });
+	const editor = new deny.RoamEditor(...SCREEN, { notice: (why) => got.push(["notice", why]), back, held, shut: () => (connected ? undefined : deny.NO_LINK), typed: (own) => got.push(["prompt", own]), does, bang: () => why });
 	editor.onSubmit = (own) => got.push(["pi's Enter", own]);
 	editor.onAction("app.message.followUp", () => got.push(["queue", editor.getText()]));
 	editor.setText(text);
@@ -82,6 +81,29 @@ test("deny: Alt+Enter with a command does what Enter does: Roam never gets a com
 	assert.deepEqual(typed("/quit", true).got, [["pi's Enter", "/quit"]]);
 	assert.deepEqual(typed("/settings", true).got, [["notice", "Not in pi-roam yet: /settings"]]);
 	for (const text of ["hello", "say /compact", "/names", "/ping x"]) assert.deepEqual(typed(text, true), { got: [["queue", text]], back: [], left: text });
+});
+test("deny: !command goes to pi's Enter, but not as a prompt; else a reason, and the text stays", () => {
+	for (const key of [false, true]) {
+		assert.deepEqual(typed("!ls /", key), { got: [["pi's Enter", "!ls /"]], back: [], left: "" });
+		assert.deepEqual(typed("!ls /", key, false), { got: [["notice", `Not run: ${deny.NO_LINK}`]], back: [], left: "!ls /" });
+		assert.deepEqual(typed(" !ls", key, true, "a reason"), { got: [["notice", "Not run: a reason"]], back: [], left: " !ls" });
+	}
+	const words = typed("hello").got;
+	assert.deepEqual(words, [["prompt", "hello"], ["pi's Enter", "hello"]]);
+});
+test("deny: a text that comes back and starts with ! tells what Enter does", () => {
+	const said = [];
+	const back = ["!rm -r x"];
+	const editor = new deny.RoamEditor(...SCREEN, { notice: (why) => said.push(why), back, held: { count: 0, set() {} }, shut() {}, typed() {}, does: {} });
+	editor.setText("draft");
+	editor.render(80);
+	editor.render(80);
+	assert.equal(editor.getText(), "!rm -r x\n\ndraft");
+	assert.deepEqual(said, ["The text in the editor starts with !, so Enter runs it as a command."]);
+	back.push("hello !");
+	editor.setText("");
+	editor.render(80);
+	assert.equal(said.length, 1);
 });
 test("deny: a command that takes no words, with words: a notice, and the text comes back", () => {
 	for (const text of ["/quit now", "/tree of life"]) {

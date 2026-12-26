@@ -4,7 +4,7 @@ import { actions } from "./actions.mjs";
 import { joinRoam, noModel, RoamAgent, textOf } from "./agent.mjs";
 import { Branches } from "./branches.mjs";
 import { inTime } from "./connection.mjs";
-import { apply, CHANGES, EXTENSION, NO_LINK, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
+import { apply, CHANGES, EXTENSION, NO_LINK, NO_PART, RoamEditor, RUNTIME, SESSION_MANAGER, STATICS } from "./deny.mjs";
 import { Images } from "./images.mjs";
 import { Labels, roamNames } from "./mentions.mjs";
 import { clean, historyEnd, messagesOf, short } from "./mirror.mjs";
@@ -156,11 +156,21 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	});
 	const summary = new BranchSummary({ ui: () => ui, notice });
 	const paste = (path, draft) => images.paste(path, draft);
+	let runner;
+	/** Why the `!command` in `text` cannot run. It never goes to the model as a message. */
+	const bang = (text) => {
+		if (!text.trim().replace(/^!!?/, "").trim()) return "type a command after !.";
+		if (images.has(text) || labels.of(text).length > 0) return "a command cannot have an image or a name from the list after @.";
+		if (!runner.hasHandlers("user_bash")) return NO_PART;
+		if (!held.armed) return;
+		held.armed = false; // as in holdsBack
+		return "Roam did not confirm a message in this text. Look in the session, then press Enter again to run it.";
+	};
 	let editor;
 	const onStart = ({ reason }, ctx) => {
 		ui.addAutocompleteProvider((own) => roamNames(own, { ask, take }));
 		ui.setEditorComponent((tui, theme, keybindings) => {
-			editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does, paste, next: () => agent.next });
+			editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does, paste, bang, next: () => agent.next });
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())
@@ -244,6 +254,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			...{ agent, sessionManager, settingsManager, cwd, resourceLoader, modelRuntime, sessionStartEvent },
 			...{ initialActiveToolNames: [], allowedToolNames: [], extensionRunnerRef: {} },
 		});
+		runner = session.extensionRunner;
 		joinRoam({ session, agent, link, summary, notice, once, holdsBack, images, enterOf: enterFor(link.session), giveBack: user.giveBack });
 		keepEditor(session);
 		return { session, services, extensionsResult: resourceLoader.getExtensions(), diagnostics: services.diagnostics };

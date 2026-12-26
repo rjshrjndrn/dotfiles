@@ -4,9 +4,9 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { ANSWER_MS, inTime } from "./connection.mjs";
-import { apply, CHANGES, EXTENSION, NO_LINK, SESSION } from "./deny.mjs";
+import { apply, CHANGES, EXTENSION, NO_LINK, NO_PART, SESSION } from "./deny.mjs";
 import { once, partsOf } from "./mentions.mjs";
-import { clean, messagesOf, nextOf } from "./mirror.mjs";
+import { clean, drawn, messagesOf, nextOf, short } from "./mirror.mjs";
 import { COMPACTS, Pump } from "./pump.mjs";
 
 export const noModel = () => {
@@ -69,6 +69,10 @@ export class RoamAgent {
 	#gate;
 	/** The copies of Alt+Up (take-back.mjs). */
 	#copies;
+	/** The `!command` that runs, the end of the last one, and the ids of all: pi draws them in its own box. */
+	command;
+	#commandEnd = -Infinity;
+	#commands = new Set();
 	/** Stops and moves of this terminal that go on. */
 	#open = 0;
 	#queue = Promise.resolve();
@@ -469,6 +473,34 @@ export class RoamAgent {
 		}
 	}
 
+	/** Runs a `!command` on Roam. pi's own way runs it on this machine without its part, and writes the result into the local copy. */
+	runCommand = async (text, onChunk, { operations } = {}) => {
+		if (!operations?.id) throw new Error(NO_PART);
+		if (this.command) throw new Error("Another command runs. Press Esc to stop it.");
+		const { signal } = (this.command = new AbortController());
+		this.#commands.add(operations.id);
+		try {
+			await this.moving;
+			if (this.shut) throw new Error(this.shut);
+			const result = await operations.exec(text, "", { onData: (data) => onChunk?.(clean(data)), signal });
+			return { ...result, output: clean(result.output) };
+		} catch (error) {
+			if (!this.#link.isOpen()) this.#later(`!${short(text)}: ${error.message}`);
+			else if (signal.aborted) return { output: "", exitCode: undefined, cancelled: true, truncated: false };
+			throw error;
+		} finally {
+			this.command = undefined;
+			this.#commandEnd = Date.now();
+		}
+	};
+	/** Esc: true if it was for a `!command`, also for one that ended before the person saw it (model/Command.tla). */
+	stopsCommand() {
+		this.command?.abort();
+		const isLate = !this.command && Date.now() - this.#commandEnd < 1000 && (this.state.isStreaming || this.compaction !== undefined);
+		if (isLate) this.#notice("The command ended just now, so this Esc did nothing.");
+		return isLate || this.command !== undefined;
+	}
+
 	/** Sends the events on, one at a time and in order. `events` runs in its turn, so it sees the newest state. */
 	#show(events) {
 		this.#queue = this.#queue
@@ -482,11 +514,8 @@ export class RoamAgent {
 		if (event.type === "roam_entry") return this.#branches.note(this.#key, event.id);
 		if (event.type === "roam_notice") return this.#notice(event.text);
 		if (event.type === "roam_chat") {
-			const { summary, timestamp } = event.message;
-			// pi draws a "branchSummary" only from the history. runtime.mjs has the same look for this one.
-			const live = { role: "custom", customType: "branch", content: summary, display: true, timestamp };
-			const message = summary === undefined ? event.message : live;
-			for (const listener of this.#listeners) await listener({ type: "message_start", message });
+			const message = drawn(event.message);
+			for (const listener of this.#commands.has(event.message.id) ? [] : this.#listeners) await listener({ type: "message_start", message });
 			return this.#branches.put(event.message);
 		}
 		if (event.type === "agent_start") {
@@ -565,6 +594,9 @@ export function joinRoam({ session, agent, link, summary, notice, once, holdsBac
 		}
 		if (own) return origin.run({ mentions: own.mentions }, () => send(own.text, options, meant));
 	};
+	Object.defineProperty(session, "isBashRunning", { get: () => agent.command !== undefined });
+	session.abortBash = () => agent.command?.abort();
+	session.executeBash = agent.runCommand;
 	const { extensionRunner } = session;
 	const emit = extensionRunner.emit.bind(extensionRunner);
 	agent.settled = (aborted) => emit({ type: "agent_settled", aborted });

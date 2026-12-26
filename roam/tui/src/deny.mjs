@@ -1,5 +1,6 @@
 // What pi's screen may do here. Each member, command and key that it uses has a rule; a test reads pi's code and fails
 // on a name without one. "roam": its value or its work is on Roam. "read": it acts on this terminal only. Else: refused.
+import { fileURLToPath } from "node:url";
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
 import { matchesKey, renderFakeCursor, visibleWidth } from "@earendil-works/pi-tui";
 import { createRequire } from "node:module";
@@ -15,18 +16,17 @@ const rules = (rule, names) => Object.fromEntries(names.map((name) => [name, rul
 const refused = (names) => Object.fromEntries(names.map((name) => [name, refuse(name)]));
 
 export const SESSION = {
-	...rules("roam", ["abort", "clearQueue", "followUp", "navigateTree", "prompt", "steer"]),
-	...rules("read", ["abortBash", "abortBranchSummary", "abortCompaction", "abortRetry", "bindExtensions"]),
+	...rules("roam", ["abort", "abortBash", "clearQueue", "executeBash", "followUp", "navigateTree", "prompt", "steer"]),
+	...rules("read", ["abortBranchSummary", "abortCompaction", "abortRetry", "bindExtensions"]),
 	...rules("read", ["getAvailableThinkingLevels", "getContextUsage", "getFollowUpMessages", "getLastAssistantText"]),
 	...rules("read", ["getSessionStats", "getSteeringMessages", "getToolDefinition", "getUserMessagesForForking"]),
 	...rules("read", ["subscribe", "waitForIdle"]),
 	compact: refuse("compaction by an extension", later),
 	cycleModel: refuse("model change", later),
 	cycleThinkingLevel: refuse("thinking level"),
-	executeBash: refuse("!command", async () => ({ output: "", exitCode: undefined, cancelled: true, truncated: false })),
 	exportToHtml: refuse("/export", later),
 	exportToJsonl: refuse("/export"),
-	recordBashResult: refuse("!command"),
+	recordBashResult: refuse("!command by an extension"),
 	reload: refuse("/reload", later),
 	setAutoCompactionEnabled: refuse("auto-compaction"),
 	setCacheWarmingMode: refuse("cache warming"),
@@ -83,6 +83,7 @@ export const KEYS = {
 };
 
 export const NO_LINK = "No connection to Roam.";
+export const NO_PART = `Start pi-roam-tui with --extension ${fileURLToPath(new URL("../../ext/terminal/shell.ts", import.meta.url))} for !command.`;
 export const CHANGES = "The session changes now.";
 
 /** Puts the refusals of `table` in place of the members of `target`. */
@@ -96,32 +97,40 @@ export function apply(target, table, notice) {
 }
 
 const firstWord = (text) => text.trim().split(/\s/)[0];
-const isCommand = (text) => text.trim().startsWith("!") || Object.hasOwn(COMMANDS, firstWord(text));
+const isBang = (text) => text.trim().startsWith("!");
+const isCommand = (text) => isBang(text) || Object.hasOwn(COMMANDS, firstWord(text));
 
 /** The refusal for a typed text; undefined if pi may have it. */
 export function refusedInput(text) {
-	if (!isCommand(text)) return;
-	return text.trim().startsWith("!") ? SESSION.executeBash.text : COMMANDS[firstWord(text)].text;
+	return COMMANDS[firstWord(text)]?.text;
 }
 
 /**
  * pi's editor with the refused commands and keys stopped before pi sees them. The members alone are not enough: pi
  * shows "Session name set" after a refused `setSessionName`. `back`: texts that go before the draft. `held`: how many
- * texts in the editor Roam did not confirm. `shut()`: why nothing can go to Roam now. `typed`: takes each text that goes to pi. `does`: the actions of actions.mjs. `next()`: see agent.mjs.
+ * texts in the editor Roam did not confirm. `shut()`: why nothing can go to Roam now. `typed`: takes each text that goes to pi. `does`: the actions of actions.mjs. `bang`: why a `!command` cannot run. `next()`: see agent.mjs.
  */
 export class RoamEditor extends CustomEditor {
 	#back;
 	#held;
 	#paste;
+	#notice;
 	/** `paste(path, draft)`: see images.mjs. */
-	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does, paste, next = nothing }) {
+	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does, paste, bang, next = nothing }) {
 		super(tui, theme, keybindings);
 		this.#paste = paste;
+		this.#notice = notice;
 		withGhost(this, () => (back.length > 0 ? undefined : next()), { matchesKey, renderFakeCursor, visibleWidth, dim: (text) => `\x1b[2m${text}\x1b[22m` });
 		this.#back = back;
 		this.#held = held;
 		let submit;
 		const onSubmit = (text) => {
+			if (isBang(text)) {
+				const reason = shut() ?? bang(text);
+				if (!reason) return submit(text);
+				this.setText(text);
+				return notice(`Not run: ${reason}`);
+			}
 			const why = refusedInput(text);
 			if (why) return notice(why);
 			const [, word, words] = text.trim().match(/^(\S*)\s*(.*)$/s);
@@ -179,7 +188,11 @@ export class RoamEditor extends CustomEditor {
 	}
 	/** Not sooner: at the end of an external editor, pi sets its text in place of all that is here. */
 	render(width) {
-		if (this.#back.length > 0) this.setText([...this.#back.splice(0), this.getExpandedText()].filter(Boolean).join("\n\n"));
+		if (this.#back.length > 0) {
+			const text = [...this.#back.splice(0), this.getExpandedText()].filter(Boolean).join("\n\n");
+			this.setText(text);
+			if (isBang(text)) this.#notice("The text in the editor starts with !, so Enter runs it as a command.");
+		}
 		const empty = () => this.#back.length === 0 && this.getText() === "";
 		// The user deleted the text. Not at once: Enter also empties the editor, a moment before the session gets the text.
 		if (this.#held.count > 0 && empty()) setImmediate(() => empty() && this.#held.set(0));

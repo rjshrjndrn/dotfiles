@@ -47,6 +47,20 @@ export function nextOf({ model: [message] = [] }) {
 	return next?.startsWith("!") ? undefined : next;
 }
 
+/** The entry of a `!command`: see ext/src/shell.ts. */
+export const isCommand = (entry) => entry?.kind === "roamtui.ext.shell";
+
+/** For the live screen: pi draws its own kinds of message of a command and a "branchSummary" only from the history. */
+export function drawn(message) {
+	// runtime.mjs has the look of pi for this one.
+	if (message.role === "branchSummary") return { role: "custom", customType: "branch", content: message.summary, display: true, timestamp: message.timestamp };
+	if (message.role !== "bashExecution") return message;
+	const { command, output, cancelled, exitCode, excludeFromContext, timestamp } = message;
+	const end = cancelled ? "\n(cancelled)" : exitCode ? `\n(exit ${exitCode})` : "";
+	const content = `\`\`\`\`\n${excludeFromContext ? "!!" : "!"}${command}\n${output}${end}\n\`\`\`\``;
+	return { role: "custom", customType: "command", content, display: true, timestamp };
+}
+
 /** The pi messages of one Roam entry: none for a kind without a message that pi draws. */
 export function messagesOf(entry) {
 	// Roam gives the summary for the model as a user message. pi draws its own kind of summary only at a start, not live.
@@ -59,6 +73,7 @@ export function messagesOf(entry) {
 		const { summary, usage } = entry.data;
 		return [{ role: "branchSummary", summary: clean(summary), usage, timestamp: entry.model[0].timestamp }];
 	}
+	if (isCommand(entry)) return [cleanDeep({ role: "bashExecution", ...entry.data, timestamp: entry.data.at, excludeFromContext: !entry.model })];
 	const out = [];
 	for (const message of entry.model ?? []) {
 		if (!["user", "assistant", "toolResult"].includes(message.role)) continue;

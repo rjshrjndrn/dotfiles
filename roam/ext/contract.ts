@@ -1,4 +1,4 @@
-// The secrets of a session, served on its worker. The terminal imports it too, so it has only data and 1 check.
+// The secrets and the commands of a session, served on its worker. The terminal imports it too, so it has only data and 1 check.
 import { arr, bool, int, method, obj, Session, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { extPlugin } from "./plugin.ts";
 
@@ -27,4 +27,19 @@ export const Secrets = extPlugin.remote("secrets", {
 	},
 	// The right of an editor, as Roam's agent has it.
 	ticks: { configure: { gives: ["put", "remove", "names"] } },
+});
+
+/** `!command` of a person: it runs where the agent works. The live output goes to each client with the right, by the id of the command. */
+export const Shell = extPlugin.remote("shell", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	state: {},
+	methods: {
+		/** `hidden`: the model does not get the output (`!!command`). */
+		run: method(obj({ command: str(), id: str(), hidden: bool() }), obj({ output: str(), truncated: bool(), exitCode: int() })),
+	},
+	events: { output: obj({ id: str(), text: str() }) },
+	ticks: { configure: { gives: ["run", "output"] } },
 });

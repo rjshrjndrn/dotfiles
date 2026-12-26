@@ -1,0 +1,100 @@
+// `!command` at the editor of a terminal: what never runs, and why.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { open } from "./live.mjs";
+import { until } from "./terminal.mjs";
+
+const PART = fileURLToPath(new URL("../../ext/terminal/shell.ts", import.meta.url));
+const EXT = fileURLToPath(new URL("../../ext/", import.meta.url));
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+/** What pi gets from Enter. */
+function enter(s, text) {
+	const got = [];
+	s.editor.onSubmit = (own) => got.push(own);
+	s.type("");
+	s.editor.onSubmit(text);
+	return { got, left: s.typed(), notice: s.notices.at(-1) };
+}
+
+test("!command: nothing to run, or a name after @: a notice, the text stays, and pi does not get it as a message", async (t) => {
+	const s = await open(t, [], { extensions: [PART] });
+	for (const text of ["!", "!!", " !  "]) assert.deepEqual(enter(s, text), { got: [], left: text, notice: "Not run: type a command after !." });
+	assert.deepEqual(enter(s, "!ls @x").got, ["!ls @x"]); // plain words
+});
+test("!command with a name from the list after @, or with an image: a command cannot have it", async (t) => {
+	const s = await open(t, [], { extensions: [PART], files: { "notes.txt": "x" }, signedIn: true });
+	const refused = (text) => {
+		const { got, left, notice } = enter(s, text);
+		assert.deepEqual([got, left.trim(), notice], [[], text, "Not run: a command cannot have an image or a name from the list after @."]);
+	};
+	for (const key of "!cat @not") s.editor.handleInput(key);
+	await until("the list", () => s.editor.isShowingAutocomplete());
+	s.editor.handleInput("\t");
+	refused("!cat @notes.txt");
+	s.type("!file ");
+	const path = join(tmpdir(), `pi-clipboard-${randomUUID()}.png`);
+	writeFileSync(path, PNG);
+	s.editor.insertTextAtCursor(path);
+	refused("!file @image 1");
+});
+test("!command without its part: the notice tells the option", async (t) => {
+	const s = await open(t, []);
+	const { got, left, notice } = enter(s, "!ls");
+	assert.deepEqual([got, left], [[], "!ls"]);
+	assert.match(notice, /--extension .*ext\/terminal\/shell\.ts/);
+});
+test("!command: an unconfirmed message that starts with !: the first Enter runs nothing", async (t) => {
+	const s = await open(t, ["ONE"], { extensions: [PART] });
+	s.proxy.down = false; // the answers do not come
+	void s.session.prompt("!echo X");
+	await until("the text on Roam", async () => (await s.onRoam()).length === 1);
+	s.proxy.cut();
+	await s.again();
+	assert.equal(s.typed(), "!echo X");
+	const notice = "Not run: Roam did not confirm a message in this text. Look in the session, then press Enter again to run it.";
+	assert.deepEqual(enter(s, "!echo X"), { got: [], left: "!echo X", notice });
+	assert.deepEqual(enter(s, "!echo X").got, ["!echo X"]);
+});
+test("!command: 1 at a time, on the branch after a move, and not after the end of its screen", async (t) => {
+	const s = await open(t, []);
+	const { agent } = s;
+	const [ran, moved, end] = [[], Promise.withResolvers(), Promise.withResolvers()];
+	const run = (id) => s.session.executeBash(id, undefined, { operations: { id, exec: (command) => (ran.push(command), end.promise) } });
+	agent.moving = moved.promise;
+	const first = run("one");
+	await assert.rejects(run("two"), /Another command runs\. Press Esc to stop it\./);
+	assert.deepEqual(ran, []);
+	moved.resolve();
+	await until("the start", () => ran.length > 0);
+	await assert.rejects(run("two"), /Another command runs/);
+	end.resolve({ output: "x\x1b[2J", exitCode: 0 });
+	assert.equal((await first).output, "x");
+	await run("three");
+	assert.deepEqual(ran, ["one", "three"]);
+	agent.end();
+	await assert.rejects(run("four"));
+	assert.equal(ran.length, 2);
+});
+test("!command: without a run, an Esc just after its end is a usual Esc", async (t) => {
+	const s = await open(t, []);
+	await s.session.executeBash("x", undefined, { operations: { id: "x", exec: async () => ({ output: "", exitCode: 0 }) } });
+	assert.equal(s.agent.stopsCommand(), false);
+	assert.deepEqual(s.notices, []);
+});
+test("!command: after a lost connection, the new screen tells that its result is not known", async (t) => {
+	const s = await open(t, [], { extensions: [PART], plugins: [EXT], files: { "a.txt": "a" } });
+	const command = "echo START; sleep 20";
+	const { operations } = await s.session.extensionRunner.emitUserBash({ type: "user_bash", command, excludeFromContext: false, cwd: "" });
+	let live = "";
+	const done = s.session.executeBash(command, (text) => (live += text), { operations }).catch((error) => error.message);
+	await until("the start", () => live.includes("START"));
+	s.proxy.cut();
+	assert.match(await done, /not known/);
+	await s.again();
+	await until("the notice", () => s.notices.some((text) => /^!echo START; sleep 20: The result is not known, and pi-roam did not run it again/.test(text)));
+});

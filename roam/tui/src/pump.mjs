@@ -1,5 +1,5 @@
 // Views of a Roam conversation -> the events of pi's agent. Pure: the caller sends the events on.
-import { line, messagesOf } from "./mirror.mjs";
+import { isCommand, line, messagesOf } from "./mirror.mjs";
 
 export const COMPACTS = "Roam compacts the conversation.";
 const NONE = "A compaction on Roam ended without a summary.";
@@ -8,7 +8,7 @@ const COMPACTED = "Roam compacted the conversation. The model now gets a summary
 /** The messages that wait in Roam's queue. A write is not one: it is a summary that waits for the next step of a run. */
 export const queued = ({ docs }) => (docs["pi.inbox"]?.items ?? []).filter(({ mode }) => mode !== "write");
 
-const isAside = ({ role }) => role === "custom" || role === "branchSummary";
+const isAside = ({ role }) => ["custom", "bashExecution", "branchSummary"].includes(role);
 
 export class Pump {
 	running = false;
@@ -43,7 +43,7 @@ export class Pump {
 
 	/**
 	 * What is new in `view`. The same view again gives only the end, when it settles now. "roam_entry" is not for pi:
-	 * it tells that all messages of this entry went out. "roam_chat" is a message between people, or the summary of a branch: it is not a part of a run.
+	 * it tells that all messages of this entry went out. "roam_chat" is a message between people, a `!command`, or the summary of a branch: it is not a part of a run.
 	 * "roam_notice" tells of a compaction, or of a name that Roam could not read.
 	 */
 	read(view) {
@@ -105,7 +105,7 @@ export class Pump {
 		const live = docs["pi.live"]?.compactions ?? [];
 		if (this.quiet === "next") this.quiet = live.find((task) => task.trigger === "manual")?.taskId ?? "next";
 		this.#compactions = new Set(live.map((task) => task.taskId));
-		this.#writes = new Set((docs["pi.inbox"]?.items ?? []).filter((item) => item.mode === "write").map((item) => item.id));
+		this.#writes = new Set((docs["pi.inbox"]?.items ?? []).filter((item) => item.mode === "write" && !isCommand(item.entry)).map((item) => item.id));
 		const isNew = (old) => (id) => !old.has(id) && id !== this.quiet;
 		const summary = fresh.some((entry) => entry.kind === "pi.compaction") || [...this.#writes].some(isNew(writes));
 		const texts = [];

@@ -51,6 +51,19 @@ test("pump: the summary of a branch starts no run, and does not end one", () => 
 	assert.deepEqual(words(pump.read(view([summary(1), user(2, "q"), summary(3)], RUN))), ["roam_chat branchSummary"]);
 	assert.equal(pump.running, true);
 });
+const data = { id: "u", command: "ls", output: "a\n", exitCode: 0, truncated: false, cancelled: false };
+const shell = (id) => ({ id, kind: "roamtui.ext.shell", data, model: [{ role: "user", content: text("Ran ls") }] });
+test("pump: a !command of a person starts no run", () => {
+	const pump = new Pump([]);
+	assert.deepEqual(words(pump.read(view([shell(1)]))), ["roam_chat bashExecution"]);
+	assert.equal(pump.running, false);
+});
+test("pump: a !command that waits in the queue is not the summary of a compaction", () => {
+	const pump = new Pump([]);
+	const first = pump.read(view([], { ...RUN, compactions: [{ taskId: 7 }] }));
+	const waits = pump.read(view([], RUN, [{ id: 8, mode: "write", entry: shell() }]));
+	assert.deepEqual([...first, ...waits].filter(({ type }) => type === "roam_notice").map((event) => event.text), [START, NONE]);
+});
 test("pump: partial text, then the final text, is one message", () => {
 	const pump = new Pump([1]);
 	const events = [says("he"), says("hel")].flatMap((live) => pump.read(view([user(1, "q")], live)));

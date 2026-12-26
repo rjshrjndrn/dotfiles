@@ -47,7 +47,8 @@ type Page<T> = { items: readonly T[]; next?: unknown };
  * The names of the session, and those in a note in one of its conversations: a copy of a session has only the notes, and
  * after `/cc -d` the model can still read one. The notes are on the main conversation, but a subagent has its own.
  */
-async function namesOf(api: ToolExecutionApi, context: Context) {
+type Store = Pick<ToolExecutionApi, "commit" | "snapshot">;
+async function namesOf(api: Store, context: Context) {
 	async function* all<T>(scan: (tx: Tx, cursor: never) => Promise<Page<T>>) {
 		let cursor: unknown;
 		do {
@@ -227,20 +228,38 @@ const cleanExec = (lib: Lib, exec: Exec, held: Redact.Entry[]): Exec => async (c
 	}
 };
 
+/** It fails for a command that names a secret whose value is lost. */
+async function checkNames(lib: Lib, command: string, store: Store, context: Context) {
+	const { held, every } = memory();
+	// `every` comes last, after the wait: a value can come and go during the read.
+	const names = command.includes("SEC_") ? [...(await namesOf(store, context)), ...every.map((entry) => entry.name)] : [];
+	const [lost] = lib.referencedNames(command, names).filter((used) => !held.has(used));
+	if (lost) throw new PluginError(extPlugin.id("lost"), `secret ${lost} lost: /cc ${lost}`);
+}
+const entriesOf = (held: Memory["held"]) => [...held].map(([name, value]) => ({ name, value }));
+
+const OFF = "The secrets do not work here: see the log of the worker.";
+const isNamed = (command: string) => /\bSEC_[A-Z]/.test(command);
+/** `exec` for a command of the person, with the same rules as `bash`. */
+export async function personExec(command: string, exec: Exec, store: Store, context: Context) {
+	const { lib, held } = memory();
+	if (!lib && isNamed(command)) throw new PluginError(extPlugin.id("off"), OFF);
+	if (!lib) return exec;
+	await checkNames(lib, command, store, context);
+	return cleanExec(lib, exec, entriesOf(held));
+}
+
 export function sec(name: string, lib = load()): Extension {
 	const bash = wrapTool({ name: "bash" } as Tool, (base) => ({
 		...base,
 		execute: async (args: { command: string }, api: ToolExecutionApi, context: Context) => {
 			const { held, every } = memory();
-			// `every` comes last, after the wait: a value can come and go during the read.
-			const names = args.command.includes("SEC_") ? [...(await namesOf(api, context)), ...every.map((entry) => entry.name)] : [];
-			const [lost] = lib.referencedNames(args.command, names).filter((used) => !held.has(used));
-			if (lost) throw new Error(`secret ${lost} lost: /cc ${lost}`);
+			await checkNames(lib, args.command, api, context);
 			if (every.length === 0 || !api.env) {
 				memory().raw++;
 				return base.execute(args as never, api as never, context).finally(() => memory().raw--);
 			}
-			const exec = cleanExec(lib, api.env.exec.bind(api.env), [...held].map(([name, value]) => ({ name, value })));
+			const exec = cleanExec(lib, api.env.exec.bind(api.env), entriesOf(held));
 			const env = new Proxy(api.env, {
 				get(target, key) {
 					const value = key === "exec" ? exec : target[key as keyof typeof target];
@@ -260,7 +279,7 @@ export function secIsOff(name: string): Extension {
 	const refuse = (base: Tool): Tool => ({
 		...base,
 		execute: (args: { command: string }, api: never, context: Context) => {
-			if (/\bSEC_[A-Z]/.test(args.command)) throw new Error("The secrets do not work here: see the log of the worker.");
+			if (isNamed(args.command)) throw new Error(OFF);
 			return base.execute(args as never, api, context);
 		},
 	});
@@ -280,18 +299,20 @@ function noCrashDump() {
 	}
 }
 
+/** The open session of this worker, for a call of a person. */
+export const opener = (harness: Registry<OpenHarness | undefined>, settings: Registry<SessionSettings | null | undefined>) => async (context: Context) => {
+	const found = await until(harness, (value) => value !== undefined, context);
+	const now = await until(settings, (value) => value?.known === true, context);
+	if (!found || !now?.known) throw new PluginError(extPlugin.id("busy"), "The session ends.");
+	return { found, durable: found.durable, main: conversationId(now.main) };
+};
+
 /** What `/cc` calls. No error here has the value. */
-export function secrets(harness: Registry<OpenHarness | undefined>, settings: Registry<SessionSettings | null | undefined>) {
-	const open = async (context: Context) => {
-		const found = await until(harness, (value) => value !== undefined, context);
-		const now = await until(settings, (value) => value?.known === true, context);
-		if (!found || !now?.known) throw new PluginError(extPlugin.id("busy"), "The session ends.");
-		return { durable: found.durable, main: conversationId(now.main) };
-	};
+export function secrets(open: ReturnType<typeof opener>) {
 	return {
 		put: async ({ name, value }: Redact.Entry, context: Context) => {
 			const { held, every, raw, lib } = memory();
-			if (!lib) throw new PluginError(extPlugin.id("off"), "The secrets do not work here: see the log of the worker.");
+			if (!lib) throw new PluginError(extPlugin.id("off"), OFF);
 			if (!lib.isValidName(name)) throw invalid("args", "Use a name like GH_TOKEN: letters, 0-9 and _, start with a letter.");
 			const long = tooLong(value);
 			if (long) throw invalid("args", long);

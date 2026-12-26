@@ -10,6 +10,7 @@ A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 l
 | `skill-filter` | A short skill list in the prompt; the agent finds the others with `skill_search` | Nothing |
 | `acm` | A large result costs 1000 characters in each request; the agent reads the rest with `acm_read` | Pins, notes, the clear at 40 %, search in other sessions |
 | `sec` | `/cc NAME` gives a secret to `bash` as `$SEC_NAME`; the model and all screens see `[sec:NAME]` | The value, at each stop of the worker |
+| `!command` | A command of yours runs where the agent works; the model sees its output, but not with `!!` | Colours, a program that asks for input, the file with the whole output |
 | `lsp` | After an edit, the errors and warnings of the edited file | The other 10 servers, errors in other files, the `lsp_*` tools |
 | `web-fetch` | The tool `web_fetch`: the text of a web page | Markdown, the addresses of links, a file with the whole text |
 | `prediction` | After an answer, your likely next message in grey in the editor of the terminal. Tab or Right takes it; nothing sends it | The web page shows `<next>…</next>` at the end of the answer. A guess that starts with `!` does not show, because Enter would run it |
@@ -101,6 +102,22 @@ print a secret.
 
 **What changes while a session has a secret:** the end of the live output can come late, and a large result has no file
 with the full output. Large secrets make output slow: with 3 keys of 5000 bytes, 1 MB takes about 4 seconds.
+
+## `!command`
+
+Start the terminal with `--extension <path>/roam/ext/terminal/shell.ts`. Without it, the terminal runs nothing and tells
+you this option. You need the right of an editor.
+
+- The command runs in the folder of the agent, with its rights. On the screen, the output comes live.
+- The web page shows a command at its end, as a message of "Someone". It does not show `!!command`.
+- Esc stops the command first, then the run. An Esc less than 1 second after the end of the command does nothing in a run.
+- In a run, the entry waits for the end of the present tool call. **After a Stop, only the screen of the person who ran the
+  command shows its output.** The model and the other clients get it with your next prompt.
+- A lost connection stops the command. The terminal never runs it again: look at what it did.
+- The session keeps the last 50 KB or 2000 lines, also of `!!command`. Each terminal on the session shows both.
+- `$SEC_NAME` works as in `bash`, and the value is hidden.
+- `@` names and images cannot be in a command. A message of another client that starts with `!` has `message: ` before it
+  here, so Up, `/fork` and `/tree` do not make it a command.
 
 ## `lsp`
 
