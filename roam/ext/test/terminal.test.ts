@@ -57,6 +57,9 @@ test("terminal: 1 row for each call, and the list of the branch above the input"
 	await see("Session Tree");
 	tmux("send-keys", "-t", NAME, "MADE", "Enter");
 	await see("TODO 0/3");
+	await see("Summarize branch?");
+	tmux("send-keys", "-t", NAME, "Enter"); // "No summary"
+	await until("the question goes", () => !screen().includes("Summarize branch?"));
 
 	tmux("send-keys", "-t", NAME, "/todo", "Enter");
 	await until("the list goes", () => !screen().includes("TODO"));
