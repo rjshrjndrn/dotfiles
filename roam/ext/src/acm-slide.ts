@@ -46,7 +46,7 @@ export const slide = () =>
 	defineTool({
 		name: "acm_slide",
 		description:
-			"Remove the old part of this conversation from the context after this round. Your pins and the last question stay. " +
+			"Remove the old part of this conversation from the context after this round. Your pins and the newest questions of the user stay: 5 at most, 8000 characters together, the newest one always. " +
 			"Keeps the rounds that are in both windows: the last 30 minutes and the last 10 questions of the user. Smaller numbers remove more.",
 		direct: true,
 		callers: ["model"],
