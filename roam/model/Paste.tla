@@ -21,6 +21,8 @@
    - Own: each mention of a message is of an image in its text, and of the
      session of the message.
    - Told: a message goes without an image of its text only after a notice.
+   - OneTime: a message gives the model each image 1 time, also when the person
+     copies the label in the text.
    - Clean: no upload goes on for a text that is sent, or for an old session.
    Enter never waits: `Enter` has no guard on an upload.
 
@@ -32,6 +34,7 @@ CONSTANTS MaxImage, MaxSession, MaxSend, MaxBack,
           WaitFor200, \* TRUE: the mention comes with status 200, not with the address
           CheckOwn,   \* TRUE: an answer counts only for an upload that goes on
           TellFirst,  \* TRUE: the first Enter with an image that is not ready only tells it
+          Once,       \* TRUE: a label that comes again in a text is plain words
           Limit       \* TRUE: each call has a time limit
 
 Image == 1..MaxImage
@@ -40,6 +43,7 @@ Image == 1..MaxImage
 variables
   session = 1, sends = 0, backs = 0,
   text = {},                          \* the labels in the editor
+  twice = {},                         \* those of them that are there 2 times
   ready = {},                         \* the mentions for the text in the editor
   told = {},                          \* the images that a notice names as "not in the message"
   up = [i \in Image |-> "no"],        \* "no", "attach", "put", "ready", "failed", "dropped"
@@ -59,16 +63,19 @@ P: while (TRUE) {
       with (i \in {x \in Image : up[x] = "no" /\ \A y \in 1..(x-1) : up[y] # "no"}) {
         up[i] := "attach"; home[i] := session; text := text \cup {i};
       }
+    } or { \* copies a label in the text
+      with (i \in text \ twice) { twice := twice \cup {i}; }
     } or { \* deletes or changes a label
-      with (i \in text) { text := text \ {i}; }
+      with (i \in text) { if (i \in twice) { twice := twice \ {i}; } else { text := text \ {i}; } }
     } or { \* Enter
       await text # {} /\ sends < MaxSend;
       with (missing = text \ ready) {
         if (TellFirst /\ ~(missing \subseteq told)) { told := told \cup missing; }
         else {
           sends := sends + 1;
-          sent := sent \cup {[n |-> sends, in |-> session, text |-> text, has |-> IF CheckOwn THEN ready \cap text ELSE ready, told |-> told]};
-          text := {}; ready := {}; told := {};
+          sent := sent \cup {[n |-> sends, in |-> session, text |-> text, has |-> IF CheckOwn THEN ready \cap text ELSE ready, told |-> told,
+                              twice |-> twice, again |-> IF Once THEN {} ELSE twice \cap ready]};
+          text := {}; twice := {}; ready := {}; told := {};
           \* Also an upload whose label is not in the text any more.
           up := IF CheckOwn THEN Drop(Image) ELSE up;
         }
@@ -83,6 +90,7 @@ P: while (TRUE) {
         await backs < MaxBack /\ m.in = session;
         backs := backs + 1;
         sent := sent \ {m};
+        twice := twice \cup (m.has \cap (m.twice \cup text));
         text := text \cup m.has; ready := ready \cup m.has;
       }
     }
@@ -122,16 +130,16 @@ C: while (TRUE) {
 }
 } *)
 \* BEGIN TRANSLATION
-VARIABLES session, sends, backs, text, ready, told, up, home, onRoam, late, 
-          sent
+VARIABLES session, sends, backs, text, twice, ready, told, up, home, onRoam, 
+          late, sent
 
 (* define statement *)
 Goes(i) == up[i] \in {"attach", "put"}
 Drop(set) == [i \in Image |-> IF i \in set /\ (Goes(i) \/ up[i] = "failed") THEN "dropped" ELSE up[i]]
 
 
-vars == << session, sends, backs, text, ready, told, up, home, onRoam, late, 
-           sent >>
+vars == << session, sends, backs, text, twice, ready, told, up, home, onRoam, 
+           late, sent >>
 
 ProcSet == {"person"} \cup (Image) \cup {"clock"}
 
@@ -140,6 +148,7 @@ Init == (* Global variables *)
         /\ sends = 0
         /\ backs = 0
         /\ text = {}
+        /\ twice = {}
         /\ ready = {}
         /\ told = {}
         /\ up = [i \in Image |-> "no"]
@@ -152,18 +161,28 @@ Person == /\ \/ /\ \E i \in {x \in Image : up[x] = "no" /\ \A y \in 1..(x-1) : u
                      /\ up' = [up EXCEPT ![i] = "attach"]
                      /\ home' = [home EXCEPT ![i] = session]
                      /\ text' = (text \cup {i})
-                /\ UNCHANGED <<session, sends, backs, ready, told, sent>>
+                /\ UNCHANGED <<session, sends, backs, twice, ready, told, sent>>
+             \/ /\ \E i \in text \ twice:
+                     twice' = (twice \cup {i})
+                /\ UNCHANGED <<session, sends, backs, text, ready, told, up, home, sent>>
              \/ /\ \E i \in text:
-                     text' = text \ {i}
+                     IF i \in twice
+                        THEN /\ twice' = twice \ {i}
+                             /\ text' = text
+                        ELSE /\ text' = text \ {i}
+                             /\ twice' = twice
                 /\ UNCHANGED <<session, sends, backs, ready, told, up, home, sent>>
              \/ /\ text # {} /\ sends < MaxSend
                 /\ LET missing == text \ ready IN
                      IF TellFirst /\ ~(missing \subseteq told)
                         THEN /\ told' = (told \cup missing)
-                             /\ UNCHANGED << sends, text, ready, up, sent >>
+                             /\ UNCHANGED << sends, text, twice, ready, up, 
+                                             sent >>
                         ELSE /\ sends' = sends + 1
-                             /\ sent' = (sent \cup {[n |-> sends', in |-> session, text |-> text, has |-> IF CheckOwn THEN ready \cap text ELSE ready, told |-> told]})
+                             /\ sent' = (sent \cup {[n |-> sends', in |-> session, text |-> text, has |-> IF CheckOwn THEN ready \cap text ELSE ready, told |-> told,
+                                                     twice |-> twice, again |-> IF Once THEN {} ELSE twice \cap ready]})
                              /\ text' = {}
+                             /\ twice' = {}
                              /\ ready' = {}
                              /\ told' = {}
                              /\ up' = IF CheckOwn THEN Drop(Image) ELSE up
@@ -173,11 +192,12 @@ Person == /\ \/ /\ \E i \in {x \in Image : up[x] = "no" /\ \A y \in 1..(x-1) : u
                 /\ told' = {}
                 /\ ready' = {}
                 /\ up' = IF CheckOwn THEN Drop(Image) ELSE up
-                /\ UNCHANGED <<sends, backs, text, home, sent>>
+                /\ UNCHANGED <<sends, backs, text, twice, home, sent>>
              \/ /\ \E m \in sent:
                      /\ backs < MaxBack /\ m.in = session
                      /\ backs' = backs + 1
                      /\ sent' = sent \ {m}
+                     /\ twice' = (twice \cup (m.has \cap (m.twice \cup text)))
                      /\ text' = (text \cup m.has)
                      /\ ready' = (ready \cup m.has)
                 /\ UNCHANGED <<session, sends, told, up, home>>
@@ -206,12 +226,12 @@ Upload(self) == /\ \/ /\ up[self] = "attach"
                    \/ /\ Goes(self)
                       /\ up' = [up EXCEPT ![self] = "failed"]
                       /\ UNCHANGED <<ready, told, onRoam, late>>
-                /\ UNCHANGED << session, sends, backs, text, home, sent >>
+                /\ UNCHANGED << session, sends, backs, text, twice, home, sent >>
 
 Clock == /\ \E i \in {x \in Image : Goes(x)}:
               /\ Limit
               /\ up' = [up EXCEPT ![i] = "failed"]
-         /\ UNCHANGED << session, sends, backs, text, ready, told, home, 
+         /\ UNCHANGED << session, sends, backs, text, twice, ready, told, home, 
                          onRoam, late, sent >>
 
 Next == Person \/ Clock
@@ -225,13 +245,15 @@ Spec == /\ Init /\ [][Next]_vars
 States == {"no", "attach", "put", "ready", "failed", "dropped"}
 TypeOK ==
   /\ session \in 1..MaxSession /\ sends \in 0..MaxSend /\ backs \in 0..MaxBack
-  /\ text \subseteq Image /\ ready \subseteq Image /\ told \subseteq Image
+  /\ text \subseteq Image /\ twice \subseteq text /\ ready \subseteq Image /\ told \subseteq Image
   /\ up \in [Image -> States] /\ home \in [Image -> 0..MaxSession]
   /\ late \subseteq onRoam /\ onRoam \subseteq Image
 
 Proof == \A m \in sent : m.has \subseteq onRoam
 Own == \A m \in sent : m.has \subseteq m.text /\ \A i \in m.has : home[i] = m.in
 Told == \A m \in sent : m.text \ m.has \subseteq m.told
+\* `again`: the images that Roam gets a second mention for.
+OneTime == \A m \in sent : m.again = {}
 Clean == \A i \in Image : Goes(i) => home[i] = session /\ \A m \in sent : m.in = session => i \notin m.text
 Ends == \A i \in Image : Goes(i) ~> ~Goes(i)
 
@@ -239,6 +261,8 @@ Ends == \A i \in Image : Goes(i) ~> ~Goes(i)
 NoImage == \A m \in sent : m.has = {}
 \* Must fail: a second Enter sends the text without its image.
 NoMissing == \A m \in sent : m.text \subseteq m.has
+\* Must fail: a message goes with an image whose label is there 2 times.
+NoTwice == \A m \in sent : m.has \cap m.twice = {}
 \* Must fail: an image comes back with its text, and goes again.
 NoAgain == ~(backs = 1 /\ \E m \in sent : m.n = 2 /\ m.has # {})
 \* Must fail: a late 200 finds that its text is away.
