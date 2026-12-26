@@ -40,16 +40,23 @@ describe("buildCouncilMessage", () => {
 
 /** The agent pays for this text in each request. */
 describe("COUNCIL", () => {
-  it("has a maximum of 900 words", () => {
-    expect(COUNCIL.trim().split(/\s+/).length).toBeLessThanOrEqual(900);
+  it("has a maximum of 980 words", () => {
+    expect(COUNCIL.trim().split(/\s+/).length).toBeLessThanOrEqual(980);
   });
 
   it.each([
     "`subagent`", "`subagent_ctl`", "anthropic/claude-fable-5-2", "anthropic/claude-opus-5-6",
     "BRIEF", "DECISIONS", "SLICE", "REPORT", "REVIEW", "`decisions.md`",
     "verify, do not trust", "Done when", "Stop rule", "Size rule", "own clone", 'Wait for "go"', "2 alternatives", "Never push",
+    "**Documenter**", "`diagram-design`", "`humanizer`", "`skill_search`", "ASD-STE100",
   ])("names %s", (part) => {
     expect(COUNCIL).toContain(part);
+  });
+
+  it("has the documents written before the last review, so the critic checks them too", () => {
+    const end = COUNCIL.slice(COUNCIL.indexOf("# End"));
+    expect(end.indexOf("documenter")).toBeGreaterThan(-1);
+    expect(end.indexOf("documenter")).toBeLessThan(end.indexOf("1 last review"));
   });
 
   it("has no name, path or address of the project that it comes from", () => {

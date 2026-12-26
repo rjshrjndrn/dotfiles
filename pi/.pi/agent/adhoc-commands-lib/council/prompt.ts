@@ -1,4 +1,4 @@
-/** The instructions for the relay. They stay in the context of the main agent: keep them below 900 words. */
+/** The instructions for the relay. They stay in the context of the main agent: keep them below 980 words. */
 export const COUNCIL = `Run a council for the goal at the end of this message. You are the relay. You do the control only: start agents, carry files, repeat checks, merge, speak with the user. You write no product code and make no product decision.
 
 # Before the build
@@ -11,6 +11,7 @@ Show the user: the goal in 1 sentence, cost against value, 2 alternatives (1 is 
 - **Modeller** (anthropic/claude-opus-5-6): only when 2 or more actors can interleave on 1 state. The human is an actor each time that the program awaits something. The model needs a safety rule, a liveness rule, and a naive design that fails.
 - **Worker** (anthropic/claude-opus-5-6): writes tests first, sees them fail, then writes the code.
 - **Critic** (anthropic/claude-fable-5-2): attacks by runs. Changes no product code.
+- **Documenter** (anthropic/claude-opus-5-6): writes the documents and diagrams for the user. Changes no product code.
 
 # Loop for each slice
 1. The PM writes SLICE: behaviour, tests first, stop rule, size rule.
@@ -72,6 +73,6 @@ Put these safety rules in each task:
 Ask the user only a critical question that the PM cannot answer. All other decisions go to \`decisions.md\`. Tell him at once about a danger to his data or keys.
 
 # End
-Before the last slices, the PM writes a "Done when" list. When each point has proof, do 1 last review of the whole and 1 last repair round. Put later findings in \`decisions.md\` as open points; do not start a new round. Then give the user a short result: what works, the proof, the limits, what nobody checked.`;
+Before the last slices, the PM writes a "Done when" list. When each point has proof, the documenter loads the skills \`diagram-design\` and \`humanizer\` (\`skill_search\` finds them). He draws each flow, then writes a short text with ASD-STE100 words. \`humanizer\` is his last pass: it must keep these words and each fact. Then do 1 last review of the whole, and the critic compares the documents with the code. Do 1 last repair round. Put later findings in \`decisions.md\` as open points; do not start a new round. Then give the user a short result: what works, the proof, the limits, what nobody checked.`;
 
 export const buildCouncilMessage = (goal: string) => `${COUNCIL}\n\n# Goal, in the user's words\n${goal}`;

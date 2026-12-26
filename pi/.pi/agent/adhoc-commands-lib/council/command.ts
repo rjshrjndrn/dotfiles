@@ -16,7 +16,7 @@ export function registerCouncil(pi: ExtensionAPI) {
   pi.registerMarkdownTransformer((text) => (text.startsWith(HEAD) ? `/council ${text.slice(HEAD.length)}` : text), { messageTypes: ["user"] });
 
   pi.registerCommand("council", {
-    description: "Reach a goal with a council of subagents (PM, workers, critic): /council <goal>",
+    description: "Reach a goal with a council of subagents (PM, workers, critic, documenter): /council <goal>",
     handler: async (args, ctx) => {
       if (!args.trim()) return ctx.ui.notify("Usage: /council <goal>", "warning");
       // No queue: pi drops a message that comes during /compact, and isIdle() is false there too.
