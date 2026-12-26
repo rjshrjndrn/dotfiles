@@ -6,7 +6,7 @@ import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 
 const OPEN = "\n[web_fetch: the page ends in an open tag, comment or script. Text can be missing]";
 const [MAX_PAGE, MAX_TEXT] = [10 * 1024 * 1024, 50 * 1024];
-const CUT = "\n[web_fetch: cut. You get the first 50 KB of the text, from the first 10 MB of the page]";
+const CUT = { severity: "warn", code: "truncated", message: "web_fetch: cut. You get the first 50 KB of the text, from the first 10 MB of the page" };
 const TEXT_TYPE = /^$|^text\/|[/+](x-)?(octet-stream|json|ndjson|xml|javascript|yaml|toml|sh)\b/i;
 const META_CHARSET = /<meta\b[^>]*charset=["']?(?!utf-16)([\w-]+)/i; // as a browser: a page that names UTF-16 in its own letters is not UTF-16, and an unknown name is UTF-8
 const ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", nbsp: " " };
@@ -47,7 +47,7 @@ async function read(answer: Response, clean: (text: string) => string) {
 	const text = (await (async () => new TextDecoder(label ? label[1] : "utf-8"))().catch(() => new TextDecoder())).decode(page);
 	if (text.includes("\0")) throw new Error(`not text: ${type}`);
 	const bytes = Buffer.from(clean(html ? plain(text) : text));
-	return new TextDecoder().decode(bytes.subarray(0, MAX_TEXT), { stream: true }) + (size > MAX_PAGE || bytes.length > MAX_TEXT ? CUT : "");
+	return { text: new TextDecoder().decode(bytes.subarray(0, MAX_TEXT), { stream: true }), isCut: size > MAX_PAGE || bytes.length > MAX_TEXT };
 }
 
 /** The reason of undici is in the cause; its message says only "fetch failed" or "terminated". */
@@ -60,10 +60,11 @@ export function webFetch(name: string, machine: { readonly value: MachineFetcher
 		const signal = AbortSignal.any([AbortSignal.timeout(timeout * 1000), context.abortSignal ?? []].flat());
 		const answer = await machine.value.fetch(env as never, context)(url, { signal, headers: { accept: "text/markdown, */*;q=0.9" } })
 			.catch(explain("fetch failed"));
-		if (!answer.ok) throw new Error(`HTTP ${answer.status}, the start of the body: ${(await read(answer, clean).catch(() => "")).slice(0, 300)}`);
-		return { output: [{ type: "text" as const, text: await read(answer, clean).catch(explain("the page broke off")) }] };
+		if (!answer.ok) throw new Error(`HTTP ${answer.status}, the start of the body: ${await read(answer, clean).then(({ text }) => text.slice(0, 300), () => "")}`);
+		const { text, isCut } = await read(answer, clean).catch(explain("the page broke off"));
+		return { output: [{ type: "text" as const, text }], ...(isCut && { diagnostics: [CUT] }) }; // `acm` cuts off the end of a text, but not this
 	};
 	const parameters = { type: "object", properties: { url: { type: "string" }, timeout: { type: "number", maximum: 120 } }, required: ["url"] };
 	const description = "Read a web page or text file by its http or https address: at most 50 KB, HTML without tags. timeout: seconds, default 30.";
-	return { name, tools: [defineTool({ name: "web_fetch", description, direct: true, parameters, execute } as never)] };
+	return { name, tools: [defineTool({ name: "web_fetch", description, direct: true, parameters, outputLimits: { maxLines: MAX_TEXT }, execute } as never)] };
 }

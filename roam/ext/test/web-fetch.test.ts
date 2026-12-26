@@ -11,7 +11,7 @@ import { open, textOf, until } from "./open.ts";
 
 const KB = 1024;
 const OPEN = "[web_fetch: the page ends in an open tag, comment or script. Text can be missing]";
-const CUT = "[web_fetch: cut. You get the first 50 KB of the text, from the first 10 MB of the page]";
+const CUT = "web_fetch: cut. You get the first 50 KB of the text, from the first 10 MB of the page";
 type Page = [type: string, body: string | Buffer, status?: number, more?: Record<string, string>];
 const html = (body: string): Page => ["text/html; charset=utf-8", body];
 const PAGE = `<!DOCTYPE html><html><head><title>Title</title><style>p { x }</style><SCRIPT src="a">var a = "<p>no</p>";</SCRIPT ></head>
@@ -47,6 +47,8 @@ const PAGES: Record<string, Page> = {
 	"/meta-utf16": ["text/html", '<meta charset="utf-16le"><p>café</p>'], // a page that can say so has 1 byte for each letter
 	"/fifty": ["text/plain", "a".repeat(50 * KB)],
 	"/long": ["text/plain", `a${"é".repeat(50 * KB)}`],
+	"/lines": ["text/plain", "a\n".repeat(30 * KB)],
+	"/short-lines": ["text/plain", "a\n".repeat(20 * KB)],
 	"/twelve": ["text/plain", "0123456789".repeat(1200)],
 	"/late": html(`<p>A</p><script>${"x".repeat(10 * KB * KB)}</script><p>B</p>`),
 	"/404": ["text/plain", "BODY", 404],
@@ -105,17 +107,17 @@ after(() => {
 });
 
 type Fetch = typeof fetch;
-/** Calls the tool without Roam. `env` is where the agent works; `send` stands for the machine there. */
-async function get(url: string, { timeout, signal, send = fetch, clean = (text) => text }: { timeout?: number; signal?: AbortSignal; send?: Fetch; clean?: (text: string) => string } = {}) {
+/** Calls the tool without Roam: the text, then what Roam adds for the model. `env` is where the agent works; `send` stands for the machine there. */
+async function get(url: string, { timeout, signal, send = fetch, clean = (text) => text }: { timeout?: number; signal?: AbortSignal; send?: Fetch; clean?: typeof cleanStart } = {}) {
 	const env = {};
 	const asked: unknown[] = [];
 	const machine = { fetch: (from: unknown, context: unknown) => (asked.push(from, context), send) };
-	const [tool] = webFetch("test", { value: machine } as never, clean).tools as unknown as { execute: (args: object, api: object, context: object) => Promise<{ output: { text: string }[] }> }[];
+	const [tool] = webFetch("test", { value: machine } as never, clean).tools as unknown as { execute: (args: object, api: object, context: object) => Promise<{ output: { text: string }[]; diagnostics?: { message: string }[] }> }[];
 	const context = { abortSignal: signal };
-	const { output } = await tool.execute({ url: url.startsWith("/") ? site + url : url, timeout }, { env }, context);
+	const { output, diagnostics = [] } = await tool.execute({ url: url.startsWith("/") ? site + url : url, timeout }, { env }, context);
 	assert.deepEqual(asked, [env, context]);
 	assert.equal(output.length, 1);
-	return output[0].text;
+	return [output[0].text, ...diagnostics.map(({ message }) => message)].join("\n");
 }
 const refused = (url: string, why: RegExp, more = {}) => assert.rejects(get(url, more), why, url);
 
@@ -281,6 +283,23 @@ test("web_fetch on Roam: the agent reads a page, `intent` and `acm` do their wor
 		assert.equal(at("/text?long"), undefined);
 		const shown = x.requests().at(-1)?.messages.map(textOf) ?? [];
 		assert.ok(shown.some((text) => /^(0123456789){100}\n\[acm: the first 1000 of 12000/.test(text)));
+	} finally {
+		await x.close();
+	}
+});
+
+test("web_fetch on Roam: the model gets 1 line about a cut, also when acm shortens the text", async () => {
+	const pages = ["/long", "/lines", "/late", "/ten-mb-and-1", "/fifty", "/short-lines"];
+	const x = await open([callsAnswer(pages.map((path) => ({ tool: "web_fetch", args: { url: site + path, i: "Read" } }))), "done"]);
+	try {
+		await x.say("start");
+		const told = (message: object) => textOf(message).match(/^.*(web_fetch: cut|truncated).*$/gim) ?? [];
+		const results = await x.results();
+		// They come in any order.
+		const seen = results.map((result) => JSON.stringify([result.content[0].text.length, ...told(result)])).sort();
+		const wanted = [[25 * KB, 1], [50 * KB, 1], [`A\n${OPEN}`.length, 1], [1, 1], [50 * KB, 0], [40 * KB, 0]];
+		assert.deepEqual(seen, wanted.map(([length, lines]) => JSON.stringify([length, ...(lines ? [`[warn] ${CUT}`] : [])])).sort());
+		assert.deepEqual(x.requests().at(-1)?.messages.filter(({ role }) => role === "toolResult").map(told).sort(), results.map(told).sort());
 	} finally {
 		await x.close();
 	}
