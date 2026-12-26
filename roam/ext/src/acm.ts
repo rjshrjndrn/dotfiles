@@ -1,22 +1,24 @@
 // acm: what a request shows of the history. The rules are in acm-view.ts. The store keeps every entry, for `acm_recall`.
 import type { Context } from "@earendil-works/pi-roam/v1";
-import { type ConversationHandle, type Extension, GenerationTask, type HookApi, hook, type ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
+import { type AssistantMessage, type ConversationHandle, type Extension, GenerationTask, type HookApi, hook, type ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import { forCopy } from "./acm-copy.ts";
 import type { notes } from "./acm-notes.ts";
+import { askKey } from "./acm-prune.ts";
 import { entryOf, type recall } from "./acm-recall.ts";
 import { historyOf, slide } from "./acm-slide.ts";
-import { type Choice, faulty, fold, KIND, type Limits, mapText, type Message, type Row, type State, toClear, view } from "./acm-view.ts";
+import { ASK, type Choice, faulty, fold, KIND, type Limits, mapText, type Message, type Row, type State, toClear, view } from "./acm-view.ts";
+import type { opener } from "./sec.ts";
 import { library, tell } from "./user.ts";
 
 type Conversation = HookApi["conversationId"];
 
-export function acm(name: string, search: ReturnType<typeof recall>, limits?: Limits, project?: ReturnType<typeof notes>): Extension & { forCopy: typeof forCopy } {
+export function acm(name: string, search: ReturnType<typeof recall>, limits?: Limits, project?: ReturnType<typeof notes>, open?: ReturnType<typeof opener>): Extension & { forCopy: typeof forCopy } {
 	const config = limits ?? (library("extensions/acm.json") as Limits);
-	const { cacheTools, cacheMinChars, previewChars, ephemeralTools = [], clearMinChars = 0 } = config;
+	const { cacheTools, cacheMinChars, previewChars, ephemeralTools = [], clearMinChars = 0, autoPrunePercent = 40 } = config;
 	const whole = [cacheMinChars, previewChars, clearMinChars].every(Number.isInteger);
-	if (!Array.isArray(cacheTools) || !Array.isArray(ephemeralTools) || !whole || clearMinChars < 0 || previewChars < 0 || previewChars >= cacheMinChars)
-		throw new Error("acm.json needs the list cacheTools and the whole numbers previewChars < cacheMinChars. It can have the list ephemeralTools and the whole number clearMinChars");
+	if (!Array.isArray(cacheTools) || !Array.isArray(ephemeralTools) || !whole || clearMinChars < 0 || previewChars < 0 || previewChars >= cacheMinChars || !(typeof autoPrunePercent === "number" && autoPrunePercent >= 0 && autoPrunePercent <= 100))
+		throw new Error("acm.json needs the list cacheTools and the whole numbers previewChars < cacheMinChars. It can have the list ephemeralTools, the whole number clearMinChars and autoPrunePercent from 0 to 100");
 	/** The state of each conversation. It comes from the entries, so a new worker makes it again. */
 	const states = new Map<Conversation, State>();
 	/** The last request of each conversation. */
@@ -40,6 +42,11 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 		await conversation.submit({ type: "write", entry: { kind: `${KIND}${kind}`, data } as never }, context);
 	}
 
+	async function windowOf(api: Pick<HookApi, "agent" | "models">, context: Context) {
+		const { model } = await api.agent(context);
+		return model && api.models.getModel(model.provider, model.modelId)?.contextWindow;
+	}
+
 	const map = defineTool({
 		name: "acm_map",
 		description: "Show the size of the context, and 1 line for each message that you see: its id, role or tool, `pin`, and its start.",
@@ -50,8 +57,7 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 		execute: async (_args: object, api: ToolExecutionApi, context: Context) => {
 			const rows = shown.get(api.conversationId);
 			if (!rows) return { isError: true, output: [{ type: "text", text: "[acm] No map: acm did not make the last request." }] };
-			const { model } = await api.agent(context);
-			const window = model && api.models.getModel(model.provider, model.modelId)?.contextWindow;
+			const window = await windowOf(api, context);
 			const { slide, cut } = states.get(api.conversationId) ?? {};
 			return { output: [{ type: "text", text: mapText(rows, window, slide, cut) }] };
 		},
@@ -110,6 +116,33 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 		},
 	} as never);
 
+	function fault(error: unknown, api: HookApi) {
+		for (const known of [states, shown]) known.delete(api.conversationId);
+		tell("acm", error);
+	}
+
+	/** A hook that runs `ask` if the main conversation needs a prune after this answer. */
+	const ifFull = <T>(ask: (key: number, session: Awaited<ReturnType<NonNullable<typeof open>>>, context: Context) => T) => async (answer: AssistantMessage, api: HookApi, context: Context) => {
+		try {
+			const session = await open?.(context);
+			if (session?.main !== api.conversationId) return undefined;
+			const key = askKey(await stateNow(api, context), answer.usage.totalTokens, await windowOf(api, context), autoPrunePercent);
+			return key === undefined ? undefined : await ask(key, session, context);
+		} catch (error) {
+			fault(error, api);
+		}
+	};
+	const steer = ifFull(async (key, { durable, main }, context) => {
+		const conversation = await durable.conversation(main, context);
+		// The hook can run again after a crash: the id makes it 1 ask.
+		await conversation?.submit({ type: "input", content: ASK, whenBusy: "steer", whenIdle: "reject", requestId: `prune-${key}`, entry: { kind: `${KIND}ask`, data: { key } } } as never, context);
+	});
+	const afterResponse = async (answer: AssistantMessage, api: HookApi, context: Context) => {
+		if (answer.stopReason === "toolUse" && answer.content.some(({ type }) => type === "toolCall")) await steer(answer, api, context);
+	};
+	// Also after a Stop took the steer away: Roam knows its id and takes no second one.
+	const onYield = ifFull(() => ({ kind: "continue" as const, continue: ASK }));
+
 	const beforeRequest = async ({ messages }: { readonly messages: readonly Message[] }, api: HookApi, context: Context) => {
 		try {
 			// Without the tool, the model could not get the rest.
@@ -123,11 +156,10 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 			shown.set(api.conversationId, rows);
 			return { messages: rows.map(({ message }) => message) };
 		} catch (error) {
-			for (const known of [states, shown]) known.delete(api.conversationId);
-			tell("acm", error);
+			fault(error, api);
 			return { messages: faulty(messages, error) };
 		}
 	};
 	// `roam/tree` finds `forCopy` here: a plugin cannot import a file of another one.
-	return { name, forCopy, tools: [search, map, pin, clear, slide(), ...(project?.tools ?? [])], hooks: [hook(GenerationTask, { beforeRequest })] };
+	return { name, forCopy, tools: [search, map, pin, clear, slide(), ...(project?.tools ?? [])], hooks: [hook(GenerationTask, { beforeRequest, afterResponse, onYield })] };
 }

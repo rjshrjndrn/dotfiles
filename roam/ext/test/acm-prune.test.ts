@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { acm } from "../src/acm.ts";
 import { askKey, missing } from "../src/acm-prune.ts";
 import { cutOf } from "../src/acm-slide.ts";
 import { type Entry, fold, isQuestion, type Limits, type Message, view } from "../src/acm-view.ts";
@@ -183,4 +184,83 @@ test("view: an ask moves no border, and the map after the last question stays wh
 	const whole = (history: Entry[]) => request(history).filter(({ message }) => textOf(message) === long).map(({ id }) => id);
 	assert.deepEqual(whole(before), [6, 9, 12, 15, 18, 21, 24, 25]);
 	for (const [name, entry] of ASKS) assert.deepEqual(whole([...before, entry(26)]), [6, 9, 12, 15, 18, 21, 24, 25], name);
+});
+
+/** The 2 hooks with a history by hand. `open`: how the hook finds the main conversation. */
+function hooksWith(history: Entry[], { main = "1", fault, submitted }: { main?: string; fault?: "open" | "read" | "submit"; submitted?: object[] } = {}) {
+	const reads: [number, number][] = [];
+	const no = (what: string) => {
+		if (fault === what) throw new Error(`no ${what}`);
+	};
+	const conversation = { submit: async (input: object) => (no("submit"), submitted?.push(input)) };
+	const open = async () => (no("open"), { main, durable: { conversation: async () => conversation } });
+	const api = {
+		conversationId: "1",
+		agent: async () => ({ tools: [], model: { provider: "p", modelId: "m" } }),
+		models: { getModel: () => ({ contextWindow: WINDOW }) },
+		entry: async (id: number) => history.find((one) => one.id === id),
+		entries: async ({ minEntryId }: { minEntryId: number }, limit: number) => {
+			no("read");
+			const items = history.filter(({ id }) => id >= minEntryId).slice(0, limit);
+			reads.push([minEntryId, items.length]);
+			return { items, next: items.length === limit ? "more" : undefined };
+		},
+	};
+	const port = acm("roamtui.ext.acm", { name: "acm_recall" } as never, LIMITS, undefined, open as never);
+	const hooks = Object.assign({}, ...(port.hooks ?? []).map(({ handlers }) => handlers));
+	const call = (name: string) => (tokens = 500, calls = true) => {
+		const content = calls ? [{ type: "toolCall", id: "c", name: "bash", arguments: {} }] : [{ type: "text", text: "x" }];
+		return hooks[name](said("assistant", 99, content, { usage: { totalTokens: tokens }, stopReason: calls ? "toolUse" : "stop" }), api, {});
+	};
+	return { reads, after: call("afterResponse"), end: call("onYield") as (tokens?: number, calls?: boolean) => Promise<unknown>, request: () => hooks.beforeRequest({ messages: [] }, api, {}) };
+}
+
+test("the hooks: a steer in a run, a continue at its end, and only in the main conversation", async () => {
+	const submitted: object[] = [];
+	const { after, end } = hooksWith(start, { submitted });
+	await after(399);
+	await after(500, false);
+	assert.deepEqual(submitted, []);
+	await after();
+	await after();
+	const steer = { type: "input", content: ASK, whenBusy: "steer", whenIdle: "reject", requestId: "prune-1", entry: { kind: "roamtui.ext.acm.ask", data: { key: 1 } } };
+	assert.deepEqual(submitted, [steer, steer], "the id makes 1 ask of both");
+	assert.deepEqual(await end(), { kind: "continue", continue: ASK }, "Roam did not store the steer: onYield asks");
+	assert.equal(await end(399), undefined);
+	assert.equal(await hooksWith(asked).end(), undefined);
+	const other = hooksWith(start, { main: "2", submitted });
+	await other.after();
+	assert.equal(await other.end(), undefined);
+	assert.equal(submitted.length, 2);
+});
+
+test("the hooks read only the new entries", async () => {
+	const history = [...start, ...Array.from({ length: 5000 }, (_, n): Entry => ({ id: n + 3, kind: "test.fill", data: {} }))];
+	const { reads, after, end, request } = hooksWith(history);
+	await request();
+	reads.length = 0;
+	history.push(answer(5003));
+	await after();
+	await end();
+	assert.deepEqual(reads, [[5003, 1], [5004, 0]]);
+});
+
+test("a fault in the hooks: no ask, no error to Roam, and the next hook reads all again", async () => {
+	for (const fault of ["open", "read"] as const) {
+		const submitted: object[] = [];
+		const { after, end } = hooksWith(start, { fault, submitted });
+		assert.equal(await after(), undefined, fault);
+		assert.equal(await end(), undefined, fault);
+		assert.deepEqual(submitted, [], fault);
+	}
+	const { after, reads, request } = hooksWith(start, { fault: "submit" });
+	assert.equal(await after(), undefined);
+	await request();
+	assert.deepEqual(reads.map(([from]) => from), [1, 1]);
+});
+
+test("autoPrunePercent: 0 to 100, or none", () => {
+	const port = (autoPrunePercent?: unknown) => () => acm("test", { name: "acm_recall" } as never, { ...LIMITS, autoPrunePercent } as Limits);
+	for (const good of [undefined, 0, 40, 100]) assert.doesNotThrow(port(good), String(good));
+	for (const bad of [-1, 101, Number.NaN, "40", null]) assert.throws(port(bad), /^Error: acm\.json needs/, String(bad));
 });
