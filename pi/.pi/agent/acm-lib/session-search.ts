@@ -5,7 +5,7 @@
  *
  * Scoring: tf_saturated × length_norm × role_weight × tool_weight × recency
  */
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 
 // ─── Config ───
 
@@ -170,10 +170,11 @@ export async function searchSessions(
     : query;
   let rgOutput = "";
   try {
-    rgOutput = execSync(
-      `rg --json -i -e ${JSON.stringify(rgPattern)} ${JSON.stringify(sessionPath)}`,
-      { encoding: "utf-8", maxBuffer: 50 * 1024 * 1024 },
-    );
+    // No shell: the model writes the query, and a page that it read can put a command into it.
+    rgOutput = execFileSync("rg", ["--json", "-i", "-e", rgPattern, "--", sessionPath], {
+      encoding: "utf-8",
+      maxBuffer: 50 * 1024 * 1024,
+    });
   } catch (e: any) {
     rgOutput = e.stdout || "";
   }

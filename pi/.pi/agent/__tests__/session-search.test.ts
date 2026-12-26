@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { writeFileSync, mkdtempSync, rmSync } from "fs";
+import { existsSync, writeFileSync, mkdtempSync, rmSync } from "fs";
 import { join } from "path";
 import {
   parseJsonlLine,
@@ -273,5 +273,21 @@ describe("searchSessions", () => {
     for (const hit of results.hits) {
       expect(hit.content.length).toBeLessThanOrEqual(160);
     }
+  });
+
+  it.each(["`touch${IFS}FILE`", "word `touch${IFS}FILE`", "$(touch${IFS}FILE)", '"; touch FILE; "'])(
+    "runs no command from the search text: %s",
+    async (query) => {
+      const file = join(tmpDir, "ran");
+      await searchSessions(query.replace("FILE", file), sessionFile);
+      expect(existsSync(file)).toBe(false);
+    },
+  );
+
+  it("takes the characters of a shell as text", async () => {
+    const file = join(tmpDir, "shell.jsonl");
+    writeFileSync(file, userMsg("run `make test` with $HOME") + "\n");
+    expect((await searchSessions("use $HOME", file)).hits).toHaveLength(1);
+    expect((await searchSessions("`absent`", file)).total).toBe(0);
   });
 });
