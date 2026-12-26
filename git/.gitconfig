@@ -14,7 +14,7 @@
 [core]
   pager = delta
 	excludesFile = ~/.gitignore_global
-	sshcommand = "ssh-add -D &>/dev/null; ssh -i ~/.cred/curr/git"
+	sshcommand = "~/.local/bin/git-ssh-gopass files/curr/git"
   compression = 9  # trade cpu for network
   autocrlf = input  # keep newlines as in input
   fsync = none

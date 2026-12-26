@@ -68,6 +68,15 @@ for c in "wrong PIN:9999:ssh/org/key" "missing entry:1234:ssh/org/none"; do
 	check "$name tells how to unlock" "1" "$(grep -c "gopass cat $entry" "$T/err")"
 done
 
+# new machine, gopass has no store yet: plain ssh, with the keys of the shell
+rm -f "$T/log"
+mkdir "$T/empty"
+eval "$(ssh-agent)" >/dev/null
+ssh-add -q "$T/other" 2>/dev/null
+HOME="$T/empty" GOPASS_HOMEDIR="$T/empty" XDG_RUNTIME_DIR="$T/empty/run" "$CMD" ssh/org/key host "a b" </dev/null >/dev/null 2>&1
+check "no store: plain ssh" "keys=otherkey args=host a b" "$(cat "$T/empty/log" 2>/dev/null)"
+ssh-agent -k >/dev/null
+
 # locked, in a terminal: asks for the PIN
 rm -f "$T/log"
 python3 - "$CMD" <<'P' >/dev/null
