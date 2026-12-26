@@ -1,13 +1,11 @@
 // acm_slide: where it cuts, and what the requests after it have.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { TREE } from "../../tui/test/fixture.ts";
 import { cutOf, noteOf } from "../src/acm-slide.ts";
 import { type Entry, fold, mapText, type Message, view } from "../src/acm-view.ts";
+import { forward } from "./forward.ts";
 import { EXT, open, SPAWN, textOf, until } from "./open.ts";
 
 const MINUTE = 60_000;
@@ -170,42 +168,6 @@ test("view: a request that has no slide entry for a requested slide tells it", (
 	assert.deepEqual(shown.content, [{ type: "text", text: DROPPED }, harness], "the text of Roam stays");
 });
 
-/**
- * A plugin after the spy. The faux model picks its answer by the number of answers in the request, and a cut makes that smaller.
- * So this gives it as many answers as the conversation had requests: the script goes forward. The spy has the real request.
- * Roam asks for a summary with no answers in the request. That gives the first line of the script, a call, so the summary comes from here.
- */
-function forward(t: TestContext) {
-	const folder = mkdtempSync(join(tmpdir(), "roam-ext-steps-"));
-	t.after(() => rmSync(folder, { recursive: true }));
-	const plugin = join(folder, "steps/");
-	mkdirSync(plugin);
-	symlinkSync(join(EXT, "../node_modules"), join(folder, "node_modules"));
-	writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: "roamtui.steps", version: "0.1.0", title: "Steps", description: "Test only." }));
-	const peerDependencies = { "@earendil-works/pi-roam": "^1.11.0" };
-	writeFileSync(join(plugin, "package.json"), JSON.stringify({ name: "steps", version: "0.1.0", private: true, type: "module", peerDependencies }));
-	writeFileSync(join(plugin, "worker.ts"), `import { readFileSync } from "node:fs";
-import { defineFacet, plugin } from "@earendil-works/pi-roam/v1";
-import { CompactionTask, defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
-import { defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
-const fill = defineTool({
-	name: "steps_fill", description: "x", direct: true, parameters: { type: "object", properties: {} },
-	execute: async (_args, api, context) => {
-		await api.commit(async (tx) => { for (let n = 0; n < 600; n++) await tx.appendEntry(api.conversationId, { kind: "test.fill", data: {} }); }, context);
-		return { output: [{ type: "text", text: "filled" }] };
-	},
-});
-const beforeRequest = ({ messages }, api) => {
-	const lines = readFileSync(process.env.EXT_SPY, "utf8").trim().split("\\n").map((line) => JSON.parse(line));
-	const before = lines.filter(({ at, conversation }) => at === "request" && conversation === String(api.conversationId)).length - 1;
-	const { usage: _, ...answer } = { role: "assistant", content: [{ type: "text", text: "x" }], api: "faux", provider: "faux", model: "faux", stopReason: "stop", timestamp: 1 };
-	return { messages: [...messages.filter(({ role }) => role === "system"), ...Array(before).fill(answer), { role: "user", content: "go", timestamp: 1 }] };
-};
-const beforeCompact = () => ({ kind: "summary", summary: "THE SUMMARY" });
-export default defineFacet((_host, self) => { self.contribute(HarnessPlugins, [defineExtension({ name: plugin("roamtui.steps").id("steps"), tools: [fill], hooks: [hook(GenerationTask, { beforeRequest }), hook(CompactionTask, { beforeCompact })] })]); });
-`);
-	return plugin;
-}
 type Roam = Awaited<ReturnType<typeof open>>;
 type Shown = Parameters<typeof textOf>[0];
 const start = (t: TestContext, script: string[], plugins: string[] = []) => open([...script, ...Array(20).fill("spare")], [...plugins, EXT, forward(t)]);
