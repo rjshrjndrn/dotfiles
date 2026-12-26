@@ -327,7 +327,8 @@ export class RepoStore {
   // D: delete sessions whose worktree directory (session.cwd) is gone, along
   // with their events. worktreeAlive is injected so the fs check stays out of
   // the store. Events are removed via deleteEvents (cascading edges/files);
-  // the session node itself is then dropped.
+  // the session node itself is then dropped. user_note events stay: they belong
+  // to the repo, not to the worktree.
   collectGarbageStale(worktreeAlive: (cwd: string) => boolean, dryRun = false): number {
     const db = this.conn();
     const sessions = db.prepare("SELECT id, label FROM nodes WHERE type = 'session'").all() as any[];
@@ -336,7 +337,10 @@ export class RepoStore {
     for (const s of dead) {
       const eventIds = (
         db
-          .prepare("SELECT src FROM edges WHERE dst = ? AND rel = 'belongs_to'")
+          .prepare(
+            `SELECT src FROM edges JOIN nodes ON nodes.id = src
+             WHERE dst = ? AND rel = 'belongs_to' AND event_type != 'user_note'`,
+          )
           .all(s.id) as any[]
       ).map((r) => r.src);
       this.deleteEvents(eventIds);
@@ -347,11 +351,14 @@ export class RepoStore {
   }
 
   // E: collapse identical tool_result events, keeping the newest by timestamp.
-  // Identity = (toolName, keyTerms, event_type, sorted file list).
+  // Identity = (toolName, keyTerms, event_type, sorted file list). user_note
+  // events are skipped: keyTerms has only their first words.
   collectGarbageDedup(dryRun = false): number {
     const db = this.conn();
     const events = db
-      .prepare("SELECT id, label, body, event_type, ts FROM nodes WHERE type = 'tool_result'")
+      .prepare(
+        "SELECT id, label, body, event_type, ts FROM nodes WHERE type = 'tool_result' AND event_type != 'user_note'",
+      )
       .all() as any[];
     const groups = new Map<string, { id: string; ts: number }[]>();
     for (const e of events) {

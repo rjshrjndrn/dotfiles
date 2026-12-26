@@ -137,6 +137,20 @@ describe("collectGarbageStale", () => {
     expect(store.getHotFiles().some((h) => h.path === "only.ts")).toBe(false);
   });
 
+  it("NEVER deletes a user_note of a dead session (curated, durable)", () => {
+    store.registerSession({ id: "dead", startTime: 1, cwd: "/repo/wt-x", gitRoot: "/repo" });
+    store.writeEvent(ev({ id: "note", eventType: "user_note", sessionId: "dead", files: ["kept.ts"], timestamp: 1 }));
+    store.writeEvent(ev({ id: "e-dead", sessionId: "dead", timestamp: 2 }));
+
+    const removed = store.collectGarbageStale(() => false);
+
+    expect(removed).toBe(1);
+    expect(store.getSessions()).toEqual([]);
+    expect(store.queryByEventType("tool_result")).toEqual([]);
+    const notes = store.queryByEventType("user_note");
+    expect(notes.map((e) => [e.id, e.files])).toEqual([["note", ["kept.ts"]]]);
+  });
+
   it("returns 0 when all worktrees are alive", () => {
     store.registerSession({ id: "s1", startTime: 1, cwd: "/repo", gitRoot: "/repo" });
     expect(store.collectGarbageStale(() => true)).toBe(0);
@@ -161,6 +175,14 @@ describe("collectGarbageDedup", () => {
     store.writeEvent(ev({ id: "x2", toolName: "edit", keyTerms: "k", files: ["b.ts", "a.ts"], timestamp: 20 }));
     expect(store.collectGarbageDedup()).toBe(1);
     expect(store.getSessionEvents("s1").map((e) => e.id)).toEqual(["x2"]);
+  });
+
+  it("NEVER collapses user_note events: their key has only the first words", () => {
+    store.writeEvent(ev({ id: "n1", eventType: "user_note", keyTerms: "use port", summary: "use port 8080", timestamp: 1 }));
+    store.writeEvent(ev({ id: "n2", eventType: "user_note", keyTerms: "use port", summary: "use port 9090", timestamp: 2 }));
+
+    expect(store.collectGarbageDedup()).toBe(0);
+    expect(store.queryByEventType("user_note").map((e) => e.id)).toEqual(["n2", "n1"]);
   });
 
   it("leaves distinct events untouched", () => {
@@ -313,6 +335,20 @@ describe("collectGarbage orchestrator", () => {
     expect(files).toContain("keep.ts");
     expect(files).not.toContain("gone.ts");
     expect(report.orphan).toBe(1);
+  });
+
+  it("deletes a user_note of a dead session only after its expiry", () => {
+    seed();
+    store.writeEvent(ev({ id: "keep", eventType: "user_note", sessionId: "dead", keyTerms: "keep", timestamp: 1 }));
+    store.writeEvent(ev({ id: "later", eventType: "user_note", sessionId: "dead", keyTerms: "later", timestamp: 1, expiresAt: 6000 }));
+    store.writeEvent(ev({ id: "passed", eventType: "user_note", sessionId: "dead", keyTerms: "passed", timestamp: 1, expiresAt: 4000 }));
+
+    const dry = store.collectGarbage({ ...opts(), dryRun: true });
+    const report = store.collectGarbage(opts());
+
+    expect(report).toMatchObject({ stale: 1, dedup: 1, expired: 2 }); // the seeded fact and "passed"
+    expect(dry).toEqual(report);
+    expect(store.queryByEventType("user_note").map((e) => e.id).sort()).toEqual(["keep", "later"]);
   });
 
   it("skips categories whose predicate is omitted", () => {
