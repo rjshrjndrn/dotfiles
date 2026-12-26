@@ -13,6 +13,8 @@ fi
 # Installing nix packages
 
 # stow dotfiles
+# without this folder, stow links ~/.local itself into this repo
+mkdir -p ~/.local/bin
 configs=(tmux zsh kitty starship nix git eget wezterm apps k9s containers k3d)
 for config in "${configs[@]}"; do
     stow "$config" -t ~/

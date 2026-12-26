@@ -1,0 +1,14 @@
+#!/bin/sh
+# ssh for git, with one key from gopass. The key is only in a private ssh-agent, which ends up to 10 s after ssh.
+# Use: git config core.sshCommand '~/.local/bin/git-ssh-gopass <gopass entry>'
+
+# git first runs `ssh -G` to find the type of ssh; that needs no key
+[ "$2" = -G ] && { shift; exec ssh "$@"; }
+
+# gopass never gets the stdin of git: `gopass cat` writes piped data into the entry
+exec ssh-agent sh -c '
+	{ gopass cat "$0" </dev/null 2>/dev/null || gopass cat "$0" </dev/tty 2>/dev/tty; } | ssh-add -q - 2>/dev/null || {
+		echo "git-ssh-gopass: no key from gopass. If it is locked, run: gopass cat $0 >/dev/null" >&2
+		exit 1
+	}
+	exec ssh "$@"' "$@"
