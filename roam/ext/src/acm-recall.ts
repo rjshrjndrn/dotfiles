@@ -98,6 +98,8 @@ export function recall(clean: (text: string) => string, { scoreHit } = library("
 			"Find old text of this conversation, also what is no longer in your context. Give `query`: key words, not a sentence. " +
 			"Or read 1 entry by its `id`: give `pattern` (plain text) for the places that have it, or `offset` and `limit` (characters).",
 		direct: true,
+		// In the result of a script, the next search would find this answer.
+		callers: ["model"],
 		parameters: {
 			type: "object",
 			properties: {

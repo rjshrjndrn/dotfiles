@@ -238,34 +238,50 @@ test("acm_recall: not the text of a branch that the person left", async (t) => {
 });
 
 test("acm_recall: a value that the model printed before /cc", async (t) => {
-	// It does what the last line of the answer says.
-	const code = `const [, args] = /Read: acm_recall\\((.*)\\)$/.exec(await tools.acm_recall({ query: "zebra" })); return tools.acm_recall(JSON.parse(args));`;
-	const x = await open([callAnswer("bash", { command: `echo ${VALUE} zebra` }), "one", callAnswer("acm_recall", { query: "zebra" }), callAnswer("codemode", { code }), "two"], [withRecall(t)]);
+	// The script cannot know the id of the entry before the start, so it reads each one.
+	const ids = Array.from({ length: 30 }, (_, at) => ({ tool: "acm_recall", args: { id: at + 1 } }));
+	const x = await open([callAnswer("bash", { command: `echo ${VALUE} zebra` }), "one", callAnswer("acm_recall", { query: "zebra" }), callsAnswer(ids), "two"], [withRecall(t)]);
 	const secrets = await secretsOf(x.roam);
 	try {
 		await x.say("first");
 		assert.ok(JSON.stringify(await x.results()).includes(VALUE));
 		await secrets.put("K", VALUE);
 		await x.say("second");
-		const [answer] = await answers(x);
+		const [answer, ...entries] = await answers(x);
 		assert.match(answer, /\| bash \{"command":"echo \[sec:K\] zebra"\} \|.*\n {3}0: \[sec:K\] zebra\n/);
 		assert.ok(!answer.includes(VALUE));
-		assert.match(textOf((await x.results()).at(-1)), /\[characters 0 to \d+ of \d+\]\n[^]*\[sec:K\] zebra/);
+		const [bash] = await x.results();
+		assert.equal(entries.length, ids.length);
+		assert.equal(entries[bash.id - 1], "[characters 0 to 14 of 14]\n[sec:K] zebra\n");
 	} finally {
 		secrets.close();
 		await x.close();
 	}
 });
 
-test("acm_recall: the time for 5000 entries", async (t) => {
+test("acm_recall: no script calls it, so its answer is never in the result of a script", async (t) => {
 	// The word is not in the script itself.
-	const code = `await tools.fill({}); const from = performance.now(); const text = await tools.acm_recall({ query: ["lo", "rem"].join("") }); return "ms " + Math.round(performance.now() - from) + " " + text;`;
-	const x = await open([callAnswer("codemode", { code }), "end"], [withRecall(t)]);
+	const code = `try { return "GOT " + await tools.acm_recall({ query: ["ze", "bra"].join("") }); } catch (error) { return "REFUSED " + error.message; }`;
+	const x = await open([callAnswer("codemode", { code }), callAnswer("acm_recall", { query: "zebra" }), "done"], [withRecall(t)]);
+	try {
+		await x.say("a zebra");
+		assert.ok(x.requests()[0].tools.some(({ name }) => name === "acm_recall"), "the model has it");
+		const [script] = await x.results();
+		assert.match(textOf(script), /REFUSED .*acm_recall/);
+		const [answer] = await answers(x);
+		assert.match(answer, /^\[acm recall\] 1 match in 1 session, top 1:\n#1 this session \| id \d+ \| user \| 0 min ago\n {3}0: a zebra\nRead: [^\n]*$/);
+	} finally {
+		await x.close();
+	}
+});
+
+test("acm_recall: the time for 5000 entries", async (t) => {
+	const x = await open([callAnswer("fill", {}), callAnswer("acm_recall", { query: "lorem" }), "end"], [withRecall(t)]);
 	try {
 		await (await x.branch()).submit("go", "followUp", "fill");
-		const [, ms, answer] = await until("the answer", async () => /ms (\d+) ([^]*)/.exec(textOf((await x.results()).at(-1) ?? { content: "" })));
-		t.diagnostic(`${ms} ms for 5000 entries of 2 KB`);
-		assert.match(answer, /^\[acm recall\] 500[01] matches in 1 session, top 5:\n/);
+		const found = await until("the answer", async () => (await x.results()).find(({ toolName }) => toolName === "acm_recall"));
+		t.diagnostic(`${found.durationMs} ms for 5000 entries of 2 KB`);
+		assert.match(textOf(found), /^\[acm recall\] 5000 matches in 1 session, top 5:\n/);
 	} finally {
 		await x.close();
 	}
