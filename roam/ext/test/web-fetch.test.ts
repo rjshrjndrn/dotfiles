@@ -226,6 +226,9 @@ test("web_fetch: the cut of a large page shows no part of a value, in each form 
 			const more = "tail ".repeat(20 * KB);
 			assert.equal(await get("/", { clean: cleanStart, send: answers(`${page} ${more}`) }), `${`${all} ${more}`.slice(0, 50 * KB)}\n${CUT}`);
 		}
+		// 10 values become 10 short names. Then the first 100 KB of the page end in value 11, and its start would be in the first 50 KB.
+		const page = `${"a".repeat(50 * KB - 600)}${`${key} `.repeat(12)}${"tail ".repeat(20 * KB)}`;
+		assert.equal(await get("/", { clean: cleanStart, send: answers(page) }), `${withoutSecrets(page).slice(0, 50 * KB)}\n${CUT}`);
 	});
 });
 
