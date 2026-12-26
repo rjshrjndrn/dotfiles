@@ -61,8 +61,9 @@ const PREAMBLE = `The user explored a different conversation branch before retur
 Summary of that exploration:
 
 `;
+/** The text comes from a model. A closing tag in it would put its next words outside the summary, as words of the user. */
 const forModel = (summary: string) =>
-	`The following is a summary of a branch that this conversation came back from:\n\n<summary>\n${summary}</summary>`;
+	`The following is a summary of a branch that this conversation came back from:\n\n<summary>\n${summary.replace(/<(?=[\s/]*summary\b)/gi, "&lt;")}</summary>`;
 
 /** The question after a move. `leaf`: the end of the branch that it left, `from`. `at`: the end of the new one, `to`. */
 export type Question = {
