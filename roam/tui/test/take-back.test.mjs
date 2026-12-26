@@ -14,8 +14,8 @@ const NONE = "No message came back: Roam has none of yours in its queue.";
 const UNKNOWN = (n) => `Roam gave no answer for ${n} messages. A message that Roam does not have comes back to the editor.`;
 const DOUBT = "Roam did not confirm that it gave this message back. Look in the session before you send it again.";
 const EXTENSION = (n) => `${n} messages of an extension stay in Roam's queue.`;
-
 const STOPPED = (n) => `${n} withdrawn messages of an extension stay on Roam.`;
+const STILL = (text) => `Roam still had this message: "${text}". It came to the editor before, so it does not come again.`;
 const HAS = 'The session has the message "one" now, so Alt+Up does not bring it. If you sent it more than 1 time, count them there.';
 
 /** A run goes on; the queue has `texts`: [text, whenBusy]. The user has "draft" in the editor. */
@@ -250,15 +250,18 @@ async function inDoubt(older, branch = { withdraw: () => new Promise(() => {}) }
 	const data = (person) => ({ author: { kind: "person", person, name: "P" } });
 	const entry = (id, person = "p") => ({ id, kind: "pi.harness.input", data: data(person), model: [{ role: "user", content }] });
 	const waiting = { id: 5, mode: "followUp", content, entry: { kind: "pi.harness.input", data: data("p") } };
-	const [backs, tells] = [[], []];
+	const [backs, tells, ended] = [[], [], []];
 	const giveBack = (list) => backs.push(...list.map(({ text }) => text));
-	const copies = new TakeBack({ giveBack, tell: (text) => tells.push(text), history: () => older(entry) });
+	const copies = new TakeBack({ giveBack, tell: (text) => tells.push(text), history: () => older(entry), sure: ({ item }) => ended.push(item) });
 	const inTime = (work) => Promise.race([work, new Promise((_, reject) => setTimeout(reject, 50, new Error("no answer")))]);
 	const view = { entries: [], docs: { "pi.inbox": { items: [waiting] } } };
 	await copies.press({ person: "p", key: "1", branch, inTime, view, returned: [] });
 	assert.deepEqual([backs, tells, copies.texts()], [[], [UNKNOWN(1)], ["one"]]);
-	const look = (key, ids = []) => copies.look(key, { view: { entries: ids.map((id) => entry(id)), docs: {} }, returned: [] }, "p");
-	return { backs, tells: () => tells.slice(1), copies, look };
+	const look = (key, ids = [], { branch, returned = [] } = {}) =>
+		copies.look({ person: "p", key, branch, inTime, view: { entries: ids.map((id) => entry(id)), docs: {} }, returned });
+	/** The text came to the editor with the warning, then a Stop puts it in the other list: `take` is the answer to the call. */
+	const listed = (take, key = "1") => look(key, [], { branch: { take }, returned: [{ item: 5, said: "one", mentions: [] }] });
+	return { backs, tells: () => tells.slice(1), copies, look, listed, ended };
 }
 test("a copy in doubt: a view of another branch tells nothing of it", async () => {
 	const { backs, copies, look } = await inDoubt(() => []);
@@ -280,6 +283,96 @@ test("a copy in doubt: the agent took the text before the last attach", async ()
 test("the second call for a text has a limit too", async () => {
 	const { copies } = await inDoubt(() => [], { withdraw: async () => "gone", take: () => new Promise(() => {}) });
 	assert.equal(copies.size, 1);
+});
+
+test("a warned text that Roam lists later: the program takes it by its id, and it does not come again", async () => {
+	const { backs, tells, copies, look, listed, ended } = await inDoubt(() => []);
+	look("1");
+	const calls = [];
+	const take = async (item) => calls.push(item) > 0;
+	await listed(take, "2"); // another branch or session has its own ids
+	assert.deepEqual([calls, tells()], [[], []]);
+	await Promise.all([listed(take), listed(take)]);
+	await listed(take);
+	assert.deepEqual([calls, backs, tells(), ended, copies.size], [[5], ["one"], [STILL("one")], [5], 0]);
+});
+test("a warned text that Roam lists later, and the call has no answer or a refusal: the next view asks again, and the text is told 1 time", async () => {
+	const { backs, tells, look, listed, ended } = await inDoubt(() => []);
+	look("1");
+	await listed(() => new Promise(() => {}));
+	await listed(() => Promise.reject(new Error("the link closed")));
+	assert.deepEqual([tells(), ended], [[STILL("one")], []]);
+	await listed(async () => true);
+	assert.deepEqual([backs, tells(), ended], [["one"], [STILL("one")], [5]]);
+});
+test("a warned text that another client took from Roam's list: the warning stays", async () => {
+	const { backs, look, listed, ended } = await inDoubt(() => []);
+	look("1");
+	await listed(async () => false);
+	assert.deepEqual([backs, ended], [["one"], []]);
+});
+
+test("Alt+Up on a frozen link, a new attach, then Esc: the text comes 1 time, and the agent gets it 1 time", async (t) => {
+	const s = await open(t, [["one"]]);
+	s.proxy.up = false; // the call never gets to Roam
+	void s.up();
+	await new Promise((r) => setTimeout(r, 100));
+	s.proxy.cut();
+	await s.again();
+	await until("the run on the new screen", () => s.session.isStreaming);
+	await until("the end of the call", () => s.count(UNKNOWN(1)) === 1);
+	const { take } = s.main();
+	let taken;
+	s.main().take = (item) => (taken = take(item));
+	await s.session.abort();
+	await until("the late list", () => s.count(STILL("one")) === 1);
+	assert.equal(await taken, true);
+	await new Promise(setImmediate);
+	let left;
+	await s.peer.branch(s.peer.main()).onReturned((items) => (left = items.length));
+	await until("no text on Roam", () => left === 0);
+	assert.deepEqual([s.typed(), s.count(DOUBT)], ["one\n\ndraft", 1]);
+	assert.deepEqual(s.notices.filter((text) => text.startsWith("Roam holds")), []);
+	await s.up();
+	assert.deepEqual([s.typed(), s.count(NONE)], ["one\n\ndraft", 1]);
+	s.type("");
+	await s.enter("one\n\ndraft"); // no doubt any more: the first Enter sends it
+	assert.deepEqual([await s.onRoam(), s.typed()], [["slow", "one\n\ndraft"], ""], s.notices.join("\n"));
+});
+
+test("the doubt of a text that he sent already does not end the warning of the next one", async (t) => {
+	const lists = [];
+	const opened = (link) => {
+		const { branch } = link;
+		link.branch = (key) => {
+			const own = branch(key);
+			if (own.tested) return own;
+			const { onReturned } = own;
+			return Object.assign(own, { tested: true, onReturned: (on) => (lists.push(on), onReturned(on)) });
+		};
+	};
+	const s = await open(t, [["one"], ["two"]], { opened });
+	const [{ id }, { id: second }] = s.queue();
+	const other = s.peer.branch(s.peer.main());
+	s.main().withdraw = () => Promise.reject(new Error("the link closed"));
+	await s.up();
+	assert.equal(await other.withdraw(id), "withdrawn");
+	await until("one", () => s.typed() === "one\n\ndraft");
+	for (const _ of [1, 2]) {
+		assert.equal(s.typed(), "one\n\ndraft"); // pi draws the editor between 2 Enters
+		s.type("");
+		await s.enter("one\n\ndraft");
+	}
+	assert.equal(s.typed(), "");
+	assert.equal(await other.withdraw(second), "withdrawn");
+	await until("two", () => s.typed() === "two");
+	s.main().take = async (item) => item === id;
+	lists[0]([{ item: id, said: "one", mentions: [] }]);
+	await until("the late list", () => s.count(STILL("one")) === 1);
+	s.type("");
+	await s.enter("two");
+	assert.equal(s.typed(), "two");
+	assert.ok(s.notices.at(-1).startsWith("Not sent: Roam did not confirm 1 messages in this text."));
 });
 
 test("1 answer comes and 1 is lost with the connection: the new screen tells both", async (t) => {

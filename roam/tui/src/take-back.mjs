@@ -16,24 +16,37 @@ export class TakeBack {
 	 * `doubt`: a call for it had no answer, and Roam can still do that call.
 	 */
 	#copies = new Map();
+	/** The texts that came to the editor with a warning, by branch and id: Roam can have them again. */
+	#given = new Map();
 	#busy = false;
 	/** The texts of extensions. Roam does not tell who sent a text, and the editor holds only texts of the user. */
 	extensions = new Set();
 	#user;
-	/** `giveBack(copies, why, mayBeSent)`: to the editor. `tell`: a notice, also after a loss. `history()`: the entries at the last attach. */
-	constructor({ giveBack, tell, history }) {
-		this.#user = { giveBack, tell, history };
+	/**
+	 * `giveBack(copies, why, mayBeSent)`: to the editor. `tell`: a notice, also after a loss. `history()`: the entries at the last attach.
+	 * `sure(copy)`: the doubt of such a text ends.
+	 */
+	constructor({ giveBack, tell, history, sure }) {
+		this.#user = { giveBack, tell, history, sure };
 	}
 	get size() {
 		return this.#copies.size;
 	}
+	get isIdle() {
+		return this.#copies.size + this.#given.size === 0;
+	}
 	texts = () => [...this.#copies.values()].map(({ text }) => text);
 
 	/** The texts of a Stop: what Alt+Up takes, and those of extensions. */
-	sort(returned) {
-		return { own: returned.filter(({ said }) => !this.extensions.has(said)), others: returned.filter(({ said }) => this.extensions.has(said)) };
+	sort(key, returned) {
+		const rest = returned.filter(({ item }) => !this.#given.has(`${key} ${item}`));
+		return { own: rest.filter(({ said }) => !this.extensions.has(said)), others: rest.filter(({ said }) => this.extensions.has(said)) };
 	}
-	/** `person`: the id of the user. `view`, `returned`: the newest view, and the texts of a Stop. `inTime`: a limit for each call. */
+
+	/**
+	 * `person`: the id of the user. `key`: of the session and the branch. `view`, `returned`: the newest view, and the texts of a
+	 * Stop. `inTime`: a limit for each call.
+	 */
 	async press({ person, branch, key, inTime, view, returned }) {
 		if (this.#busy) return;
 		this.#busy = true;
@@ -42,7 +55,7 @@ export class TakeBack {
 			// pi's order.
 			const inOrder = ["steer", "followUp"].flatMap((mode) => items.filter((item) => item.mode === mode));
 			const waiting = inOrder.map(({ id, content, entry }) => ({ item: id, said: saidIn(content, entry), mentions: inputMentions(entry) }));
-			const [queue, stopped] = [this.sort(waiting), this.sort(returned)];
+			const [queue, stopped] = [this.sort(key, waiting), this.sort(key, returned)];
 			const own = [...queue.own, ...stopped.own].map(({ item, said, mentions }) => ({ item, key, text: said, mentions: [...mentions].map(partOf) }));
 			const answers = await Promise.all(own.map((copy) => this.#take(copy, branch, inTime)));
 			this.#tell(own, answers, queue.others.length, stopped.others.length);
@@ -81,7 +94,7 @@ export class TakeBack {
 	}
 
 	/** Finds the place of each text in doubt. While Roam has it in a list, a late call can still take it from there. */
-	look(key, { view, returned }, person) {
+	async look({ person, branch, key, inTime, view, returned }) {
 		const listed = new Set([...queued(view).map(({ id }) => id), ...returned.map(({ item }) => item)]);
 		const { giveBack, tell, history } = this.#user;
 		const nowhere = [];
@@ -93,9 +106,27 @@ export class TakeBack {
 			const isIt = (entry) => entry.id > item && isOf(person, entry) && saidIn(entry.model[0].content, entry) === text;
 			if ([...history(), ...view.entries].some(isIt))
 				tell(`The session has the message "${short(text)}" now, so Alt+Up does not bring it. If you sent it more than 1 time, count them there.`);
-			else nowhere.push(copy);
+			else {
+				nowhere.push(copy);
+				this.#given.set(`${key} ${item}`, copy);
+			}
 		}
 		const why = "Roam did not confirm that it gave this message back. Look in the session before you send it again.";
 		if (nowhere.length > 0) giveBack(nowhere, why, true);
+		await Promise.all(returned.map(({ item }) => this.#end(`${key} ${item}`, branch, inTime)));
+	}
+	/** Roam lists a text again that came to the editor: the program takes it from there, so that it does not come 2 times. */
+	async #end(id, branch, inTime) {
+		const copy = this.#given.get(id);
+		if (!copy || copy.asks) return;
+		// Before the call: the user can have deleted the text, and the answer can be lost.
+		if (copy.asks === undefined) this.#user.tell(`Roam still had this message: "${copy.text}". It came to the editor before, so it does not come again.`);
+		copy.asks = true;
+		// "false": another client has it, and the warning stays. After an error, the next view asks again.
+		const has = await inTime(branch.take(copy.item)).catch(() => false);
+		copy.asks = false;
+		if (!has) return;
+		this.#given.delete(id);
+		this.#user.sure(copy);
 	}
 }

@@ -291,16 +291,21 @@ export class RoamAgent {
 		const person = await this.#person();
 		if (this.shut) throw new Error(this.shut);
 		const key = this.#key;
-		const lists = { view: this.#views.get(key), returned: this.#returned.get(key) ?? [] };
-		await this.#copies.press({ ...lists, person, key, branch: this.#link.branch(key), inTime: this.inTime });
+		await this.#copies.press({ returned: [], ...this.#lists(key), person });
 		void this.#lookBack(key);
+	}
+	/** An id is of 1 branch of 1 session. */
+	#place = (key) => `${this.#link.session} ${key}`;
+	#lists(key) {
+		const [view, returned] = [this.#views.get(key), this.#returned.get(key)];
+		return { view, ...(returned && { returned }), key: this.#place(key), branch: this.#link.branch(key), inTime: this.inTime };
 	}
 	/** The copies that had no answer: Roam can tell now where the text is. */
 	async #lookBack(key) {
-		if (this.#copies.size === 0) return;
+		if (this.#copies.isIdle) return;
 		const person = await this.#person().catch(() => {});
-		const [view, returned] = [this.#views.get(key), this.#returned.get(key)];
-		if (person && view && returned) this.#copies.look(key, { view, returned }, person);
+		const lists = this.#lists(key);
+		if (person && lists.view && lists.returned) await this.#copies.look({ ...lists, person });
 	}
 	#look(key) {
 		let view;
@@ -342,7 +347,7 @@ export class RoamAgent {
 		return [];
 	}
 	#tellReturned(key) {
-		const { own, others } = this.#copies.sort(this.#returned.get(key) ?? []);
+		const { own, others } = this.#copies.sort(this.#place(key), this.#returned.get(key) ?? []);
 		const count = `Roam holds ${own.length} withdrawn messages`;
 		const said = own.map((item) => `"${item.said}"`).join(", ");
 		const here = `${count}. Alt+Up takes them back.`;

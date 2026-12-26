@@ -58,8 +58,9 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const later = (text) => late.push(text);
 	/** The unconfirmed texts in the editor. An Enter that the user typed for a menu or a draft must not send them. */
 	const held = {
-		...{ count: 0, armed: false },
-		set: (count) => Object.assign(held, { count, armed: count > 0 }),
+		...{ count: 0, armed: false, round: 0 },
+		/** `round`: a new one starts when these texts are sent or deleted. */
+		set: (count) => Object.assign(held, { count, armed: count > 0, round: held.round + (count === 0) }),
 	};
 	/** `changing`: from the Enter of a command for another session until its end. No text goes to Roam then: `returned` counts them. */
 	const gate = { changing: false, returned: 0 };
@@ -88,9 +89,11 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const copies = new TakeBack({
 		...{ tell, history: () => now.entries },
 		giveBack(list, why, mayBeSent) {
-			for (const { text, mentions } of list) giveBack(now.link.session)(clean(text), { mentions, mayBeSent });
+			for (const copy of list) giveBack(now.link.session)(clean(copy.text), { mentions: copy.mentions, mayBeSent });
+			for (const copy of list) copy.round = held.round;
 			tell(why);
 		},
+		sure: ({ round }) => round === held.round && held.set(held.count - 1),
 	});
 	/** The first Enter only gives the text back; the next one sends it. */
 	const holdsBack = (text, mentions) => {
