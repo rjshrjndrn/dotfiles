@@ -209,7 +209,7 @@ export function cleanResult(lib: Lib, result: ToolExecutionResult, entries: read
 	}
 }
 
-/** For a port that shortens text: after its cut, the hook of `sec` does not know the rest of a value. */
+/** For the text of a `!command`, and for a port that shortens text: after its cut, the hook of `sec` does not know the rest of a value. */
 export function withoutSecrets(text: string) {
 	const { lib, every } = memory();
 	return lib && every.length > 0 ? hiderOf(lib, every).redact(text) : text;

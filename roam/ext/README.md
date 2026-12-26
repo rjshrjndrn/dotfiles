@@ -117,7 +117,8 @@ you this option. You need the right of an editor.
   command shows its output.** The model and the other clients get it with your next prompt.
 - A lost connection stops the command. The terminal never runs it again: look at what it did.
 - The session keeps the last 50 KB or 2000 lines, also of `!!command`. Each terminal on the session shows both.
-- `$SEC_NAME` works as in `bash`, and the value is hidden.
+- `$SEC_NAME` works as in `bash`, and the value is hidden. A value that you type in the command itself runs as typed, but the
+  session has `[sec:NAME]` in its place. This is only for a value that you gave to `/cc` before; others stay in the session.
 - `@` names and images cannot be in a command. Enter runs only a text whose `!` you see and typed or pasted. A message that
   starts with `!` has `message: ` before it here, also after Alt+Up, `/fork`, `/tree` or a lost connection. The same for a
   large paste: it shows as `[paste #1 +14 lines]`, so its `!` is not on the screen, and it goes to the agent.

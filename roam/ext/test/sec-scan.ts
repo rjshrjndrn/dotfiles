@@ -3,10 +3,12 @@
 // With MODE=port, `sec` gives the values. With MODE=control, there is no port, and each command reads them from a file outside ROOT.
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BACKGROUND_CONTEXT, withTicks } from "@earendil-works/pi-roam/v1";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { WebSocket } from "ws";
+import { Shell } from "../contract.ts";
 import { EXT, open, SPAWN, until } from "./open.ts";
-import { secretsOf } from "./secrets.ts";
+import { hostOf, secretsOf } from "./secrets.ts";
 
 const { ROOT = "", OUTSIDE = "", MODE } = process.env;
 export const VALUES = {
@@ -130,6 +132,17 @@ if (import.meta.main) {
 		const last = JSON.stringify((await x.results()).at(-1));
 		table[name] = { ...more, done: last };
 		before = now;
+	}
+	if (port) {
+		// A person types the value itself in a `!command`. It is in the frame of his call, and nowhere else.
+		const { host, socket } = await hostOf(x.roam);
+		const held = host.hold(Shell, { session: x.roam.session }, BACKGROUND_CONTEXT);
+		await until("the shell", () => held.state.value.kind === "live");
+		const run = (command: string) => withTicks(held, "configure")?.run({ command, id: "x", hidden: false }, BACKGROUND_CONTEXT);
+		const done = [await run(`echo '${VALUES.IN}' '${VALUES.NEW}'`), await run(`ls '/none/${VALUES.NEW}'`)];
+		await x.say("after the commands");
+		socket.close();
+		table["!command"] = { ...scan(), done: JSON.stringify(done) };
 	}
 	await other.history();
 	appendFileSync(views, JSON.stringify(await (watcher as never as { history(): Promise<unknown> }).history()));

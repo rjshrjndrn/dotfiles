@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT, type Context, PluginError } from "@earendil-works/p
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import type { ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { extPlugin } from "../plugin.ts";
-import { type opener, personExec, plain } from "./sec.ts";
+import { type opener, personExec, plain, withoutSecrets } from "./sec.ts";
 
 type Call = { command: string; id: string; hidden: boolean };
 type Exec = NonNullable<ToolExecutionApi["env"]>["exec"];
@@ -36,8 +36,9 @@ export function shell(open: ReturnType<typeof opener>, person: string | undefine
 		if (!result.ok && !cancelled) throw new PluginError(extPlugin.id("failed"), `The command did not run: ${result.error.code}`);
 		const text = tail(kept);
 		const done = { output: text, truncated: isCut || text !== kept, exitCode: result.ok ? result.value.exitCode : 0 };
-		const data = { command, id, ...(person && { person }), ...done, output: plain(text), cancelled, at: Date.now() };
-		const model = [{ role: "user" as const, content: [{ type: "text" as const, text: words(command, data) }], timestamp: data.at }];
+		const shown = withoutSecrets(command);
+		const data = { command: shown, id, ...(person && { person }), ...done, output: plain(text), cancelled, at: Date.now() };
+		const model = [{ role: "user" as const, content: [{ type: "text" as const, text: words(shown, data) }], timestamp: data.at }];
 		// Also after Esc or a lost connection: what ran is in the session.
 		const entry = { kind: extPlugin.id("shell"), data, ...(!hidden && { model }) };
 		await (await durable.conversation(main, BACKGROUND_CONTEXT))?.submit({ type: "write", entry }, BACKGROUND_CONTEXT);

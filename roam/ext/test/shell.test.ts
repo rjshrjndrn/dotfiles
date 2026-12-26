@@ -194,6 +194,26 @@ test("!command: a secret is only in the command; a lost one blocks it", async (t
 	assert.equal((await x.shells()).length, 1);
 });
 
+test("!command with the value of a secret in its text: the command gets it, and no entry, request or other screen has it", async (t) => {
+	const x = await start(t);
+	const [s, other] = [await x.screen(), await x.screen()];
+	const secrets = await secretsOf(x.roam);
+	t.after(secrets.close);
+	await secrets.put("K", V);
+	await s.enter(`!printf %s '${V}' | sha256sum | cut -c1-16; echo ${V}`);
+	assert.equal(s.box.text, `${sha(V)}\n[sec:K]\n`);
+	await s.enter(`!!: ${V}`);
+	await s.enter(`!ls /none/${V}`);
+	await x.say("next");
+	const shells = await x.shells();
+	assert.deepEqual(shells.map(({ data }) => data.command), ["printf %s '[sec:K]' | sha256sum | cut -c1-16; echo [sec:K]", ": [sec:K]", "ls /none/[sec:K]"]);
+	await until("the other screen", () => JSON.stringify(other.events).includes("ls /none/[sec:K]"));
+	const again = await x.screen();
+	const seen = [await x.history(), x.last(), other.events, other.session.messages, again.session.messages, s.box, s.notices, x.log()];
+	assert.deepEqual(seen.map((part) => JSON.stringify(part).includes(V)), seen.map(() => false));
+	assert.match(JSON.stringify(x.last()), /Ran `printf %s '\[sec:K\]'/);
+});
+
 test("!command: very long and binary output", async (t) => {
 	const x = await start(t);
 	const s = await x.screen();

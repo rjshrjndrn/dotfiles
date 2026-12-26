@@ -43,7 +43,7 @@ test("the scan: 0 finds with the port, in each case and place", async () => {
 		if (!["late print", "subagent"].includes(name)) assert.match(done, /\[sec:/, `${name}: the command had the value`);
 	}
 	for (const [place, count] of Object.entries(total)) assert.equal(count, 0, `at the end: ${place}`);
-	assert.equal(sent, 8, "the frames of the person who gives the values: the scan can read a frame");
+	assert.equal(sent, 11, "the frames of the person who gives the values, and of the commands in which he types 3: the scan can read a frame");
 	for (const value of Object.values(VALUES)) assert.ok(!log.includes(value));
 });
 
