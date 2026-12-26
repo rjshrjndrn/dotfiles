@@ -58,7 +58,7 @@ To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam
 
 | Of yours | On Roam |
 |---|---|
-| `acm` | No pins, no notes, no clear at 40 %, no search in other sessions |
+| `acm` | No pins, no notes, no clear at 40 % |
 | `sec` | The values, at each stop of the worker |
 | `omp`: `lsp` | No `lsp_*` tools, no errors in other files, 10 servers less |
 | `omp`: `/btw`, `graphic-render` | Absent |

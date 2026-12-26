@@ -1,20 +1,21 @@
 // acm_recall: finds old text of this branch by key words, and reads 1 entry of it.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { TREE } from "../../tui/test/fixture.ts";
 import * as search from "../../../pi/.pi/agent/acm-lib/session-search.ts";
 import { recall } from "../src/acm-recall.ts";
-import { copyOfExt, EXT, open, textOf, until } from "./open.ts";
+import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
 import { secretsOf } from "./secrets.ts";
 
 const HOUR = 3_600_000;
 const VALUE = "hunter2-FAKE-9f8e7d6c5b4a";
 
-type Args = { query?: string; id?: number; pattern?: string; offset?: number; limit?: number };
+type Args = { query?: string; session?: string; id?: number; pattern?: string; offset?: number; limit?: number };
 type Part = { type: string; [key: string]: unknown };
 const text = (text: string): Part => ({ type: "text", text });
 const call = (name: string, args: object, id = "c1"): Part => ({ type: "toolCall", id, name, arguments: args });
@@ -23,8 +24,8 @@ const entry = (id: number, role: string, content: string | Part[], more: object 
 const result = (id: number, toolName: string, content: string, toolCallId = "c1", more: object = {}) => entry(id, "toolResult", [text(content)], { toolName, toolCallId, ...more });
 
 /** The answer of the tool for a branch with these entries, 2 on each page. */
-async function ask(entries: { id: number }[], args: Args, clean = (text: string) => text) {
-	const { execute } = recall(clean, search) as unknown as { execute: (...args: object[]) => Promise<{ output: Part[]; isError?: boolean }> };
+async function ask(entries: { id: number }[], args: Args, clean = (text: string) => text, dir?: string) {
+	const { execute } = recall(clean, () => dir, search) as unknown as { execute: (...args: object[]) => Promise<{ output: Part[]; isError?: boolean }> };
 	const scanEntries = async ({ minEntryId = 0, maxEntryId = Infinity, order }: { minEntryId?: number; maxEntryId?: number; order?: string }, _limit: number, from = 0) => {
 		const found = entries.filter(({ id }) => id >= minEntryId && id <= maxEntryId);
 		if (order !== "ascending") found.reverse();
@@ -156,8 +157,154 @@ test("acm_recall: all parts of an entry together are the original", async () => 
 		assert.ok(hit.isWellFormed());
 		assert.ok(text.startsWith(hit, Number(from)));
 	}
-	const { limit } = (recall((text) => text, search).parameters as unknown as { properties: { limit: { minimum: number } } }).properties;
+	const { limit } = (recall((text) => text, () => undefined, search).parameters as unknown as { properties: { limit: { minimum: number } } }).properties;
 	assert.equal(limit.minimum, 2, "1 could give an empty part for ever");
+});
+
+type Session = { rows: { id: number; [key: string]: unknown }[]; owner?: number; at?: number };
+const store = (dir: string, name: string) => join(dir, name, "store.sqlite");
+const [ENTRIES, CONVERSATIONS] = ["entries", "conversations"].map((name) => `"pi.harness.durable:${name}"`);
+const insert = (db: DatabaseSync, rows: Session["rows"], conversation = 1) => {
+	const add = db.prepare(`INSERT INTO ${ENTRIES} VALUES (?, ?, ?)`);
+	for (const row of rows) add.run(row.id, conversation, JSON.stringify(row));
+};
+/** A folder with sessions as Roam keeps them, closed. `at`: the age of the file in hours. `owner`: its entries are of a subagent. */
+function sessions(t: TestContext, all: Record<string, Session>) {
+	const dir = mkdtempSync(join(tmpdir(), "acm-sessions-"));
+	t.after(() => rmSync(dir, { recursive: true }));
+	for (const [name, { rows, owner = 0, at = 1 }] of Object.entries(all)) {
+		mkdirSync(join(dir, name));
+		const db = new DatabaseSync(store(dir, name));
+		db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE ${ENTRIES} (id INTEGER PRIMARY KEY, conversation_id INTEGER, record TEXT); CREATE TABLE ${CONVERSATIONS} (id INTEGER PRIMARY KEY, owner_conversation_id INTEGER); BEGIN`);
+		db.prepare(`INSERT INTO ${CONVERSATIONS} VALUES (1, ?)`).run(owner);
+		insert(db, rows);
+		db.exec("COMMIT");
+		db.close();
+		const time = (Date.now() - at * HOUR) / 1000;
+		utimesSync(store(dir, name), time, time);
+	}
+	return dir;
+}
+const files = (dir: string) => readdirSync(dir, { recursive: true }).sort().map((name) => [name, statSync(join(dir, String(name))).size]);
+
+test("acm_recall: all sources are ranked together; each row names its session", async (t) => {
+	// The results of the other sessions have the id of this call too.
+	const here = [entry(2, "assistant", [call("bash", { command: "date" })]), entry(3, "user", "a zebra"), result(4, "bash", "no animal")];
+	const dir = sessions(t, {
+		// The entries of this branch are in its file too.
+		own: { rows: [...here, result(9, "bash", "a zebra in a branch")] },
+		a: { rows: [result(4, "read", 'zebra "ZEBRA" zebra'), result(5, "acm_recall", "zebra"), entry(6, "user", "zebra", {}, "roamtui.ext.acm.ask")] },
+		sub: { rows: [entry(7, "assistant", [call("bash", { command: "ls zebra" })])], owner: 1 },
+		none: { rows: [entry(8, "user", "a lion")] },
+	});
+	const before = files(dir);
+	const answer = await ask(here, { query: "zebra" }, undefined, join(dir, "own"));
+	assert.match(answer, /^\[acm recall\] 4 matches in 3 sessions, top 4:\n/);
+	const now = Date.now();
+	const score = (text: string, role: string, tool = "") => search.scoreHit("zebra", text, role, tool, now - HOUR, now);
+	const rows = [
+		[score("a zebra", "user"), "this session | id 3 | user | 1 h ago", "0: a zebra"],
+		[score("a zebra in a branch", "toolResult", "bash"), "session own, other branch | id 9 | bash | 1 h ago", "0: a zebra in a branch"],
+		[score('zebra "ZEBRA" zebra', "toolResult", "read"), "session a | id 4 | read | 1 h ago", '0: zebra "ZEBRA" zebra'],
+		[score('call bash {"command":"ls zebra"}', "assistant"), "session sub, other conversation | id 7 | assistant | 1 h ago", '0: call bash {"command":"ls zebra"}'],
+	] as [number, string, string][];
+	const expected = rows.sort(([a], [b]) => b - a).map(([, head, text], at) => `#${at + 1} ${head}\n   ${text}`);
+	assert.deepEqual(answer.split("\n").slice(1, -1), expected.join("\n").split("\n"));
+	const other = expected.find((row) => !row.includes("this session"))?.match(/session (\w+).*? id (\d+)/) ?? assert.fail(answer);
+	assert.equal(answer.split("\n").at(-1), `Read: acm_recall({"id":3}) | acm_recall({"session":"${other[1]}","id":${other[2]}})`);
+	assert.equal(await ask(here, { query: "giraffe" }, undefined, join(dir, "own")), "[acm recall] No match in the 3 entries of this session and in 3 other sessions. Try other words.");
+	assert.deepEqual(files(dir), before);
+});
+
+test("acm_recall: the words in the files of other sessions, as in this one", async (t) => {
+	const dir = sessions(t, { own: { rows: [] }, a: { rows: [entry(2, "assistant", [text('100%_ "quoted\\path" caf\u00e9 \u{1f600}\nline'), call("bash", { command: "make" })])] } });
+	const has = async (query: string) => (await ask([], { query }, undefined, join(dir, "own"))).includes("session a | id 2 |");
+	for (const query of ["100%_", '"quoted', "quoted\\path", "CAF\u00c9", "\u{1f600}", '{"command":"make"}', "none LINE", `line ${"\u00c9".repeat(995)}`, "a ".repeat(498) + "line"]) assert.ok(await has(query), query.slice(0, 30));
+	for (const query of ["%", "a%e", "1__%", "timestamp", "nline"]) assert.equal(await has(query), query === "%", query);
+});
+
+test("acm_recall: `session` and `id` read 1 entry; a session that is not in the list is no path", async (t) => {
+	const long = "a zebra ".repeat(2000);
+	const dir = sessions(t, { own: { rows: [entry(5, "user", "mine")] }, a: { rows: [entry(5, "user", long), { id: 6, kind: "test.data" }] } });
+	const own = join(dir, "own");
+	const read = (args: Args) => ask([], args, undefined, own);
+	assert.equal(await read({ session: "a", id: 5, offset: 2, limit: 5 }), `[characters 2 to 7 of ${long.length}]\nzebra`);
+	assert.match(await read({ session: "a", id: 5, pattern: "zebra" }), /^0: a zebra a zebra/);
+	assert.equal(await read({ session: "own", id: 5 }), "[characters 0 to 4 of 4]\nmine");
+	for (const id of [6, 7]) assert.equal(await read({ session: "a", id }), `This session has no entry ${id} with a message.`);
+	for (const session of ["../a", "own/../a", `${dir}/a`, "", ".", "..", "gone"]) assert.equal(await read({ session, id: 5 }), "This session is not on this Roam now.", session);
+	assert.equal(await ask([], { session: "a", id: 5 }), "This session is not on this Roam now.");
+});
+
+test("acm_recall: the newest 50 other sessions only", async (t) => {
+	const names = Array.from({ length: 51 }, (_, at) => `s${at}`);
+	const dir = sessions(t, { own: { rows: [result(9, "bash", "zebra")], at: 999 }, ...Object.fromEntries(names.map((name, at) => [name, { rows: [entry(1, "user", "zebra")], at: at + 1 }])) });
+	mkdirSync(join(dir, "empty"));
+	// An open of the oldest one would give the line about the fault.
+	writeFileSync(store(dir, "s50"), "no store");
+	utimesSync(store(dir, "s50"), 1, 1);
+	const answer = await ask([], { query: "zebra" }, undefined, join(dir, "own"));
+	assert.match(answer, /^\[acm recall\] 51 matches in 51 sessions, top 5:\n/);
+	assert.ok(!answer.includes("not readable"));
+	// The new text of an open session is in its other file.
+	const db = new DatabaseSync(store(dir, "s49"));
+	t.after(() => db.close());
+	writeFileSync(store(dir, "s50"), "no store");
+	assert.match(await ask([], { query: "zebra" }, undefined, join(dir, "own")), /\nOlder sessions: not readable \(file is not a database\)\.\n/);
+});
+
+test("acm_recall: another format of a file gives 1 line, and the own hits stay", async (t) => {
+	const dir = sessions(t, { own: { rows: [] }, a: { rows: [entry(1, "user", "zebra")] }, b: { rows: [entry(2, "user", "zebra")] } });
+	const db = new DatabaseSync(store(dir, "a"));
+	db.exec(`ALTER TABLE ${ENTRIES} RENAME TO other`);
+	db.close();
+	const before = files(dir);
+	const line = "Older sessions: not readable (no such table: pi.harness.durable:entries).";
+	const lines = (await ask([entry(3, "user", "zebra")], { query: "zebra" }, undefined, join(dir, "own"))).split("\n");
+	assert.deepEqual([lines[0], lines.at(-2)], ["[acm recall] 2 matches in 2 sessions, top 2:", line]);
+	assert.match(lines.at(-1) ?? "", /^Read: /);
+	assert.ok((await ask([], { query: "lion" }, undefined, join(dir, "own"))).endsWith(`Try other words.\n${line}`));
+	assert.equal(await ask([], { session: "a", id: 1 }, undefined, join(dir, "own")), line);
+	assert.deepEqual(files(dir), before);
+});
+
+test("acm_recall: a session that opens during the read is read again", async (t) => {
+	for (const [change, close, expected] of [
+		["", false, /2 matches in 1 session, /],
+		["", true, /2 matches in 1 session, /],
+		[`ALTER TABLE ${CONVERSATIONS} RENAME TO other`, true, /No match .*\nOlder sessions: not readable \(no such table: /],
+	] as const) {
+		const dir = sessions(t, { own: { rows: [] }, a: { rows: [entry(1, "user", "zebra")] } });
+		let db: DatabaseSync | undefined;
+		const { prepare } = DatabaseSync.prototype;
+		const mock = t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
+			const statement = prepare.call(this, sql);
+			if (!db && this.location()?.endsWith("/a/store.sqlite")) {
+				db = new DatabaseSync(store(dir, "a"));
+				insert(db, [entry(2, "user", "a new zebra")]);
+				db.exec(change);
+				if (close) db.close();
+			}
+			return statement;
+		});
+		assert.match(await ask([], { query: "zebra" }, undefined, join(dir, "own")), expected);
+		mock.mock.restore();
+		if (!close) db?.close();
+	}
+});
+
+test("acm_recall: the time for 40 other sessions with 20000 entries", async (t) => {
+	const rows = (session: number) => Array.from({ length: 500 }, (_, at) => result(at + 1, "bash", `s${session} e${at} ${"lorem ipsum ".repeat(170)}`));
+	const dir = sessions(t, { own: { rows: [] }, ...Object.fromEntries(Array.from({ length: 40 }, (_, at) => [`s${at}`, { rows: rows(at) }])) });
+	for (const [query, count] of [["e499", 40], ["lorem", 20000], ["nothing", 0]] as const) {
+		const from = performance.now();
+		const answer = await ask([], { query }, undefined, join(dir, "own"));
+		const ms = Math.round(performance.now() - from);
+		t.diagnostic(`${ms} ms for ${count} matches in 20000 entries of 2 KB`);
+		assert.match(answer, count === 0 ? /No match/ : new RegExp(`^\\[acm recall\\] ${count} matches in 40 sessions, top 5:\n`));
+		// The limit is 1 s. The full test run on 4 cores makes it 4 times slower.
+		assert.ok(ms < 3000, `${ms} ms`);
+	}
 });
 
 /** The ports, and a tool that writes 5000 old entries. */
@@ -212,7 +359,7 @@ test("acm_recall: text before a compaction, not its own answers, and no shell", 
 	}
 });
 
-test("acm_recall: not the text of a branch that the person left", async () => {
+test("acm_recall: the text of a branch that the person left has the words `other branch`", async () => {
 	const x = await open(["one", "two", callsAnswer(["zebra", "giraffe"].map((query) => ({ tool: "acm_recall", args: { query } }))), "three"], [EXT, TREE]);
 	try {
 		await x.say("a zebra");
@@ -229,7 +376,8 @@ test("acm_recall: not the text of a branch that the person left", async () => {
 		await x.say("look again");
 		const [zebra, giraffe] = await answers(x);
 		assert.match(zebra, /^\[acm recall\] 1 match /);
-		assert.match(giraffe, /^\[acm recall\] No match /);
+		const { id } = (await x.history(main)).find(({ model }) => JSON.stringify(model ?? "").includes("giraffe"));
+		assert.match(giraffe, new RegExp(`^\\[acm recall\\] 1 match in 1 session, top 1:\n#1 session ${x.roam.session}, other branch \\| id ${id} \\| user \\| 0 min ago\n`));
 	} finally {
 		await x.close();
 	}
@@ -281,6 +429,62 @@ test("acm_recall: the time for 5000 entries", async (t) => {
 		t.diagnostic(`${found.durationMs} ms for 5000 entries of 2 KB`);
 		assert.match(textOf(found), /^\[acm recall\] 5000 matches in 1 session, top 5:\n/);
 	} finally {
+		await x.close();
+	}
+});
+
+test("acm_recall: a session of this Roam from another one: open, closed, removed", async () => {
+	const x = await open([callAnswer("bash", { command: `echo ze''bra ${VALUE}` }), callAnswer("codemode", { code: `try { ${SPAWN} } catch { return "a subagent starts no other one"; }` }), "end"]);
+	const secrets = await secretsOf(x.roam);
+	try {
+		const a = await x.roam.make("A");
+		const other = await x.on(a);
+		await other.say("first");
+		const [bash] = await other.results();
+		await secrets.put("K", VALUE);
+		const { execute } = recall((text) => text.replaceAll(VALUE, "[sec:K]"), () => join(x.roam.dataDir, "workers", x.roam.session), search) as unknown as { execute: (...args: object[]) => Promise<{ output: Part[] }> };
+		const scanEntries = async () => ({ items: [] });
+		const get = async (args: Args) => textOf({ content: (await execute(args, { conversationId: 1, commit: (work: (tx: object) => unknown) => work({ scanEntries }) }, {})).output });
+		const folder = join(x.roam.dataDir, "workers", a);
+		const check = async () => {
+			const before = files(folder);
+			const answer = await get({ query: "zebra" });
+			assert.ok(answer.includes(` session ${a} | id ${bash.id} | bash | 0 min ago\n   0: zebra [sec:K]\n`), answer);
+			assert.match(answer, new RegExp(` session ${a}, other conversation \\| id \\d+ \\| bash \\|`), "its subagent");
+			assert.ok(!answer.includes(VALUE));
+			assert.equal(await get({ session: a, id: bash.id }), "[characters 0 to 14 of 14]\nzebra [sec:K]\n");
+			assert.deepEqual(files(folder), before);
+		};
+		assert.ok(existsSync(join(folder, "store.sqlite-wal")), "it is open");
+		await check();
+		other.link.close();
+		await until("the end of its worker", () => !existsSync(join(folder, "store.sqlite-wal")));
+		await check();
+		await x.roam.remove(a);
+		await until("the end of its folder", () => !existsSync(join(folder, "store.sqlite")));
+		assert.match(await get({ query: "zebra" }), /No match/);
+		assert.equal(await get({ session: a, id: bash.id }), "This session is not on this Roam now.");
+	} finally {
+		secrets.close();
+		await x.close();
+	}
+});
+
+test("acm_recall: the tool in the worker finds an older session, without a known secret", async () => {
+	const x = await open([callAnswer("acm_recall", { query: "zebra" }), "end"]);
+	const secrets = await secretsOf(x.roam);
+	try {
+		const a = await x.roam.make("A");
+		const other = await x.on(a);
+		await other.say(`a zebra ${VALUE}`);
+		await secrets.put("K", VALUE);
+		await x.say("look");
+		const [answer] = await answers(x);
+		assert.match(answer, new RegExp(`\n#\\d session ${a} \\| id \\d+ \\| user \\| 0 min ago\n {3}0: a zebra \\[sec:K\\]\n`));
+		assert.ok(!answer.includes(VALUE));
+		assert.equal(x.log(), "");
+	} finally {
+		secrets.close();
 		await x.close();
 	}
 });

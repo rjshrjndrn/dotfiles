@@ -1,6 +1,6 @@
 // The ports, in a fixed order: a later one wraps an earlier one. Delete a line to turn a port off.
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
-import { admitBySessionAccess, type Extension } from "@earendil-works/pi-roam/v1/worker";
+import { admitBySessionAccess, type Extension, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { MachineFetches } from "@earendil-works/pi-roam/v1/worker/environments";
 import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { Secrets, Shell } from "./contract.ts";
@@ -21,11 +21,12 @@ import { webFetch } from "./src/web-fetch.ts";
 export default defineFacet((host) => {
 	contribute(host, extPlugin.id("ports"), (self) => {
 		const plugins = self.registry(HarnessPlugins);
+		const runtime = self.registry(WorkerRuntime);
 		const ports: Record<string, (name: string) => Extension> = {
 			intent: (name) => intent(name, () => plugins.value.values()),
 			todo,
 			"skill-filter": skillFilter,
-			acm: (name) => acm(name, recall(withoutSecrets), undefined, notes(self)),
+			acm: (name) => acm(name, recall(withoutSecrets, () => runtime.value?.dir), undefined, notes(self)),
 			sec,
 			lsp: (name) => lsp(name, self, withoutSecrets),
 			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches), cleanStart),

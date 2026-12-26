@@ -64,7 +64,7 @@ function store(entries: { id: number; kind?: string; model?: object[]; data?: ob
 	};
 }
 /** The port without a server. */
-const port = (limits: object) => acm("test", recall((text) => text, search), limits as never);
+const port = (limits: object) => acm("test", recall((text) => text, () => undefined, search), limits as never);
 /** A large result that is different in each call. */
 const RANDOM = callAnswer("bash", { command: "echo $RANDOM$RANDOM$RANDOM; printf '0123456789%.0s' $(seq 2000)" });
 

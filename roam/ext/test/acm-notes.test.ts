@@ -311,7 +311,7 @@ test("acm notes: a subagent has them too", async (t) => {
 test("acm notes: a model that cannot see them gets no entry", async () => {
 	let frozen = 0;
 	const freeze = async () => void frozen++;
-	const { hooks } = acm("test", recall((text) => text, search), { cacheTools: [], cacheMinChars: 2, previewChars: 1 }, { tools: [], freeze });
+	const { hooks } = acm("test", recall((text) => text, () => undefined, search), { cacheTools: [], cacheMinChars: 2, previewChars: 1 }, { tools: [], freeze });
 	const { beforeRequest } = hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<object | undefined> };
 	for (const [tools, times] of [[[], 0], [[{ name: "acm_recall" }], 1]] as const) {
 		const api = { conversationId: `${times}`, agent: async () => ({ tools }), entries: async () => ({ items: [] }) };
