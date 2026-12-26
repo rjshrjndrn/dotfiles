@@ -42,8 +42,14 @@ export const KIND = `${extPlugin.id("acm")}.`;
 const keyOf = (message: Message) => `${message.role} ${message.timestamp} ${message.role === "toolResult" ? message.toolCallId : ""}`;
 
 const isFromUser = (entry: Entry): entry is FromUser => entry.model?.[0]?.role === "user";
-/** An input of the user, or the task of a subagent. Not a `!command`, not an ask of acm, and not the message of a cut. */
-export const isQuestion = (entry: Entry): entry is FromUser => isFromUser(entry) && entry.head === undefined && !entry.kind.startsWith("roamtui.ext.");
+/** An input of Roam by a person or a parent. Not the report of a subagent, not a `!command`, not an ask of acm, and not the message of a cut. */
+export function isQuestion(entry: Entry): entry is FromUser {
+	// Not `inputAuthor` of Roam: it throws on an input without data.
+	const { harness, author } = (entry.data ?? {}) as { harness?: string; author?: { kind: string; name: string } };
+	if (!isFromUser(entry) || entry.head !== undefined || (entry.kind !== "pi.harness.input" && harness !== "drawn")) return false;
+	// No subagent can have the name `main`. Roam's flag `main` is not there for the task from another branch.
+	return author?.kind === "conversation" ? author.name === "main" : author?.kind !== "subagent" && author?.kind !== "plugin";
+}
 
 /** Puts the entries of a branch, the oldest first, into its state. */
 export function fold(history: readonly Entry[], state: State = { last: 0, ids: new Map(), pins: new Map(), landed: new Set(), summaries: [], questions: [], clears: new Set() }) {

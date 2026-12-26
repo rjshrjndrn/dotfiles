@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { forCopy } from "../src/acm-copy.ts";
-import { type Entry, fold, type Limits, mapText, type Message, type State, toClear, view } from "../src/acm-view.ts";
+import { type Entry, fold, isQuestion, type Limits, mapText, type Message, type State, toClear, view } from "../src/acm-view.ts";
 import { textOf } from "./open.ts";
 
 const LIMITS: Limits = { cacheTools: ["bash"], cacheMinChars: 100, previewChars: 10 };
@@ -56,6 +56,18 @@ test("fold: parts of a history, also read 2 times, give the state of the whole o
 	const parts = fold(history.slice(0, 4));
 	for (const part of [history.slice(0, 4), history.slice(2, 6), history, []]) fold(part, parts);
 	assert.deepEqual(parts, whole);
+});
+
+test("isQuestion: an input of Roam that is no report", () => {
+	const from = (author?: object, more: object = {}): Entry => ({ id: 1, kind: "pi.harness.input", model: [user(1, "q")], data: { author }, ...more });
+	const drawn = (author: object) => from(author, { kind: "roamtui.any.send", data: { harness: "drawn", author, drawn: {} } });
+	const [person, helper] = [{ kind: "person", name: "helper" }, { kind: "subagent", name: "main" }];
+	const main = { kind: "conversation", conversation: "1", name: "main" };
+	for (const one of [from(person), from({ kind: "agent", name: "x" }), from({ ...main, main: true }), from(main), drawn(person), from(), from(undefined, { data: undefined })])
+		assert.ok(isQuestion(one), JSON.stringify(one));
+	const other = { data: { author: person } };
+	const none = [from(helper), from({ kind: "plugin", name: "main" }), from({ ...main, name: "helper" }), drawn(helper), from(person, { ...other, kind: "pi.user" }), from(person, { ...other, kind: "x.y" })];
+	for (const one of [...none, from(person, { head: 1 }), from(person, { model: [answer(1, "a")] }), from(person, { model: undefined })]) assert.ok(!isQuestion(one), JSON.stringify(one));
 });
 
 test("fold: a kept entry is a pin of itself until its del", () => {
@@ -239,6 +251,8 @@ test("view: the recent window has 4 to 7 turns of the user", () => {
 	for (const turns of [6, 7, 8]) assert.deepEqual(bytes(turnsOf(turns)).slice(0, five.length), five);
 	const other = [compaction(80, 1, "a summary"), { ...asks(81), kind: "roamtui.ext.shell" }, { id: 82, kind: "roamtui.ext.acm.ask", model: [user(82, "prune")] }];
 	assert.deepEqual(stubsIn([...turnsOf(4), ...other]), [], "a cut, a command and an ask are no turns");
+	const report = { ...asks(81), data: { author: { kind: "subagent", name: "helper" } } };
+	assert.deepEqual([stubsIn([...turnsOf(4), report]), stubsIn([...turnsOf(4), asks(81)])], [[], [3]], "a report is no turn");
 	const messages = turnsOf(9).flatMap(({ model }) => model ?? []);
 	assert.deepEqual(view(messages, stateOf(turnsOf(9))).map(({ message }) => message), messages, "no tool for the rest: no stub");
 });

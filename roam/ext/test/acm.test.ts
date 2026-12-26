@@ -232,7 +232,7 @@ test("acm: the view gets the 2 limits for old results from acm.json", async () =
 	const messages = [{ role: "user", content: "1", timestamp: 1 }, result("read"), result("once"), ...[2, 3, 4, 5].map((n) => ({ role: "user", content: `${n}`, timestamp: n }))];
 	const starts = async (more: object) => {
 		const { beforeRequest } = port({ cacheTools: [], cacheMinChars: 10, previewChars: 4, ...more }).hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<{ messages: object[] }> };
-		const sent = await beforeRequest({ messages }, store(messages.map((message, at) => ({ id: at + 1, kind: "pi.any", model: [message] }))), {});
+		const sent = await beforeRequest({ messages }, store(messages.map((message, at) => ({ id: at + 1, kind: message.role === "user" ? "pi.harness.input" : "pi.any", model: [message] }))), {});
 		return sent.messages.map((message) => textOf(message as never)).filter((text) => text.length > 1 && !text.startsWith("<acm-context>")).map((text) => text.slice(0, 23));
 	};
 	const whole = words.slice(0, 23);
