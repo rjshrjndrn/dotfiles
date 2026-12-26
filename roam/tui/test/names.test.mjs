@@ -193,6 +193,22 @@ for (const [what, leave] of [
 		assert.equal(s.list(), undefined);
 	});
 
+test("a list of the old session, used when the new one is there: its name does not go", async (t) => {
+	const s = await open(t);
+	s.keys("@READ");
+	await s.listed("README.md");
+	const [editor, agent] = [s.editor, s.agent];
+	const gone = s.enter("/new");
+	while (s.agent === agent || s.agent.shut) await pause(0);
+	assert.ok(editor.isShowingAutocomplete());
+	editor.handleInput("\t");
+	await gone;
+	s.type("see @README.md");
+	await s.press();
+	assert.deepEqual(await s.saidIn(s.at()), ["see @README.md"]);
+	assert.doesNotMatch(requestsOf(s.roam).at(-1), /the readme words/);
+});
+
 test("a selected name does not go to another session; after a loss it stays", async (t) => {
 	const s = await open(t);
 	await s.pick("see @READ", "README.md");

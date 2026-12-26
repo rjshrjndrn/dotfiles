@@ -305,6 +305,16 @@ test("a name 4 times in 1 text is 1 image for the limit", async (t) => {
 	assert.deepEqual([s.typed(), s.notices], ["@image 1 @image 1 @image 1 @image 1 @image 2 ", []]);
 });
 
+test("a new image does not get a name that is in the text", async (t) => {
+	const s = await open(t);
+	s.keys("@image 1 of last week, "); // from an older start of the program
+	s.paste();
+	assert.equal(s.typed(), "@image 1 of last week, @image 2 ");
+	await s.ready(1);
+	await s.press();
+	assert.deepEqual(await s.mentions(), [["image 2", "expanded"]]);
+});
+
 test("pi gives the text of the clipboard in the same way: a file that pi did not write now stays here", async (t) => {
 	const s = await open(t);
 	const own = join(s.dir, "own.png");
