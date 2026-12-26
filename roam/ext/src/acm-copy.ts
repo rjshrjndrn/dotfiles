@@ -1,5 +1,5 @@
 // The entries for a copy of a session. Each entry gets a new id there, so the pins and the carried messages go as text.
-import { type Entry, fold, KIND, type Message, textIn, view } from "./acm-view.ts";
+import { byUser, type Entry, fold, KIND, type Message, splitOf, view } from "./acm-view.ts";
 
 const COPY = "[acm copy] From the source session: its ids open other entries here. Search with a query.";
 const ofTool = (message: Message) => message.role === "toolResult" && message.toolName.startsWith("acm_");
@@ -24,7 +24,7 @@ export function forCopy(active: readonly Entry[], history: readonly Entry[]): re
 	const copied = active.filter(({ kind }) => kind !== `${KIND}pin` && kind !== `${KIND}clear`).map(mark);
 	if (lost.length === 0) return copied;
 	// The text of an older copy has its roles already.
-	const texts = lost.map(({ id = 0, message }) => textIn(message).replace(/^\[\w+:\d+ (.*)\]\n/, known.get(id)?.kind === `${KIND}kept` ? "" : "[$1]\n"));
-	const message: Message = { role: "user", content: [{ type: "text", text: texts.join("\n\n") }], timestamp: lost[lost.length - 1].message.timestamp };
+	const texts = lost.map(({ id = 0, message }) => splitOf(message).text.replace(/^\[\w+:\d+ (.*)\]\n/, known.get(id)?.kind === `${KIND}kept` ? "" : "[$1]\n"));
+	const message = byUser(texts.join("\n\n"), lost[lost.length - 1].message.timestamp, lost.flatMap(({ message }) => splitOf(message).images));
 	return [{ kind: `${KIND}kept`, model: [message] }, ...copied];
 }

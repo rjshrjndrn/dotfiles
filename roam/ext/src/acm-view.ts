@@ -192,13 +192,18 @@ export function textIn({ content }: Pick<Message, "content">) {
 	});
 	return parts.join("\n");
 }
+/** What a message says, and its images. */
+export function splitOf({ content }: Message) {
+	const parts = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
+	return { text: textIn({ content: parts.filter(({ type }) => type !== "image") as never }), images: parts.filter((part) => part.type === "image") };
+}
 /** The start of a message on 1 line, without Roam's tag with the name of the person. */
 export function lineOf(message: Message, most: number) {
 	const text = textIn(message).replace(/<sender [^>]*\/>/, "").replace(/\s+/g, " ").trim();
 	return text.slice(0, border(text, most));
 }
 const nameOf = (message: Message) => (message.role === "toolResult" ? message.toolName : message.role);
-const byUser = (text: string, timestamp: number): Message => ({ role: "user", content: [{ type: "text", text }], timestamp });
+export const byUser = (text: string, timestamp: number, images: ReturnType<typeof splitOf>["images"] = []): Message => ({ role: "user", content: [{ type: "text", text }, ...images], timestamp });
 
 const note = (briefing?: string) => `<acm-context>
 acm manages this context: old tool results become stubs, earlier parts can be slid away.
@@ -247,7 +252,8 @@ export function view(messages: readonly Message[], state: State, limits?: Limits
 	const front = new Map([...carried, ...live.map(([id, { message }]) => [id, message as Message] as const)]);
 	const away = [...front].filter(([id]) => !kept.has(id)).sort(([a], [b]) => a - b).map(([id, message]) => {
 		const { message: shown, pin } = row(message, id);
-		return { id, pin, message: byUser(`[${pin ? "pinned" : "carried"}:${id} ${nameOf(shown)}]\n${textIn(shown)}`, message.timestamp) };
+		const { text, images } = splitOf(shown);
+		return { id, pin, message: byUser(`[${pin ? "pinned" : "carried"}:${id} ${nameOf(shown)}]\n${text}`, message.timestamp, images) };
 	});
 	const first = rows.findIndex(({ message }) => message.role !== "system");
 	rows.splice(first === -1 ? rows.length : first, 0, ...(limits ? [{ message: byUser(note(state.briefing), 0) }] : []), ...away);

@@ -99,6 +99,22 @@ test("forCopy: the pins and carried messages that the copy does not get are 1 en
 	assert.deepEqual(forCopy(all, all), all.slice(0, 5), "a pin of an entry in the copy is no pin there");
 });
 
+test("forCopy: the copy gets 5 questions, 2 summaries and their images", () => {
+	const image = { type: "image", data: "AAAA", mimeType: "image/png" };
+	const summary = (id: number): Entry => ({ id, kind: "pi.compaction", head: id, model: [user(id, `summary ${id}`)] });
+	const history = [
+		...[1, 2, 3, 4, 5].map((id) => question(id, `question ${id}`)),
+		{ ...question(6, ""), model: [user(6, [{ type: "text", text: "see" }, image])] },
+		...[7, 9, 11].flatMap((id) => [summary(id), cut(id + 1, id + 1)]),
+		entry(13, answer(13, "a")),
+	];
+	const [kept] = forCopy(history.slice(-2), history);
+	const text = [...[2, 3, 4, 5].map((id) => `[user]\nquestion ${id}`), "[user]\nsee", "[user]\nsummary 9", "[user]\nsummary 11"].join("\n\n");
+	assert.deepEqual(kept.model, [user(11, [{ type: "text", text }, image])]);
+	const copy = [{ ...kept, id: 1 }, cut(2, 2)];
+	assert.deepEqual(forCopy([], copy)[0].model, [user(11, [{ type: "text", text }, image])], "a copy of the copy");
+});
+
 test("forCopy: the texts with ids of the source say it, 1 time", () => {
 	const two = [{ type: "text", text: "id 42 | text" }, { type: "text", text: "second" }];
 	const recalled = entry(2, result(2, "r", two, "acm_recall"));
@@ -184,13 +200,16 @@ test("view: the text of a pin", () => {
 	for (const [message, text] of [
 		[user(1, "a\nb"), "[pinned:5 user]\na\nb"],
 		[{ role: "user", timestamp: 1, content: "plain" } as Message, "[pinned:5 user]\nplain"],
-		[user(1, [{ type: "text", text: "see" }, image]), "[pinned:5 user]\nsee\n[image]"],
+		[user(1, [{ type: "text", text: "see" }, image]), "[pinned:5 user]\nsee"],
 		[answer(1, [thinking, { type: "text", text: "now" }, call("bash", { command: "ls" }), call("read", { path: "a" })]), '[pinned:5 assistant]\nnow\ncall bash {"command":"ls"}\ncall read {"path":"a"}'],
 		[result(1, "c", "out"), "[pinned:5 bash]\nout"],
+		[result(1, "c", [{ type: "text", text: "shot" }, image]), "[pinned:5 bash]\nshot"],
 		[result(1, "c", "x".repeat(300)), `[pinned:5 bash]\n${"x".repeat(10)}\n[acm: the first 10 of 300 characters. The rest: acm_recall({"id":5,"offset":10}) or acm_recall({"id":5,"pattern":"plain text"})]`],
 	] as const) {
 		const state = stateOf([entry(5, message), pin(6, { add: [{ id: 5, at: 1 }] })]);
-		assert.equal(texts(view([], state, LIMITS)).at(-1), text);
+		const [first, ...rest] = view([], state, LIMITS).at(-1)?.message.content as object[];
+		assert.deepEqual(first, { type: "text", text });
+		assert.deepEqual(rest, JSON.stringify(message).includes("AAAA") ? [image] : []);
 	}
 });
 
