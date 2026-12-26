@@ -6,7 +6,7 @@ import { forCopy } from "./acm-copy.ts";
 import type { notes } from "./acm-notes.ts";
 import { entryOf, type recall } from "./acm-recall.ts";
 import { historyOf, slide } from "./acm-slide.ts";
-import { type Choice, fold, KIND, type Limits, mapText, type Message, type Row, type State, toClear, view } from "./acm-view.ts";
+import { type Choice, faulty, fold, KIND, type Limits, mapText, type Message, type Row, type State, toClear, view } from "./acm-view.ts";
 import { library, tell } from "./user.ts";
 
 type Conversation = HookApi["conversationId"];
@@ -124,7 +124,8 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 			return { messages: rows.map(({ message }) => message) };
 		} catch (error) {
 			for (const known of [states, shown]) known.delete(api.conversationId);
-			return tell("acm", error) as undefined;
+			tell("acm", error);
+			return { messages: faulty(messages, error) };
 		}
 	};
 	// `roam/tree` finds `forCopy` here: a plugin cannot import a file of another one.

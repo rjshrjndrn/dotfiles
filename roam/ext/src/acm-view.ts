@@ -213,6 +213,16 @@ Nothing is lost: acm_recall({"query":"key words"}) searches this and older sessi
 acm_recall({"id":N}) reads 1 entry. Do not guess content that you do not see.
 ${briefing ? `${briefing.replace(/<(?=\/?acm-context)/g, "&lt;")}\n` : ""}</acm-context>`;
 
+/** The place after the system messages. */
+function startOf(messages: readonly Message[]) {
+	const first = messages.findIndex(({ role }) => role !== "system");
+	return first === -1 ? messages.length : first;
+}
+
+/** Roam's request if acm has a fault: the model tells the user. */
+export const faulty = (messages: readonly Message[], error: unknown) =>
+	messages.toSpliced(startOf(messages), 0, byUser(`[acm] Fault: ${`${error}`.split("\n")[0]}. This request has no pins, stubs or notes. Tell the user.`, 0));
+
 /** The request for `messages` of Roam. Without `limits` the model has no tool for the rest of a text, so only the pins come to it. */
 export function view(messages: readonly Message[], state: State, limits?: Limits): Row[] {
 	const live = [...state.pins].filter(([, { at, message }]) => message?.timestamp === at);
@@ -257,8 +267,7 @@ export function view(messages: readonly Message[], state: State, limits?: Limits
 		const { text, images } = splitOf(shown);
 		return { id, pin, message: byUser(`[${pin ? "pinned" : "carried"}:${id} ${nameOf(shown)}]\n${text}`, message.timestamp, images) };
 	});
-	const first = rows.findIndex(({ message }) => message.role !== "system");
-	rows.splice(first === -1 ? rows.length : first, 0, ...(limits ? [{ message: byUser(note(state.briefing), 0) }] : []), ...away);
+	rows.splice(startOf(messages), 0, ...(limits ? [{ message: byUser(note(state.briefing), 0) }] : []), ...away);
 	return rows;
 }
 

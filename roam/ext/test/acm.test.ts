@@ -255,10 +255,15 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 
 	assert.deepEqual(await ask(messages, store(history, [])), messages, "the model has no tool for the rest");
 	const broken = { ...store(history), entries: async () => { throw new Error("no store"); } };
-	for (const _ of [1, 2]) assert.equal(await ask(messages, broken), undefined);
+	const fault = (error: string) => ({ role: "user", content: [{ type: "text", text: `[acm] Fault: ${error}. This request has no pins, stubs or notes. Tell the user.` }], timestamp: 0 });
+	const systems = ["one", "two"].map((content) => ({ role: "system", content, timestamp: 0 }));
+	for (const first of [[], systems]) assert.deepEqual(await ask([...first, ...messages], broken), [...first, fault("Error: no store"), ...messages]);
+	assert.deepEqual(await ask(systems, broken), [...systems, fault("Error: no store")]);
 	const wrong = [{ id: 10, kind: "roamtui.ext.acm.pin", data: { add: 5 } }];
-	assert.equal(await ask(messages, store([...history, ...wrong])), undefined, "a fault in `fold`");
-	assert.equal(await ask([messages[1], null as never], store(history)), undefined, "a fault in `view`");
+	const inFold = await ask(messages, store([...history, ...wrong]));
+	assert.match(textOf(inFold?.[0] as never), /^\[acm\] Fault: TypeError: [^\n]*Tell the user\.$/, "a fault in `fold`");
+	assert.deepEqual(inFold?.slice(1), messages);
+	assert.deepEqual((await ask([messages[1], null as never], store(history)))?.slice(1), [messages[1], null], "a fault in `view`");
 	assert.equal(log.mock.callCount(), 3);
 
 	const lost = result("lost", long(400));
