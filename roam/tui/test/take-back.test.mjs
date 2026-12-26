@@ -405,6 +405,33 @@ test("1 answer comes and 1 is lost with the connection: the new screen tells bot
 	assert.equal(s.typed(), "one\n\ndraft");
 });
 
+test("a warned text, then /new: a text of the new session with the same id is another text", async (t) => {
+	const s = await open(t, [["one"], ["two"], ["three"], ["four"]], { script: [slowTool, slowTool] });
+	const ids = s.queue().map(({ id }) => id);
+	const key = s.live.link.main();
+	s.main().withdraw = () => Promise.reject(new Error("the link closed"));
+	await s.up();
+	for (const id of ids) assert.equal(await s.peer.branch(s.peer.main()).withdraw(id), "withdrawn");
+	await until("the texts", () => ["one", "two", "three", "four"].every((text) => s.typed().includes(text)));
+	s.type("");
+	await until("the end of the doubt", () => s.editor.render(80) && s.editor.getText() === "");
+	await new Promise(setImmediate);
+	await s.enter("/new");
+	void s.session.prompt("slow");
+	await until("the run", () => s.session.isStreaming && s.unsent().length === 0);
+	const branch = s.main();
+	const texts = ["five", "six", "seven"];
+	for (const text of texts) await branch.submit(text, "followUp", randomUUID());
+	let items = [];
+	await branch.onView((view) => (items = (view.docs["pi.inbox"]?.items ?? []).map(({ id }) => id)));
+	await until("the queue", () => items.length === 3);
+	assert.ok(items.some((id) => ids.includes(id)) && s.live.link.main() === key, `${items}, and before ${ids}`);
+	await s.session.abort();
+	await until("the list", () => s.notices.at(-1).startsWith("Roam holds 3 withdrawn messages"));
+	await s.up();
+	assert.equal(s.typed(), texts.join("\n\n"));
+	assert.deepEqual(s.notices.filter((text) => text.startsWith("Roam still had")), []);
+});
 test("Alt+Up just after the attach, then /new: no text comes in the change", async (t) => {
 	const s = await open(t, [["one"]]);
 	const { link } = s.live;
