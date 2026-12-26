@@ -36,24 +36,24 @@ export class BranchSummary {
 	/** The end comes from the call itself. */
 	cancel = () => this.#screen.link.summary.cancel({ id: this.#call.id });
 
-	/** `question`: the `id` of the move, its branch `to`, and the entry `at` its end. */
-	async ask(question) {
+	/** `question`: the `id` of the move, its branch `to`, and the entry `at` its end. `text`: an own prompt that Roam refused. */
+	async ask(question, text) {
 		this.asked = this.#screen.agent;
-		const words = await this.#answer(question.to);
+		const words = await this.#answer(question.to, text && this.#box(text));
 		this.asked = undefined;
 		if (words === undefined) return;
 		const call = (this.#call = { ...question, session: this.#screen.link.session });
 		this.#user.notice(GOES);
-		const { done, why } = await this.#end(call, words);
+		const { done, why, refused } = await this.#end(call, words);
 		if (this.#call === call) this.#call = undefined;
 		if (!done) this.#user.notice(why);
+		if (refused && words) await this.ask(question, words);
 	}
 	/**
 	 * What pi asks, in its words. The own prompt, "" without one, or undefined for no summary. A new attach closes pi's
 	 * dialogs, so an open one comes again, if the session is still there. During the cut, the first one takes an answer.
 	 */
-	async #answer(to) {
-		let box;
+	async #answer(to, box) {
 		for (let words; ; ) {
 			const { agent, link } = this.#screen;
 			const next = this.#next.promise;
@@ -71,12 +71,12 @@ export class BranchSummary {
 		}
 	}
 	/** pi's text box. The same one each time, so a cut does not take its text. */
-	#box() {
+	#box(text) {
 		let [box, close] = [];
 		const message = "Custom summarization instructions";
 		const show = (tui, _theme, keys, done) => {
 			close = done;
-			return (box ??= new ExtensionEditorComponent(tui, keys, message, undefined, (words) => close(words), () => close()));
+			return (box ??= new ExtensionEditorComponent(tui, keys, message, text, (words) => close(words), () => close()));
 		};
 		return () => this.#user.ui().custom(show, { blocked: { kind: "question", message } });
 	}
@@ -91,6 +91,7 @@ export class BranchSummary {
 				const { done, why } = await inTime(agent.orFail(work), end - Date.now());
 				return { done, why: none(why ?? "") };
 			} catch (error) {
+				if (error.code === "invalid") return { why: none(error.message), refused: true };
 				if (error.late && agent.connected)
 					return { why: `Result of the summary unknown: Roam gave no answer in ${ms / 1000} s. It can still come.` };
 			}

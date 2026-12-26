@@ -171,6 +171,22 @@ test("no change of the session while the question has no answer", async (t) => {
 	await s.enter("/new");
 	assert.deepEqual([s.notices, s.at()], [["First answer the question about the branch that you left."], s.roam.session]);
 });
+test("an own prompt that is too long: Roam's reason, and the text comes back", async (t) => {
+	const s = await open(t);
+	const answers = ["x".repeat(20_001), undefined];
+	s.answer = "Summarize with custom prompt";
+	s.user.write = (box) => {
+		if (answers.length === 1) box.handleInput("\x7f"); // deletes 1 character
+		return answers.shift() ?? "";
+	};
+	await s.go();
+	await s.comes();
+	const box = { title: "Custom summarization instructions" };
+	assert.deepEqual(s.lists, [QUESTION, box, box]);
+	assert.deepEqual([s.notices.length, s.notices[0], s.notices[2]], [3, GOES, GOES]);
+	assert.match(s.notices[1], /^No summary of the branch that you left: .*20,?000/);
+	assert.match(s.roam.summaries()[0].text, /Additional focus: x{20000}$/);
+});
 test("a prompt in the call goes at once, and the summary does not come", async (t) => {
 	const s = await open(t);
 	s.roam.summary({ ms: 3000 });
