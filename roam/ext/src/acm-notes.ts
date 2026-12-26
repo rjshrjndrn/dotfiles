@@ -93,9 +93,8 @@ export function notes(self: Pick<StoreSelf, "registry">) {
 		try {
 			const text = await use(api, context, (found) => found.formatSessionBriefing(), () => "");
 			await (await harness.value?.durable.conversation(api.conversationId, context))?.submit({ type: "write", entry: { kind: `${KIND}briefing`, data: { text } } }, context);
-			return text;
 		} catch (error) {
-			return tell("acm", error) as undefined;
+			tell("acm", error);
 		}
 	}
 	return { tools, freeze };

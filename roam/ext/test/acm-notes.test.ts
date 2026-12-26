@@ -1,52 +1,26 @@
 // The project notes: pi's own file and library, in a temporary git repo for each test.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { ProjectMemoryBridge } from "../../../pi/.pi/agent/acm-lib/project-memory-bridge.ts";
+import * as search from "../../../pi/.pi/agent/acm-lib/session-search.ts";
+import { acm } from "../src/acm.ts";
+import { recall } from "../src/acm-recall.ts";
 import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
 
 // biome-ignore-start lint/suspicious/noExplicitAny: Roam's values as plain data
 type Client = Pick<Awaited<ReturnType<typeof open>>, "say" | "results">;
 type Args = Record<string, unknown>;
 const BRIEFING = "roamtui.ext.acm.briefing";
-const LIB = "pi/.pi/agent/acm-lib";
 
-// Until slice 1 is merged: a port that shows the notes as `view` will do.
-const SHOW = `import { GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
-import { notes } from "./acm-notes.ts";
-import { KIND } from "./acm-view.ts";
-export function show(name: string, self: any) {
-	const { tools, freeze } = notes(self);
-	const beforeRequest = async ({ messages }: any, api: any, context: any) => {
-		const found: any[] = [];
-		for (let page = await api.entries({}, 100, undefined, context); ; page = await api.entries({}, 100, page.next, context)) {
-			found.push(...page.items.filter(({ kind }: any) => kind === \`\${KIND}briefing\`));
-			if (page.next === undefined) break;
-		}
-		const text = found.sort((a, b) => a.id - b.id)[0]?.data.text ?? (await freeze(api, context)) ?? "";
-		const note = { role: "user", content: [{ type: "text", text: \`<acm-context>\\n\${text}\\n</acm-context>\` }], timestamp: 0 };
-		const at = messages.findIndex(({ role }: any) => role !== "system");
-		return { messages: [...messages.slice(0, at), note, ...messages.slice(at)] };
-	};
-	return { name, tools, hooks: [hook(GenerationTask, { beforeRequest })] };
-}
-`;
 function plugin(t: TestContext, change = (source: string) => source) {
 	const copy = copyOfExt(t);
-	cpSync(join(EXT, "../../", LIB), copy.file(LIB), { recursive: true, filter: (from) => !from.includes("node_modules") });
-	const put = (file: string, edit: (text: string) => string) => {
-		const path = join(copy.plugin, file);
-		const [before, after] = [readFileSync(path, "utf8"), edit(readFileSync(path, "utf8"))];
-		writeFileSync(path, after);
-		return before !== after;
-	};
-	writeFileSync(join(copy.plugin, "src/show.ts"), SHOW);
-	assert.ok(put("worker.ts", (text) => `import { show } from "./src/show.ts";\n${text.replace("acm(name),", "show(name, self) as never,")}`));
-	if (existsSync(join(copy.plugin, "src/acm-notes.ts"))) put("src/acm-notes.ts", change);
+	const file = join(copy.plugin, "src/acm-notes.ts");
+	writeFileSync(file, change(readFileSync(file, "utf8")));
 	return copy.plugin;
 }
 
@@ -332,4 +306,16 @@ test("acm notes: a subagent has them too", async (t) => {
 	await a.say("call a subagent");
 	const child = x.requests().find(({ conversation }) => conversation !== x.requests()[0].conversation);
 	assert.match(child?.messages.map(textOf).join("\n") ?? "", /For all\./);
+});
+
+test("acm notes: a model that cannot see them gets no entry", async () => {
+	let frozen = 0;
+	const freeze = async () => void frozen++;
+	const { hooks } = acm("test", recall((text) => text, search), { cacheTools: [], cacheMinChars: 2, previewChars: 1 }, { tools: [], freeze });
+	const { beforeRequest } = hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<object | undefined> };
+	for (const [tools, times] of [[[], 0], [[{ name: "acm_recall" }], 1]] as const) {
+		const api = { conversationId: `${times}`, agent: async () => ({ tools }), entries: async () => ({ items: [] }) };
+		assert.ok(await beforeRequest({ messages: [] }, api, {}));
+		assert.equal(frozen, times);
+	}
 });

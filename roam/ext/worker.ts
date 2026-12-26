@@ -6,6 +6,7 @@ import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works
 import { Secrets, Shell } from "./contract.ts";
 import { extPlugin } from "./plugin.ts";
 import { acm } from "./src/acm.ts";
+import { notes } from "./src/acm-notes.ts";
 import { recall } from "./src/acm-recall.ts";
 import { intent } from "./src/intent.ts";
 import { lsp } from "./src/lsp.ts";
@@ -24,7 +25,7 @@ export default defineFacet((host) => {
 			intent: (name) => intent(name, () => plugins.value.values()),
 			todo,
 			"skill-filter": skillFilter,
-			acm: (name) => acm(name, recall(withoutSecrets)),
+			acm: (name) => acm(name, recall(withoutSecrets), undefined, notes(self)),
 			sec,
 			lsp: (name) => lsp(name, self, withoutSecrets),
 			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches), cleanStart),

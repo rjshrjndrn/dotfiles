@@ -2,13 +2,14 @@
 import type { Context } from "@earendil-works/pi-roam/v1";
 import { type ConversationHandle, type Extension, GenerationTask, type HookApi, hook, type ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
+import type { notes } from "./acm-notes.ts";
 import { entryOf, type recall } from "./acm-recall.ts";
 import { fold, KIND, type Limits, mapText, type Message, type Row, type State, view } from "./acm-view.ts";
 import { library, tell } from "./user.ts";
 
 type Conversation = HookApi["conversationId"];
 
-export function acm(name: string, search: ReturnType<typeof recall>, limits?: Limits): Extension {
+export function acm(name: string, search: ReturnType<typeof recall>, limits?: Limits, project?: ReturnType<typeof notes>): Extension {
 	const { cacheTools, cacheMinChars, previewChars } = limits ?? (library("extensions/acm.json") as Limits);
 	const whole = Number.isInteger(cacheMinChars) && Number.isInteger(previewChars);
 	if (!Array.isArray(cacheTools) || !whole || previewChars < 0 || previewChars >= cacheMinChars)
@@ -83,7 +84,12 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 		try {
 			// Without the tool, the model could not get the rest.
 			const able = (await api.agent(context)).tools.some((tool) => tool.name === search.name);
-			const rows = view(messages, await stateNow(api, context), able ? { cacheTools, cacheMinChars, previewChars } : undefined);
+			const state = await stateNow(api, context);
+			if (able && project && state.briefing === undefined) {
+				await project.freeze(api, context);
+				await stateNow(api, context);
+			}
+			const rows = view(messages, state, able ? { cacheTools, cacheMinChars, previewChars } : undefined);
 			shown.set(api.conversationId, rows);
 			return { messages: rows.map(({ message }) => message) };
 		} catch (error) {
@@ -91,5 +97,5 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 			return tell("acm", error) as undefined;
 		}
 	};
-	return { name, tools: [search, map, pin], hooks: [hook(GenerationTask, { beforeRequest })] };
+	return { name, tools: [search, map, pin, ...(project?.tools ?? [])], hooks: [hook(GenerationTask, { beforeRequest })] };
 }
