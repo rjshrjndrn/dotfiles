@@ -1,6 +1,7 @@
 // acm: a request has only the start of a large old result; `acm_read` gives the rest. Nothing is stored.
 import assert from "node:assert/strict";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
@@ -502,5 +503,59 @@ test("acm_pin: only entries with a message on this branch; an unknown id is name
 		assert.match(textOf((await y.results())[1]), /^\[acm\] Unpinned: /);
 	} finally {
 		await y.close();
+	}
+});
+
+/** A plugin before the ports: it tells the time of each request, and its tool writes a long history that is out of the context. */
+function clock(t: TestContext) {
+	const folder = mkdtempSync(join(tmpdir(), "roam-ext-clock-"));
+	t.after(() => rmSync(folder, { recursive: true }));
+	const plugin = join(folder, "clock/");
+	mkdirSync(plugin);
+	symlinkSync(join(EXT, "../node_modules"), join(folder, "node_modules"));
+	writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: "roamtui.clock", version: "0.1.0", title: "Clock", description: "Test only." }));
+	const peerDependencies = { "@earendil-works/pi-roam": "^1.11.0" };
+	writeFileSync(join(plugin, "package.json"), JSON.stringify({ name: "clock", version: "0.1.0", private: true, type: "module", peerDependencies }));
+	writeFileSync(join(plugin, "worker.ts"), `import { appendFileSync } from "node:fs";
+import { defineFacet, plugin } from "@earendil-works/pi-roam/v1";
+import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
+import { defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
+let full = false; // After the new head the model has no answer yet, so the script of the test starts again.
+const fill = defineTool({
+	name: "clock_fill", description: "x", direct: true, parameters: { type: "object", properties: { count: { type: "number" } } },
+	execute: async ({ count }, api, context) => {
+		if (!full) await api.commit(async (tx) => {
+			const message = (role, n, more) => ({ role, timestamp: n, content: [{ type: "text", text: "word ".repeat(200) + n }], ...more });
+			for (let n = 0; n < count; n++) await tx.appendEntry(api.conversationId, { kind: "test.fill", model: [n % 2 ? message("toolResult", n, { toolCallId: "c" + n, toolName: "bash", isError: false }) : message("user", n)] });
+			await tx.appendEntry(api.conversationId, { kind: "test.fill", head: "self", model: [message("user", count)] });
+		}, context);
+		full = true;
+		return { output: [{ type: "text", text: "filled" }] };
+	},
+});
+const clock = hook(GenerationTask, { beforeRequest: () => { appendFileSync(process.env.EXT_SPY, JSON.stringify({ pid: process.pid, at: "clock", time: performance.now() }) + "\\n"); } });
+export default defineFacet((_host, self) => { self.contribute(HarnessPlugins, [defineExtension({ name: plugin("roamtui.clock").id("clock"), tools: [fill], hooks: [clock] })]); });
+`);
+	return plugin;
+}
+
+test("acm: the first request after a restart reads 5,000 entries in less than 300 ms", async (t) => {
+	const x = await open([callAnswer("clock_fill", { count: 5000 }), "done"], [clock(t), EXT]);
+	try {
+		await x.say("start");
+		await x.say("more");
+		assert.ok((await x.history()).length > 5000);
+		const worker = x.worker();
+		process.kill(worker);
+		await until("the end of the worker", () => !x.alive(worker));
+		await x.say("after the restart");
+		await x.say("the next one");
+		const lines = x.seen().filter(({ at, pid }) => pid !== worker && (at === "clock" || at === "request")) as unknown as { at: string; time: number }[];
+		const times = lines.flatMap(({ at, time }, n) => (at === "request" ? [time - lines[n - 1].time] : []));
+		console.log(`acm with 5,000 entries: first request ${times[0].toFixed(1)} ms, the next ${times[1].toFixed(1)} ms`);
+		assert.ok(times[0] > 0 && times[0] < 300, `${times[0]} ms`);
+		assert.equal(x.log(), "");
+	} finally {
+		await x.close();
 	}
 });

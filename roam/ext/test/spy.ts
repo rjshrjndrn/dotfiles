@@ -4,7 +4,7 @@ import { defineFacet, plugin } from "@earendil-works/pi-roam/v1";
 import { defineExtension, GenerationTask, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 
-const write = (line: object) => appendFileSync(process.env.EXT_SPY as string, `${JSON.stringify({ pid: process.pid, ...line })}\n`);
+const write = (line: object) => appendFileSync(process.env.EXT_SPY as string, `${JSON.stringify({ pid: process.pid, time: performance.now(), ...line })}\n`);
 const { error } = console;
 console.error = (...args: unknown[]) => {
 	if (String(args[0]).startsWith("roam/ext")) write({ at: "log", text: args.join(" ") });
