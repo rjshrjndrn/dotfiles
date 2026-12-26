@@ -9,7 +9,7 @@ import { TREE } from "../../tui/test/fixture.ts";
 import { copyOfExt, open, textOf, until } from "./open.ts";
 import { PROVE, secretsOf, sha } from "./secrets.ts";
 
-const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read", sec: undefined, lsp: undefined, "web-fetch": undefined, prediction: undefined };
+const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_recall", sec: undefined, lsp: undefined, "web-fetch": undefined, prediction: undefined };
 const LSP_SERVER = fileURLToPath(new URL("./lsp-server.mjs", import.meta.url));
 const CUT = 300; // The characters of 1 message of lsp.
 type Port = keyof typeof PORTS;

@@ -54,13 +54,13 @@ function shorten(message: Message, id: number | undefined, { cacheTools, cacheMi
 	const text = onlyText(message) ?? "";
 	if (text.length < cacheMinChars) return message;
 	const end = border(text, previewChars);
-	const more = [{ id, offset: end }, { id, pattern: "plain text" }].map((args) => `acm_read(${JSON.stringify(args)})`);
+	const more = [{ id, offset: end }, { id, pattern: "plain text" }].map((args) => `acm_recall(${JSON.stringify(args)})`);
 	const short = `${text.slice(0, end)}\n[acm: the first ${end} of ${text.length} characters. The rest: ${more.join(" or ")}]`;
 	return short.length < text.length ? { ...message, content: [{ type: "text", text: short }, ...message.content.slice(1)] } : message;
 }
 
 /** What a message says. Its own thinking in a message of the user makes some models refuse. */
-function textIn({ content }: Message) {
+export function textIn({ content }: Pick<Message, "content">) {
 	if (typeof content === "string") return content;
 	const parts = content.flatMap((part) => {
 		if (part.type === "thinking") return [];

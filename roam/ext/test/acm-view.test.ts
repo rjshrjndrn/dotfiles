@@ -104,7 +104,7 @@ test("view: the text of a pin", () => {
 		[user(1, [{ type: "text", text: "see" }, image]), "[pinned:5 user]\nsee\n[image]"],
 		[answer(1, [thinking, { type: "text", text: "now" }, call("bash", { command: "ls" }), call("read", { path: "a" })]), '[pinned:5 assistant]\nnow\ncall bash {"command":"ls"}\ncall read {"path":"a"}'],
 		[result(1, "c", "out"), "[pinned:5 bash]\nout"],
-		[result(1, "c", "x".repeat(300)), `[pinned:5 bash]\n${"x".repeat(10)}\n[acm: the first 10 of 300 characters. The rest: acm_read({"id":5,"offset":10}) or acm_read({"id":5,"pattern":"plain text"})]`],
+		[result(1, "c", "x".repeat(300)), `[pinned:5 bash]\n${"x".repeat(10)}\n[acm: the first 10 of 300 characters. The rest: acm_recall({"id":5,"offset":10}) or acm_recall({"id":5,"pattern":"plain text"})]`],
 	] as const) {
 		const state = stateOf([entry(5, message), pin(6, { add: [{ id: 5, at: 1 }] })]);
 		assert.equal(texts(view([], state, LIMITS)).at(-1), text);

@@ -1,9 +1,9 @@
 // acm_recall: finds or reads the text of this branch, also what a slide or a compaction took out of the request.
 import type { Context } from "@earendil-works/pi-roam/v1";
-import type { EntryId, HookApi, Message, ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
+import type { EntryId, HookApi, ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import type * as Search from "../../../pi/.pi/agent/acm-lib/session-search.ts";
-import { extPlugin } from "../plugin.ts";
+import { border, KIND, type Message, textIn } from "./acm-view.ts";
 import { library } from "./user.ts";
 
 type Args = { query?: string; id?: number; pattern?: string; offset?: number; limit?: number };
@@ -11,10 +11,6 @@ type Args = { query?: string; id?: number; pattern?: string; offset?: number; li
 const PAGE = 8900;
 const AROUND = 200;
 const [HITS, PLACES] = [5, 3];
-const OWN = extPlugin.id("acm");
-
-/** `at`, or 1 less if that is inside a character of 2 units, such as an emoji. */
-export const border = (text: string, at: number) => (/^[\ud800-\udbff][\udc00-\udfff]/.test(text.slice(at - 1, at + 1)) ? at - 1 : at);
 
 const plain = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -38,14 +34,16 @@ function find(text: string, pattern: string) {
 	return found.trimEnd() || `No "${pattern}" in the ${text.length} characters. It must be the plain text, not a regular expression.`;
 }
 
-/** The text of a message without its thinking and Roam's `<sender>`. `own`: also the calls of acm. */
-function textOf({ role, content }: Message, own: boolean) {
+/** What a search reads of a message: not the calls of acm, and not Roam's tag with the name of the person. */
+function searched({ content }: Message) {
 	if (typeof content === "string") return content;
-	const parts = content.map((part) => {
-		if (part.type === "toolCall") return own || !part.name.startsWith("acm_") ? `call ${part.name} ${JSON.stringify(part.arguments)}` : "";
-		return part.type === "text" && !(role === "user" && /^<sender [^>]*\/>$/.test(part.text)) ? part.text : "";
-	});
-	return role === "toolResult" ? parts.join("") : parts.filter(Boolean).join("\n");
+	return textIn({ content: content.filter((part) => (part.type === "text" ? !/^<sender [^>]*\/>$/.test(part.text) : part.type === "toolCall" && !part.name.startsWith("acm_"))) as never });
+}
+
+/** An entry of this conversation only: a compaction keeps it, a branch that was left is not in it. */
+export async function entryOf(id: number, api: ToolExecutionApi, context: Context) {
+	const query = { conversationId: api.conversationId, minEntryId: id, maxEntryId: id } as never;
+	return (await api.commit((tx) => tx.scanEntries(query, 1), context)).items[0];
 }
 
 function ago(ms: number) {
@@ -68,10 +66,10 @@ export function recall(clean: (text: string) => string, { scoreHit } = library("
 			for (const { id, kind, model = [] } of page.items) for (const message of model) {
 				if (message.role === "assistant") for (const part of message.content) if (part.type === "toolCall") calls.set(part.id, JSON.stringify(part.arguments));
 				const tool = message.role === "toolResult" ? message.toolName : "";
-				if (message.role === "system" || tool.startsWith("acm_") || kind.startsWith(OWN)) continue;
+				if (message.role === "system" || tool.startsWith("acm_") || kind.startsWith(KIND)) continue;
 				// A summary has the role of the person, but it is not the person's text.
 				const role = message.role === "user" && kind !== "pi.harness.input" ? kind.slice(kind.lastIndexOf(".") + 1) : message.role;
-				const text = textOf(message, false);
+				const text = searched(message);
 				const score = scoreHit(query, text, role, tool, message.timestamp, now);
 				if (score === 0) continue;
 				matches++;
@@ -114,11 +112,9 @@ export function recall(clean: (text: string) => string, { scoreHit } = library("
 		execute: async ({ query, id, pattern, offset = 0, limit = PAGE }: Args, api: ToolExecutionApi, context: Context) => {
 			const say = (text: string, isError = false) => ({ isError, output: [{ type: "text", text }] });
 			if (id === undefined) return query ? say(await search(query, api, context)) : say("Give `query` or `id`.", true);
-			// The history of this conversation only: a compaction keeps it, a branch that was left is not in it.
-			const only = { conversationId: api.conversationId, minEntryId: id as EntryId, maxEntryId: id as EntryId };
-			const model = (await api.commit((tx) => tx.scanEntries(only, 1), context)).items[0]?.model;
+			const model = (await entryOf(id, api, context))?.model;
 			if (!model?.length) return say(`This branch has no entry ${id} with a message.`, true);
-			const text = clean(model.map((message) => textOf(message, true)).join("\n"));
+			const text = clean(model.map(textIn).join("\n"));
 			if (pattern) return say(find(text, pattern));
 			const from = border(text, offset);
 			const to = border(text, Math.min(from + limit, text.length));

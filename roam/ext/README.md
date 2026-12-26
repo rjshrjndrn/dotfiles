@@ -8,7 +8,7 @@ A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 l
 | `todo` | A step list for each conversation, above the input of the terminal | The web page shows it only as a call. The list goes away when its last task closes. A round with `todo` runs its calls one after the other |
 | `compact-row` | 1 row for each call, in the terminal only | Nothing found |
 | `skill-filter` | A short skill list in the prompt; the agent finds the others with `skill_search` | Nothing |
-| `acm` | A large result costs 1000 characters in each request; the agent reads the rest with `acm_read` | Pins, notes, the clear at 40 %, search in other sessions |
+| `acm` | A large result costs 1000 characters in each request; `acm_recall` reads the rest and finds old text of this conversation | Pins, notes, the clear at 40 %, search in other sessions |
 | `sec` | `/cc NAME` gives a secret to `bash` as `$SEC_NAME`; the model and all screens see `[sec:NAME]` | The value, at each stop of the worker |
 | `!command` | A command of yours runs where the agent works; the model sees its output, but not with `!!` | Colours, a program that asks for input, the file with the whole output |
 | `lsp` | After an edit, the errors and warnings of the edited file | The other 10 servers, errors in other files, the `lsp_*` tools |
@@ -44,9 +44,9 @@ plugin. The next request has the list.
 - A limit that is no whole number, or a preview that is not less than `cacheMinChars`, turns the port off.
 - The store and the screen keep the whole result. Only the request to the model is short.
 - These stay whole: an image, a result with 2 or more texts, and a result of `codemode`.
-- `acm_read` reads the present branch of its own conversation. It does not read a branch that you left, a subagent or
-  another session.
-- After a compaction, the model has only the summary. It does not know the ids of the old results.
+- `acm_recall` finds and reads the present branch of its own conversation, also after a compaction. It does not read a
+  branch that you left, a subagent or another session.
+- After a compaction, the model has only the summary. It finds the ids of the old results with `acm_recall`.
 - Roam counts a new result at its full size. Thus 1 turn with many large results can still start a compaction.
 
 ## `sec`
@@ -274,4 +274,4 @@ Roam does not tell it: the plugin is not in `pi-roam plugin list`. Your sessions
 folder.
 
 **After a removal,** old sessions work. Their old calls keep the field `i`, and old results of `todo`, `skill_search`
-and `acm_read` stay. The model gets large results whole again.
+and `acm_recall` stay. The model gets large results whole again.

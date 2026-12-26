@@ -37,7 +37,7 @@ To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam
 
 | Choice | Why | Reverse |
 |---|---|---|
-| `acm`: only the short view of large results, and `acm_read` | It stores nothing, so nothing can be lost | Ask for the clear at 40 % or the pins |
+| `acm`: the short view of large results, and `acm_recall` for the whole text | The history keeps each entry, so nothing can be lost | Ask for the clear at 40 % or the pins |
 | `sec`: a stop of the worker loses the values, and `$SEC_` commands are then blocked | An empty secret can do damage | Ask |
 | `sec` promises only the exact value and the forms in [its list](ext/README.md#sec) | No cleaner can know each form | Use tokens |
 | `lsp`: 3 servers, and only the edited file | Your library blocks the worker and gave a false "clean" | Ask |
@@ -92,7 +92,7 @@ To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam
 
 ## Runs that need a real model or a real person
 
-- **A real model:** does it write the field `i`, call `acm_read` and `skill_search`, and obey the gate line? Are the grey
+- **A real model:** does it write the field `i`, call `acm_recall` and `skill_search`, and obey the gate line? Are the grey
   text and the summary useful? Is the cost in the footer right? Does a real provider error show its reason?
 - **Sign-in:** a provider, exa, tinyfish, and each of your MCP servers.
 - **The network:** `wss://` through a proxy, a laptop that sleeps, a slow link.

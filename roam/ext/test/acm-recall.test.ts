@@ -1,6 +1,6 @@
 // acm_recall: finds old text of this branch by key words, and reads 1 entry of it.
 import assert from "node:assert/strict";
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -160,10 +160,9 @@ test("acm_recall: all parts of an entry together are the original", async () => 
 	assert.equal(limit.minimum, 2, "1 could give an empty part for ever");
 });
 
-/** The ports with `acm_recall`, and a tool that writes 5000 old entries. */
-function withRecall(t: TestContext) {
+/** The ports, and a tool that writes 5000 old entries. */
+function withFill(t: TestContext) {
 	const copy = copyOfExt(t);
-	cpSync(join(EXT, "../../pi/.pi/agent/acm-lib"), join(copy.agent, "acm-lib"), { recursive: true });
 	const file = join(copy.plugin, "worker.ts");
 	const fill = `{ name: "fill", description: "fill", direct: true, parameters: { type: "object", properties: {} }, execute: async (_args, api, context) => {
 		// The cut starts the script of the faux model again.
@@ -174,14 +173,13 @@ function withRecall(t: TestContext) {
 		await api.commit((tx) => tx.appendEntry(api.conversationId, { kind: "test.cut", head: "self", model: [{ role: "user", timestamp: Date.now(), content: "cut" }] }), context);
 		return { output: [{ type: "text", text: "filled" }] };
 	} }`;
-	const [from, to] = [/^\t+acm: .*$/m, `$&\n"acm-recall": (name) => ({ name, tools: [recall(withoutSecrets), defineTool(${fill} as never)] }) as never,`];
-	const code = readFileSync(file, "utf8").replace(from, to);
-	writeFileSync(file, `import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";\nimport { recall } from "./src/acm-recall.ts";\n${code}`);
+	const code = readFileSync(file, "utf8").replace(/^\t+acm: .*$/m, `$&\nfill: (name) => ({ name, tools: [defineTool(${fill} as never)] }) as never,`);
+	writeFileSync(file, `import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";\n${code}`);
 	return copy.plugin;
 }
 const answers = async (x: Pick<Awaited<ReturnType<typeof open>>, "results">) => (await x.results()).filter(({ toolName }) => toolName === "acm_recall").map(textOf);
 
-test("acm_recall: text before a compaction, not its own answers, and no shell", async (t) => {
+test("acm_recall: text before a compaction, not its own answers, and no shell", async () => {
 	const file = join(tmpdir(), `acm-recall-${process.pid}`);
 	const queries = ["zebra", `$(touch ${file})`, `\`touch ${file}\``];
 	// The script goes on after the first answer again when the compaction is done: the word comes 1 time.
@@ -192,7 +190,7 @@ test("acm_recall: text before a compaction, not its own answers, and no shell", 
 		callsAnswer(queries.map((query) => ({ tool: "acm_recall", args: { query } }))),
 		callAnswer("acm_recall", { query: "zebra" }),
 		"done",
-	], [withRecall(t)]);
+	]);
 	try {
 		await x.say("first");
 		await x.say("second");
@@ -214,8 +212,8 @@ test("acm_recall: text before a compaction, not its own answers, and no shell", 
 	}
 });
 
-test("acm_recall: not the text of a branch that the person left", async (t) => {
-	const x = await open(["one", "two", callsAnswer(["zebra", "giraffe"].map((query) => ({ tool: "acm_recall", args: { query } }))), "three"], [withRecall(t), TREE]);
+test("acm_recall: not the text of a branch that the person left", async () => {
+	const x = await open(["one", "two", callsAnswer(["zebra", "giraffe"].map((query) => ({ tool: "acm_recall", args: { query } }))), "three"], [EXT, TREE]);
 	try {
 		await x.say("a zebra");
 		const early = (await x.history()).at(-1).id;
@@ -237,10 +235,10 @@ test("acm_recall: not the text of a branch that the person left", async (t) => {
 	}
 });
 
-test("acm_recall: a value that the model printed before /cc", async (t) => {
+test("acm_recall: a value that the model printed before /cc", async () => {
 	// The script cannot know the id of the entry before the start, so it reads each one.
 	const ids = Array.from({ length: 30 }, (_, at) => ({ tool: "acm_recall", args: { id: at + 1 } }));
-	const x = await open([callAnswer("bash", { command: `echo ${VALUE} zebra` }), "one", callAnswer("acm_recall", { query: "zebra" }), callsAnswer(ids), "two"], [withRecall(t)]);
+	const x = await open([callAnswer("bash", { command: `echo ${VALUE} zebra` }), "one", callAnswer("acm_recall", { query: "zebra" }), callsAnswer(ids), "two"]);
 	const secrets = await secretsOf(x.roam);
 	try {
 		await x.say("first");
@@ -259,10 +257,10 @@ test("acm_recall: a value that the model printed before /cc", async (t) => {
 	}
 });
 
-test("acm_recall: no script calls it, so its answer is never in the result of a script", async (t) => {
+test("acm_recall: no script calls it, so its answer is never in the result of a script", async () => {
 	// The word is not in the script itself.
 	const code = `try { return "GOT " + await tools.acm_recall({ query: ["ze", "bra"].join("") }); } catch (error) { return "REFUSED " + error.message; }`;
-	const x = await open([callAnswer("codemode", { code }), callAnswer("acm_recall", { query: "zebra" }), "done"], [withRecall(t)]);
+	const x = await open([callAnswer("codemode", { code }), callAnswer("acm_recall", { query: "zebra" }), "done"]);
 	try {
 		await x.say("a zebra");
 		assert.ok(x.requests()[0].tools.some(({ name }) => name === "acm_recall"), "the model has it");
@@ -276,7 +274,7 @@ test("acm_recall: no script calls it, so its answer is never in the result of a 
 });
 
 test("acm_recall: the time for 5000 entries", async (t) => {
-	const x = await open([callAnswer("fill", {}), callAnswer("acm_recall", { query: "lorem" }), "end"], [withRecall(t)]);
+	const x = await open([callAnswer("fill", {}), callAnswer("acm_recall", { query: "lorem" }), "end"], [withFill(t)]);
 	try {
 		await (await x.branch()).submit("go", "followUp", "fill");
 		const found = await until("the answer", async () => (await x.results()).find(({ toolName }) => toolName === "acm_recall"));

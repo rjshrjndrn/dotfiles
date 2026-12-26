@@ -1,4 +1,4 @@
-// acm: a request has only the start of a large old result; `acm_read` gives the rest. Nothing is stored.
+// acm: a request has only the start of a large old result; `acm_recall` gives the rest. Nothing is stored.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { TREE } from "../../tui/test/fixture.ts";
+import * as search from "../../../pi/.pi/agent/acm-lib/session-search.ts";
 import { acm } from "../src/acm.ts";
+import { recall } from "../src/acm-recall.ts";
 import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
 
 type Roam = Awaited<ReturnType<typeof open>>;
@@ -23,30 +25,30 @@ function withoutFetch(t: TestContext) {
 	return copy;
 }
 const preview = (id: number, chars: number) =>
-	`${long(1000)}\n[acm: the first 1000 of ${chars} characters. The rest: acm_read({"id":${id},"offset":1000}) or acm_read({"id":${id},"pattern":"plain text"})]`;
+	`${long(1000)}\n[acm: the first 1000 of ${chars} characters. The rest: acm_recall({"id":${id},"offset":1000}) or acm_recall({"id":${id},"pattern":"plain text"})]`;
 /** The tool results in the last request, by their call. */
 const shown = (x: Roam) => {
 	const { messages } = x.requests().at(-1) ?? assert.fail("no request");
 	return new Map(messages.filter(({ role }) => role === "toolResult").map((result) => [result.toolCallId, result]));
 };
-/** A script of the model that asks for the start of each entry id, and then does `more`. */
-const readAll = (more = "") => callAnswer("codemode", {
-	code: `const found = [];
-for (let id = 1; id < 150; id++) try { found.push([id, String(await tools.acm_read({ id, offset: 0, limit: 40 }))]); } catch {}
-${more}
-return JSON.stringify(found);`,
-});
-/** What the last such script of a branch got: only the results of this branch, with their own text. Gives the ids. */
-async function readable(x: Pick<Roam, "results">, key?: string) {
+const IDS = Array.from({ length: 40 }, (_, at) => at + 1);
+/** The model asks for the start of each entry id. */
+const READ_ALL = callsAnswer(IDS.map((id) => ({ tool: "acm_recall", args: { id, offset: 0, limit: 40 } })));
+/** What the last READ_ALL of a branch got: only the entries of this branch with a message, with their own text. Gives the ids of the results. */
+async function readable(x: Pick<Roam, "results" | "history">, key?: string) {
 	const results = await x.results(key);
-	const script = results.filter(({ toolName }) => toolName === "codemode").at(-1);
-	const before = results.filter(({ id }) => id < Math.min(script.id, 150));
-	const texts = before.map((result) => [result.id, textOf(result).slice(0, 40)]);
-	assert.deepEqual((returned(script) as [number, string][]).map(([id, text]) => [id, text.slice(text.indexOf("\n") + 1)]), texts);
+	const answers = results.filter(({ toolName }) => toolName === "acm_recall").slice(-IDS.length);
+	assert.equal(answers.length, IDS.length);
+	// The calls run together, so an answer can or cannot find another one.
+	const old = ({ id }: { id: number }) => id <= IDS.length && answers.every((answer) => id < answer.id);
+	const opened = IDS.filter((id, at) => old({ id }) && !answers[at].isError);
+	assert.deepEqual(opened, (await x.history(key)).filter((entry) => entry.model?.[0] && old(entry)).map(({ id }) => id));
+	const before = results.filter(old);
+	for (const result of before) assert.equal(textOf(answers[result.id - 1]).replace(/^.*\n/, ""), textOf(result).slice(0, 40));
 	return before.map(({ id }) => id);
 }
 /** The entries of a conversation, in pages of 2, as a hook reads them. `read`: the ids that it gave. */
-function store(entries: { id: number; kind?: string; model?: object[]; data?: object }[], tools = ["acm_read"]) {
+function store(entries: { id: number; kind?: string; model?: object[]; data?: object }[], tools = ["acm_recall"]) {
 	const read: number[] = [];
 	return {
 		read,
@@ -61,6 +63,8 @@ function store(entries: { id: number; kind?: string; model?: object[]; data?: ob
 		},
 	};
 }
+/** The port without a server. */
+const port = (limits: object) => acm("test", recall((text) => text, search), limits as never);
 /** A large result that is different in each call. */
 const RANDOM = callAnswer("bash", { command: "echo $RANDOM$RANDOM$RANDOM; printf '0123456789%.0s' $(seq 2000)" });
 
@@ -110,44 +114,9 @@ test("acm: which results are cut, and equal input gives equal bytes", async (t) 
 	}
 });
 
-test("acm_read: a range, plain text, and an id that is no result", async () => {
-	const line = (n: number) => `line ${n} ${"x".repeat(90)}`;
-	const command = `for n in $(seq 200); do echo "line $n ${"x".repeat(90)}"; done; echo "END a.c (1|2) a.c (1|2)"`;
-	const read = (more: object) => `try { out.push(String(await tools.acm_read({ id, ...${JSON.stringify(more)} }))); } catch (error) { out.push("ERROR " + error.message); }`;
-	const script = `let id = 1; for (; id < 30; id++) { try { await tools.acm_read({ id }); break; } catch {} }
-const out = [];
-${[{}, { offset: 1000, limit: 50 }, { offset: 19000 }, { offset: 99999 }, { pattern: "a.c (1|2)" }, { pattern: "line 7" }, { pattern: "nothing" }, { pattern: "line" }].map(read).join("\n")}
-id = 1; ${read({})}
-id = 9999; ${read({})}
-return JSON.stringify(out.map((text) => [text.length, text.slice(0, 400), text.slice(-400)]));`;
-	const x = await open([callAnswer("bash", { command }), callAnswer("codemode", { code: script }), "done"]);
-	try {
-		await x.say("start");
-		const [bash, codemode] = await x.results();
-		const text = textOf(bash);
-		assert.ok(text.startsWith(line(1)));
-		const [start, range, end, past, plain, seven, none, many, input, unknown] = returned(codemode) as [number, string, string][];
-		assert.ok(start[0] <= 9000 && start[0] > 8500);
-		assert.ok(start[1].startsWith(`[characters 0 to 8900 of ${text.length}]\n${line(1)}`), start[1]);
-		assert.equal(range[1], `[characters 1000 to 1050 of ${text.length}]\n${text.slice(1000, 1050)}`);
-		assert.ok(end[2].endsWith(text.slice(-300)));
-		assert.match(past[1], /^\[characters \d+ to \d+ of \d+\]\n$/);
-		const at = text.indexOf("END a.c");
-		assert.equal(plain[1], `${at}: END a.c (1|2) a.c (1|2)`, "1 time for the 2 places on the line");
-		// 7 and 70 to 79; each one starts with its place, for a call with `offset`.
-		assert.ok(seven[1].startsWith(`${text.indexOf("line 7 ")}: ${line(7)}\n${text.indexOf("line 70 ")}: line 70 `), seven[1]);
-		assert.match(none[1], /^No "nothing" in the \d+ characters/);
-		assert.ok(many[0] <= 9000);
-		assert.match(many[2], /\n\[more: use a longer text\]$/);
-		for (const wrong of [input, unknown]) assert.match(wrong[1], /^ERROR .*no tool result/);
-	} finally {
-		await x.close();
-	}
-});
-
 test("acm: on a branch that the person moves to, and in a subagent", async () => {
 	// The model's answers go by their number in the conversation. A subagent uses the same script from its start.
-	const x = await open([RANDOM, "one", RANDOM, "two", readAll(), "three"], [EXT, TREE]);
+	const x = await open([RANDOM, "one", RANDOM, "two", READ_ALL, "three"], [EXT, TREE]);
 	try {
 		await x.say("first");
 		const early = (await x.history()).at(-1).id;
@@ -159,28 +128,28 @@ test("acm: on a branch that the person moves to, and in a subagent", async () =>
 		await until("the move", () => x.link.main() === key);
 		await x.say("on the new branch");
 		await x.say("read on the new branch");
-		const [same, other] = await readable(x);
-		assert.equal(same, a);
-		assert.notEqual(other, b);
+		const found = await readable(x);
+		assert.equal(found[0], a);
+		assert.ok(b && !found.includes(b));
 	} finally {
 		await x.close();
 	}
-	const y = await open([RANDOM, readAll(`try { ${SPAWN.replace("return", "")}; } catch {} // a subagent starts no other one`), "done"]);
+	const y = await open([RANDOM, callAnswer("codemode", { code: `try { ${SPAWN} } catch { return "a subagent starts no other one"; }` }), READ_ALL, "done"]);
 	try {
 		await y.say("start");
 		const child = y.requests().find(({ conversation }) => conversation !== y.link.main())?.conversation;
 		assert.equal((await readable(y)).length, 1);
-		const [bash, script] = await y.results(child);
-		assert.deepEqual(returned(script), [], "nothing of the main conversation");
+		await readable(y, child); // no entry of the main conversation
+		const [bash] = await y.results(child);
 		const sent = y.requests().find(({ conversation, messages }) => conversation === child && messages.some(({ role }) => role === "toolResult"));
-		assert.ok(textOf(sent?.messages.at(-1)).includes(`acm_read({"id":${bash.id},`));
+		assert.ok(textOf(sent?.messages.at(-1)).includes(`acm_recall({"id":${bash.id},`));
 	} finally {
 		await y.close();
 	}
 });
 
 test("acm: after a compaction, in a copy, and in another session", async () => {
-	const x = await open(["hello", RANDOM, readAll(), "ok"], [EXT, TREE]);
+	const x = await open(["hello", RANDOM, READ_ALL, "ok"], [EXT, TREE]);
 	try {
 		await x.say("one");
 		await x.say("two");
@@ -191,7 +160,7 @@ test("acm: after a compaction, in a copy, and in another session", async () => {
 		await copy.say("in the copy");
 		// The entries of a copy have new ids, and the line has the new one.
 		const [bash] = await copy.results();
-		assert.ok(textOf(shown(x).get(bash.toolCallId)).includes(`acm_read({"id":${bash.id},`));
+		assert.ok(textOf(shown(x).get(bash.toolCallId)).includes(`acm_recall({"id":${bash.id},`));
 
 		await x.say("long ".repeat(20_000));
 		await x.link.compact();
@@ -226,7 +195,7 @@ test("acm: the user's limits; a file with a fault leaves the results whole", asy
 			await x.say("start");
 			assert.match(textOf([...shown(x).values()][0]), form);
 			assert.match(x.log(), log);
-			assert.equal(x.requests()[0].tools.some(({ name }) => name === "acm_read"), text === undefined ? false : text.includes("[\""));
+			assert.equal(x.requests()[0].tools.some(({ name }) => name === "acm_recall"), text === undefined ? false : text.includes("[\""));
 		} finally {
 			await x.close();
 		}
@@ -240,13 +209,13 @@ test("acm: the limits are whole numbers, and a cut result is shorter than its or
 		...[null, "10", true, 10.5, [10], undefined].map((cacheMinChars) => ({ cacheMinChars })),
 		...[null, "read", undefined].map((cacheTools) => ({ cacheTools })),
 	];
-	for (const more of wrong) assert.throws(() => acm("test", { ...limits, ...more } as never), /^Error: acm\.json needs/, JSON.stringify(more));
-	acm("test", { ...limits, previewChars: 0 });
+	for (const more of wrong) assert.throws(() => port({ ...limits, ...more }), /^Error: acm\.json needs/, JSON.stringify(more));
+	port({ ...limits, previewChars: 0 });
 
 	const sizes = Array.from({ length: 300 }, (_, more) => 10 + more);
 	const messages = sizes.map((size) => ({ role: "toolResult", toolName: "read", toolCallId: `${size}`, timestamp: 1, content: [{ type: "text", text: long(size) }] }));
 	const api = store(messages.map((message, id) => ({ id: 1000 + id, model: [message] })));
-	const { beforeRequest } = acm("test", limits).hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<{ messages: object[] }> };
+	const { beforeRequest } = port(limits).hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<{ messages: object[] }> };
 	const [note, ...rest] = (await beforeRequest({ messages }, api, {})).messages.map((message) => textOf(message as never));
 	assert.match(note, /^<acm-context>/);
 	const sent = rest.map((text) => text.length);
@@ -256,7 +225,7 @@ test("acm: the limits are whole numbers, and a cut result is shorter than its or
 
 test("acm: a request stays whole if something is not as expected", async (t) => {
 	const log = t.mock.method(console, "error", () => {});
-	const { hooks } = acm("test", { cacheTools: ["read"], cacheMinChars: 10, previewChars: 4 });
+	const { hooks } = port({ cacheTools: ["read"], cacheMinChars: 10, previewChars: 4 });
 	const { beforeRequest } = hooks?.[0].handlers as { beforeRequest: (request: object, api: object, context: object) => Promise<{ messages: object[] } | undefined> };
 	const result = (toolCallId: string, ...texts: string[]) => ({
 		...{ role: "toolResult", toolName: "read", toolCallId, timestamp: 1, content: texts.map((text) => ({ type: "text", text })) },
@@ -279,7 +248,7 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 	const [note, user, cut, two, three, other, whole] = (await ask([...messages, lost], api)) as ReturnType<typeof result>[];
 	assert.match(textOf(note), /^<acm-context>/);
 	assert.deepEqual([user, two, three, other, whole], [messages[0], ...messages.slice(2), lost]);
-	const rest = '[acm: the first 3 of 405 characters. The rest: acm_read({"id":7,"offset":3}) or acm_read({"id":7,"pattern":"plain text"})]';
+	const rest = '[acm: the first 3 of 405 characters. The rest: acm_recall({"id":7,"offset":3}) or acm_recall({"id":7,"pattern":"plain text"})]';
 	assert.deepEqual(cut, { ...messages[1], content: [{ type: "text", text: `abc\n${rest}` }, { type: "text", text: harness }] });
 	history.push({ id: 10, model: [lost] });
 	const [last] = ((await ask([lost], api)) as object[]).slice(-1);
@@ -292,37 +261,23 @@ test("acm: a request stays whole if something is not as expected", async (t) => 
 	assert.deepEqual(texts?.map((text) => text.match(/"id":(\d+)/)?.[1]), [undefined, "7", "12"]);
 });
 
-test("acm: each cut is between 2 characters, and all parts together are the original", async () => {
+test("acm: each cut is between 2 characters, and the call of the note goes on there", async () => {
 	for (const text of ["", "a"].map((start) => start + "\u{1f600}x\u{1f680}ab".repeat(3000)))
 		for (const previewChars of [0, 1, 1000, 1001, 1002, 1003, 1004]) {
-			const { tools, hooks } = acm("test", { cacheTools: ["read"], cacheMinChars: 10000, previewChars });
+			const { tools, hooks } = port({ cacheTools: ["read"], cacheMinChars: 10000, previewChars });
 			const model = [{ role: "toolResult", toolName: "read", toolCallId: "a", timestamp: 1, content: [{ type: "text", text }] }];
 			const api = store([{ id: 7, model }]);
 			const { beforeRequest } = hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<{ messages: object[] }> };
 			const [, start, first, at] = textOf((await beforeRequest({ messages: model }, api, {})).messages[1] as never).match(/^([^]*)\n\[acm: the first (\d+) of .*?"offset":(\d+)\}/) ?? assert.fail("no preview");
 			assert.equal(first, at);
 
+			assert.equal(start, text.slice(0, Number(at)));
+			assert.ok(start.isWellFormed());
 			const { execute } = tools?.[0] as unknown as { execute: (...args: object[]) => Promise<{ output: object[] }> };
-			const read = async (args: object) => textOf({ content: (await execute({ id: 7, ...args }, { commit: async () => ({ items: [{ model }] }) }, {})).output });
-			for (const limit of [undefined, 1001, 1002]) {
-				let [all, offset] = [start, Number(at)];
-				while (offset < text.length) {
-					const [, from, to, part] = (await read({ offset, limit })).match(/^\[characters (\d+) to (\d+) of \d+\]\n([^]*)$/) ?? assert.fail("no part");
-					assert.deepEqual([Number(from), part], [offset, text.slice(offset, Number(to))]);
-					assert.ok(part.isWellFormed() && part.length > 0);
-					[all, offset] = [all + part, Number(to)];
-				}
-				assert.equal(all, text);
-			}
-			const inside = text.indexOf("\u{1f680}") + 1;
-			assert.match(await read({ offset: inside, limit: 2 }), new RegExp(`^\\[characters ${inside - 1} to ${inside + 1} of \\d+\\]\n\u{1f680}$`), "the smallest part");
-			// 200 characters before `ab`, and 200 after it, are inside a character.
-			const [, from, hit] = (await read({ pattern: "ab" })).split("\n")[1].match(/^(\d+): (.*)$/) ?? assert.fail("no place");
-			assert.ok(hit.isWellFormed());
-			assert.ok(text.startsWith(hit, Number(from)));
+			const rest = textOf({ content: (await execute({ id: 7, offset: Number(at) }, { commit: async () => ({ items: [{ model }] }) }, {})).output });
+			const [, from, to, part] = rest.match(/^\[characters (\d+) to (\d+) of \d+\]\n([^]*)$/) ?? assert.fail("no part");
+			assert.deepEqual([from, part], [at, text.slice(Number(at), Number(to))]);
 		}
-	const limit = (acm("test", { cacheTools: [], cacheMinChars: 2, previewChars: 1 }).tools?.[0].parameters as { properties: { limit: { minimum: number } } }).properties.limit;
-	assert.equal(limit.minimum, 2, "1 could give an empty part for ever");
 });
 
 /** The id of the first message of the person in a new session. A script of the model cannot read it from a map. */
