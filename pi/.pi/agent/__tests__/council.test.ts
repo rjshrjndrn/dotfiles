@@ -53,6 +53,10 @@ describe("COUNCIL", () => {
     expect(COUNCIL).toContain(part);
   });
 
+  it("has a to-do list with the documents and diagrams as an own step", () => {
+    expect(COUNCIL).toMatch(/to-do list \(`todo`\): 1 step for each slice, .*documents and diagrams.*last review.*merge/);
+  });
+
   it("has the documents written before the last review, so the critic checks them too", () => {
     const end = COUNCIL.slice(COUNCIL.indexOf("# End"));
     expect(end.indexOf("documenter")).toBeGreaterThan(-1);
