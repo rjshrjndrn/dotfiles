@@ -101,7 +101,7 @@ test("view: a cut carries the last question, and a slide the summary of Roam", (
 	assert.deepEqual(texts(both), ["[carried:1 user] / question 1", "[carried:8 user] / pi.compaction", "[acm slide]", "answer 9"]);
 	// Another slide replaces a slide, so it brings no new summary. The old one stays.
 	const again = [...both, asks(11), answers(12), slide(13, 12)];
-	assert.deepEqual(texts(again), ["[carried:8 user] / pi.compaction", "[carried:11 user] / question 11", "[acm slide]", "answer 12"]);
+	assert.deepEqual(texts(again), ["[carried:1 user] / question 1", "[carried:8 user] / pi.compaction", "[carried:11 user] / question 11", "[acm slide]", "answer 12"]);
 	assert.deepEqual(texts([...start, handoff(8), answers(9), answers(10), slide(11, 10)]).slice(0, 3), ["[carried:1 user] / question 1", "[carried:8 user] / pi.reset", "[acm slide]"]);
 	assert.deepEqual(texts([...start, compaction(8, 1)]).filter((text) => text.includes("question 1")), ["question 1"], "the question is after the cut");
 	const command = asks(3.5, 0, "Ran `x`", "roamtui.ext.shell");
@@ -109,17 +109,35 @@ test("view: a cut carries the last question, and a slide the summary of Roam", (
 	assert.deepEqual(texts(start).filter((text) => text.includes("carried")), []);
 });
 
+test("view: a cut carries the newest 5 questions of 8000 characters or less, and the newest 2 summaries", () => {
+	const carriedAt = (questions: Entry[]) => texts([...questions, answers(20), slide(21, 20)]).flatMap((text) => /^\[carried:(\d+) /.exec(text)?.[1] ?? []).map(Number);
+	const sized = (...sizes: number[]) => sizes.map((size, n) => asks(n + 1, 0, "x".repeat(size)));
+	assert.deepEqual(carriedAt([asks(1, 0, "THE BRIEF"), ...rounds(2, 2), ...[6, 7, 8, 9].map((id) => asks(id))]), [1, 6, 7, 8, 9], "a brief and 4 steers");
+	assert.deepEqual(carriedAt(sized(1, 1, 1, 1, 1, 1)), [2, 3, 4, 5, 6]);
+	for (const [sizes, ids] of [[[9000, 5], [2]], [[5, 9000], [2]], [[4000, 4000], [1, 2]], [[1, 4000, 4000], [2, 3]], [[1, 8000, 1], [3]]] as const) assert.deepEqual(carriedAt(sized(...sizes)), ids, `${sizes}`);
+	const name = `<sender kind="person" name="${"A".repeat(8000)}"/>`;
+	assert.deepEqual(carriedAt([asks(1), asks(2, 0, name)]), [1, 2], "Roam's tag is not a text of the person");
+	const report = { ...asks(3), data: { author: { kind: "subagent", name: "helper" } } };
+	assert.deepEqual(carriedAt([asks(1), report]), [1]);
+
+	const cycles = [2, 6, 10, 14].flatMap((id) => [answers(id), compaction(id + 1, id), answers(id + 2), slide(id + 3, id + 2)]);
+	const long = [asks(1), ...cycles];
+	assert.deepEqual(texts(long).filter((text) => text.startsWith("[carried")), ["[carried:1 user] / question 1", "[carried:11 user] / pi.compaction", "[carried:15 user] / pi.compaction"]);
+	assert.equal(JSON.stringify(request(long)), JSON.stringify(request(long)));
+	const state = fold(long);
+	assert.equal(JSON.stringify(view([], fold(long, state))), JSON.stringify(view([], fold(long))), "no new entry: the same bytes");
+});
+
 test("view: carried messages and pins are in id order, each 1 time, and only a cut changes them", () => {
 	const start = [asks(1), answers(2, 0, [{}]), result(3), asks(4), answers(5), answers(6)];
 	const first = [...start, pin(7, start[2]), pin(8, start[4]), slide(9, 6)];
-	const front = ["[pinned:3 read] / result 3", "[carried:4 user] / question 4", "[pinned:5 assistant] / answer 5", "[acm slide]"];
-	assert.deepEqual(texts(first).slice(0, 4), front);
-	assert.deepEqual(texts([...first, pin(10, start[3])]).slice(0, 4), front.map((text) => text.replace("carried", "pinned")), "a pin of the same id wins");
+	const front = ["[carried:1 user] / question 1", "[pinned:3 read] / result 3", "[carried:4 user] / question 4", "[pinned:5 assistant] / answer 5", "[acm slide]"];
+	assert.deepEqual(texts(first).slice(0, 5), front);
+	assert.deepEqual(texts([...first, pin(10, start[3])]).slice(0, 5), front.map((text) => text.replace("carried:4", "pinned:4")), "a pin of the same id wins");
 	const later = [...first, asks(10), answers(11)];
 	const bytes = (history: Entry[]) => request(history).map(({ message }) => JSON.stringify(message));
 	assert.deepEqual(bytes(later).slice(0, bytes(first).length), bytes(first), "a new question changes no older byte");
-	assert.equal(texts([...later, slide(12, 11)])[1], "[pinned:5 assistant] / answer 5");
-	assert.equal(texts([...later, slide(12, 11)])[2], "[carried:10 user] / question 10");
+	assert.deepEqual(texts([...later, slide(12, 11)]).slice(0, 5), [...front.slice(0, 4), "[carried:10 user] / question 10"]);
 	// The summary is the message of the head marker, so the request has it.
 	const summary = compaction(7, 6);
 	assert.equal(texts([...start, summary, pin(8, summary)]).filter((text) => text.includes("pi.compaction")).length, 1);
@@ -133,7 +151,7 @@ test("view: carried messages and pins are in id order, each 1 time, and only a c
 
 	const [line, ...rows] = mapText(request(first), 100, 6).split("\n");
 	assert.match(line, /Pins: 2\. .* Slide: before 6\.$/);
-	assert.equal(rows[1], "4 | user | [carried:4 user] question 4");
+	assert.equal(rows[2], "4 | user | [carried:4 user] question 4");
 });
 
 test("view: a request that has no slide entry for a requested slide tells it", () => {
@@ -241,8 +259,9 @@ test("acm_slide: in a run, the entries before it leave the next request, and the
 		const after = requestsIn(x)[4];
 		const texts = after.messages.map(plain).filter((text) => text !== "");
 		assert.ok(texts[0].startsWith("<acm-context>"));
-		assert.deepEqual(textOf(after.messages.find((message) => plain(message).startsWith("[carried"))), `[carried:${second} user]\n${history.find(({ id }) => id === second).model[0].content.map(textPart).join("\n")}`);
-		assert.equal(texts[2], `[acm slide] The entries before ${slide.head} left the context. acm_recall finds them.
+		assert.deepEqual(textOf(after.messages.find((message) => plain(message).startsWith(`[carried:${second} `))), `[carried:${second} user]\n${history.find(({ id }) => id === second).model[0].content.map(textPart).join("\n")}`);
+		assert.ok(texts[1].startsWith(`[carried:${first} user]`));
+		assert.equal(texts[3], `[acm slide] The entries before ${slide.head} left the context. acm_recall finds them.
 User turns: ${first} "first question" | ${second} "second question" (2)
 Files: a/b.ts (1)`);
 		assert.deepEqual(after.messages.filter(({ role }) => role === "assistant").length, 1);
@@ -257,6 +276,33 @@ Files: a/b.ts (1)`);
 		assert.equal(textOf(later.messages[mapAt]), `[cleared: acm_map | id ${results.at(-1).id} | call it again]`);
 		const others = (request: { messages: Shown[] }) => bytes(request).slice(0, before.messages.length).toSpliced(mapAt, 1);
 		assert.deepEqual(others(later), others(before), "a new question changes no older byte, but the map is for 1 question");
+		wholePairs(x);
+		assert.equal(x.log(), "");
+	} finally {
+		await x.close();
+	}
+});
+
+test("acm_slide: a report of a subagent is no question, and a steer does not replace the brief", async (t) => {
+	const spawn = { tool: "codemode", args: { code: `try { return JSON.stringify(await tools.pi__subagents__tools__spawn({ name: "helper", task: "THE TASK" })) } catch { return "no other one"; }` } };
+	const older = { tool: "acm_slide", args: { keepMessages: 1, keepMinutes: 600 } };
+	const x = await start(t, ["THE REPORT", callsAnswer([spawn]), callsAnswer([slow(3)]), callsAnswer([older]), slideNow, "end"]);
+	try {
+		await x.say("an old question");
+		const text = `THE BRIEF ${"rule ".repeat(60)}never touch prod`;
+		await during(x, text, async () => (await x.branch()).submit("also use tabs", "steer", crypto.randomUUID()));
+		const [first, brief, ...more] = await kinds(x, "pi.harness.input");
+		assert.deepEqual(more.map(({ data, model }) => [data.author.kind, plain(model[0])]).sort(), [["person", "also use tabs"], ["subagent", "THE REPORT"]]);
+		const steer = more.find(({ data }) => data.author.kind === "person");
+		const report = more.find(({ data }) => data.author.kind === "subagent");
+		const [early, late] = await kinds(x, "acm.slide");
+		assert.deepEqual([early.head, early.data.clearBefore], [steer.id, steer.id]);
+		const last = requestsIn(x).at(-1) as { messages: Shown[] };
+		const carried = last.messages.map(plain).filter((one) => one.startsWith("[carried"));
+		assert.deepEqual(carried.map((one) => one.split("\n")[0]), [first, brief, steer].map(({ id }) => `[carried:${id} user]`));
+		assert.ok(carried[1].includes("never touch prod"));
+		const note = textOf(late.model[0]);
+		assert.ok(/\nUser turns: .* \(3\)/.test(note) && !note.includes(`${report.id} "`) && !note.includes("THE REPORT"), note);
 		wholePairs(x);
 		assert.equal(x.log(), "");
 	} finally {
@@ -361,7 +407,7 @@ test("acm_slide: Roam's compaction cuts later in the same round: no slide entry,
 		assert.match(textOf((await x.results()).at(-1)), /^\[acm\] Slide requested: /);
 		await x.say("again");
 		for (const { messages } of requestsIn(x).slice(-2)) assert.equal(textOf(messages.find(({ toolName }) => toolName === "acm_slide")), "[acm] This slide did not land: a newer cut came first.");
-		assert.ok(frontOf(requestsIn(x).at(-1) as never)[1].includes("THE QUESTION"));
+		assert.ok(frontOf(requestsIn(x).at(-1) as never)[2].includes("THE QUESTION"));
 	} finally {
 		await x.close();
 	}
@@ -391,8 +437,7 @@ test("acm_slide: a slide after a handoff carries its text", async (t) => {
 		await x.say("THE QUESTION");
 		const [reset] = await kinds(x, "pi.reset");
 		const [first, second] = await kinds(x, "pi.harness.input");
-		assert.deepEqual(frontOf(requestsIn(x).at(-1) as never).slice(1, 3), [`[carried:${reset.id} user]\nTHE HANDOFF`, `[carried:${second.id} user]\nTHE QUESTION`]);
-		assert.ok(!frontOf(requestsIn(x).at(-1) as never).some((text) => text.startsWith(`[carried:${first.id} `)));
+		assert.deepEqual(frontOf(requestsIn(x).at(-1) as never).slice(1, 4), [`[carried:${first.id} user]\nhand it off`, `[carried:${reset.id} user]\nTHE HANDOFF`, `[carried:${second.id} user]\nTHE QUESTION`]);
 	} finally {
 		await x.close();
 	}
@@ -405,10 +450,11 @@ test("acm_slide: a pin in the same round, 2 slides in 1 round", async (t) => {
 		for (const text of ["KEEP this", "second", "third"]) await x.say(text);
 		const [slide, last, ...more] = await kinds(x, "acm.slide");
 		assert.ok(slide.head < last.head && more.length === 0);
-		const third = (await kinds(x, "pi.harness.input"))[2].id;
+		const inputs = await kinds(x, "pi.harness.input");
+		const third = inputs[2].id;
 		assert.deepEqual([slide.data.clearBefore, last.data.clearBefore], [third, last.head], "the results before the newest question that stays, else none");
 		const front = frontOf(requestsIn(x).at(-1) as never);
-		assert.deepEqual(front.slice(1).map((text) => text.split("\n")[0].slice(0, 14)), ["[pinned:8 user", `[carried:${third} user]`.slice(0, 14), "[acm slide] Th"]);
+		assert.deepEqual(front.slice(1).map((text) => text.split("\n")[0].slice(0, 14)), ["[pinned:8 user", ...inputs.slice(1).map(({ id }) => `[carried:${id} user]`.slice(0, 14)), "[acm slide] Th"]);
 		assert.match(front.at(-1) as string, new RegExp(`before ${last.head} left`));
 		wholePairs(x);
 	} finally {
@@ -482,7 +528,7 @@ test("acm_slide: /tree to a place before the slide has no slide, and back has it
 		assert.deepEqual(frontOf(requestsIn(x).at(-1) as never).slice(1), ["first"]);
 		await move(main, late);
 		await x.say("back");
-		assert.deepEqual(frontOf(requestsIn(x).at(-1) as never).slice(1).map((text) => text.replace(/\d+/, "N").slice(0, 16)), ["[carried:N user]", "[acm slide] The "]);
+		assert.deepEqual(frontOf(requestsIn(x).at(-1) as never).slice(1).map((text) => text.replace(/\d+/, "N").slice(0, 16)), ["[carried:N user]", "[carried:N user]", "[acm slide] The "]);
 	} finally {
 		await x.close();
 	}

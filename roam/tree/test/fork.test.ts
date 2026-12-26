@@ -245,13 +245,13 @@ async function withAcm(t: TestContext, middle: string[]) {
 const count = (texts: string[], part: string) => texts.join("\n").split(part).length - 1;
 const newest = async ({ history }: { history: () => Promise<any[]> }) => (await history()).at(-1).id;
 
-test("acm: a copy has the pins and the carried question of the source 1 time, also after a slide and in a copy of it", async (t) => {
+test("acm: a copy has the pins and the carried questions of the source 1 time, also after a slide and in a copy of it", async (t) => {
 	const { x, copyOf } = await withAcm(t, [callAnswer("acm_recall", { id: KEPT }), "five"]);
 	const source = await x.history();
 	const y = await copyOf(x.roam.session, await newest(x));
 	await y.say("in the copy");
 	const [kept, ...rest] = await y.history();
-	const old = "[user]\nKEEP this\n\n[user]\nTHE QUESTION";
+	const old = ["KEEP this", "old", "older", "to the middle", "THE QUESTION"].map((text) => `[user]\n${text}`).join("\n\n");
 	const plain = (text: string) => text.replace(/<sender[^>]*\/>\s*/g, "");
 	assert.deepEqual([kept.id, kept.kind, plain(textOf(kept.model[0]))], [KEPT, "roamtui.ext.acm.kept", old]);
 	assert.ok(rest.every(({ kind }) => kind !== "roamtui.ext.acm.pin" && kind !== kept.kind));
@@ -270,11 +270,13 @@ test("acm: a copy has the pins and the carried question of the source 1 time, al
 	assert.equal(plain(textOf((await y.results()).at(-1))).split("\n").slice(1).join("\n"), old);
 	await y.say("LATER");
 	const after = y.requests().at(-1) as string[];
-	assert.deepEqual([after[1], after[2].split("\n")[1]], [`[pinned:${KEPT} user]\n${old}`, "LATER"]);
+	const own = ["one more", "in the copy", "read it", "LATER"];
+	assert.equal(after[1], `[pinned:${KEPT} user]\n${old}`);
+	assert.deepEqual(after.slice(2, 6).map((text) => text.replace(/^\[carried:\d+ user\]\n/, "")), own);
 	const late = await copyOf(y.copy, await newest(y));
 	await late.say("in the last copy");
 	const [last] = late.requests();
-	assert.equal(last[1], `${old}\n\n[user]\nLATER`);
+	assert.equal(last[1], [old, ...own.map((text) => `[user]\n${text}`)].join("\n\n"));
 	for (const texts of [...y.requests(), ...early.requests(), ...late.requests()]) {
 		assert.equal(count(texts, "did not land"), 0);
 		assert.ok(texts.every((text) => count([text], COPY) <= 1));

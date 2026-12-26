@@ -445,6 +445,9 @@ test("toClear: after a slide in a long run, the question and a summary stay whol
 	const rows = requestOf([...history, clear(18, 1, 12, 14)]).map(({ message }) => textOf(message));
 	assert.deepEqual(rows.slice(1, 3), [`[carried:1 user]\n${question}`, `[carried:12 user]\n${"the summary ".repeat(200)}`]);
 	assert.ok(rows.some((text) => text.startsWith("[cleared: read | id 14 ")));
+	// Each carried question of the newest cut, also one that is still in the context.
+	const steered = [asks(1, question), asks(2, question), ...run.slice(2), asks(12, question), compaction(13, 2), calls(14), gives(15, LONG)];
+	assert.deepEqual(toClear(steered, { ids: [2, 12, 15] }, 0), { ids: [15], left: [2, 12] });
 	const roams = [asks(1, question), ...run, summary, clear(13, 12)];
 	assert.deepEqual(toClear(roams, { ids: [12], messages: true }, 0), { ids: [], left: [12] });
 });

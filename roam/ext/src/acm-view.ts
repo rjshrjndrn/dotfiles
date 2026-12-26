@@ -12,8 +12,8 @@ export type Pin = { at: number; message?: Message };
 type FromUser = Entry & { readonly model: readonly [Message, ...Message[]] };
 /**
  * `last`: the newest entry that is in the state. `ids`: the entries of each message key, the oldest first. `slide`: the first entry after the cut.
- * `landed`: the calls of `acm_slide` with an entry. `question`: the newest one. `asked`: the newest one at the newest cut.
- * `summary`: the newest cut, if Roam made it. `summaries`: those that a slide replaced. `questions`: the ids of all.
+ * `landed`: the calls of `acm_slide` with an entry. `latest`: the newest questions. `asked`: those that the newest cut carries.
+ * `summary`: the newest cut, if Roam made it. `summaries`: the newest that a slide replaced. `questions`: the ids of all.
  * `clears`: what `acm_clear` took. `clearBefore`: of the newest slide, where its old results end.
  */
 export type State = {
@@ -23,8 +23,8 @@ export type State = {
 	briefing?: string;
 	slide?: number;
 	landed: Set<string>;
-	question?: FromUser;
-	asked?: FromUser;
+	latest: FromUser[];
+	asked: FromUser[];
 	summary?: FromUser;
 	summaries: FromUser[];
 	questions: number[];
@@ -51,8 +51,15 @@ export function isQuestion(entry: Entry): entry is FromUser {
 	return author?.kind === "conversation" ? author.name === "main" : author?.kind !== "subagent" && author?.kind !== "plugin";
 }
 
+const [CARRIED, CARRIED_CHARS, SUMMARIES] = [5, 8000, 2];
+/** The newest questions that are not too long together, and always the newest one. */
+function carriedOf(latest: FromUser[]) {
+	let chars = 0;
+	return latest.slice(latest.findLastIndex(({ model }, at) => (chars += saidIn(model[0]).length) > CARRIED_CHARS && at < latest.length - 1) + 1);
+}
+
 /** Puts the entries of a branch, the oldest first, into its state. */
-export function fold(history: readonly Entry[], state: State = { last: 0, ids: new Map(), pins: new Map(), landed: new Set(), summaries: [], questions: [], clears: new Set() }) {
+export function fold(history: readonly Entry[], state: State = { last: 0, ids: new Map(), pins: new Map(), landed: new Set(), latest: [], asked: [], summaries: [], questions: [], clears: new Set() }) {
 	for (const entry of history) {
 		const { id, kind, data, model, head } = entry;
 		// 2 calls can read the same entries at the same time.
@@ -68,18 +75,18 @@ export function fold(history: readonly Entry[], state: State = { last: 0, ids: n
 		if (kind === `${KIND}briefing`) state.briefing ??= (data as { text: string }).text;
 		if (kind === `${KIND}clear`) for (const id of (data as { ids: number[] }).ids) state.clears.add(id);
 		if (isQuestion(entry)) {
-			state.question = entry;
+			state.latest = [...state.latest, entry].slice(-CARRIED);
 			state.questions.push(id);
 		}
 		if (head === undefined) continue;
-		state.asked = state.question;
+		state.asked = carriedOf(state.latest);
 		const own = kind === `${KIND}slide`;
 		if (own) {
 			const { call, clearBefore } = data as { call: string; clearBefore?: number };
 			state.slide = head;
 			state.clearBefore = clearBefore;
 			state.landed.add(call);
-			if (state.summary) state.summaries.push(state.summary);
+			if (state.summary) state.summaries = [...state.summaries, state.summary].slice(-SUMMARIES);
 		}
 		state.summary = !own && isFromUser(entry) ? entry : undefined;
 	}
@@ -158,14 +165,14 @@ function stub(message: Message, id: number, args: object | undefined, once: bool
 }
 
 export type Choice = { ids?: number[]; olderThanMinutes?: number; minChars?: number; messages?: boolean };
-/** What `acm_clear` takes of a history, and which of its `ids` it leaves: a pin, the newest question, and each entry that a cut made or removed. */
+/** What `acm_clear` takes of a history, and which of its `ids` it leaves: a pin, the newest question, what a cut carries, and each entry that a cut made or removed. */
 export function toClear(history: readonly Entry[], { ids, olderThanMinutes, minChars, messages = false }: Choice, now: number, clearMinChars = CLEAR_MIN) {
 	const state = fold(history);
 	const head = history.findLast(({ head }) => head !== undefined)?.head ?? 0;
 	const least = minChars ?? (ids ? 0 : messages ? 1000 : clearMinChars);
 	const taken = history.filter((entry) => {
 		const [message] = entry.model ?? [];
-		if (!message || entry.id < head || entry === state.question || state.clears.has(entry.id) || state.pins.get(entry.id)?.at === message.timestamp) return false;
+		if (!message || entry.id < head || entry === state.latest.at(-1) || state.asked.includes(entry as FromUser) || state.clears.has(entry.id) || state.pins.get(entry.id)?.at === message.timestamp) return false;
 		const result = message.role === "toolResult";
 		if (!result && message.role !== "assistant" && !isQuestion(entry)) return false;
 		if (saidIn(message).length < least) return false;
@@ -203,7 +210,7 @@ ${briefing ? `${briefing}\n` : ""}</acm-context>`;
 export function view(messages: readonly Message[], state: State, limits?: Limits): Row[] {
 	const live = [...state.pins].filter(([, { at, message }]) => message?.timestamp === at);
 	const pinned = new Set(live.map(([id]) => id));
-	const carried = [...state.summaries, ...(state.asked ? [state.asked] : [])].map(({ id, model }) => [id, model[0]] as const);
+	const carried = [...state.summaries, ...state.asked].map(({ id, model }) => [id, model[0]] as const);
 	const whole = new Set([...pinned, ...carried.map(([id]) => id)]);
 	const recent = recentFrom(state);
 	const { ephemeralTools = [], clearMinChars = CLEAR_MIN } = limits ?? {};
@@ -211,7 +218,7 @@ export function view(messages: readonly Message[], state: State, limits?: Limits
 	const gone = (message: Message, id: number, once: boolean) => {
 		if (whole.has(id) || state.clears.has(id)) return !whole.has(id);
 		if (message.role !== "toolResult") return false;
-		return once ? id < (state.question?.id ?? 0) : id < recent && saidIn(message).length >= clearMinChars;
+		return once ? id < (state.latest.at(-1)?.id ?? 0) : id < recent && saidIn(message).length >= clearMinChars;
 	};
 	const row = (message: Message, id?: number, args?: object): Row => {
 		const shown = honest(message, state);
