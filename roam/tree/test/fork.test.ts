@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { after, before, type TestContext, test } from "node:test";
 import { BACKGROUND_CONTEXT as context, Workspace } from "@earendil-works/pi-roam/v1";
-import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { copyOfExt, EXT, open, textOf } from "../../ext/test/open.ts";
 import { attach } from "../../tui/src/link.mjs";
 import { page, setPrivate } from "../../tui/test/chat.mjs";
 import { requestsOf, slowTool, startRoam, TREE, treeCopy } from "../../tui/test/fixture.ts";
@@ -61,8 +62,8 @@ const fork = async ({ session = roam.session, at = 0, name = "copy", input, conv
 		const own = { model: roam.model, ...input };
 		return (await fork({ session, conversation, at, name, input: own }, context)).session as string;
 	});
-const fill = (session: string, entries: object[]) =>
-	roam.asServer(async (ctx) => (await ctx.get(Fill, { session } as any) as any).fill({ entries }, ctx));
+const fill = (session: string, entries: object[], { asServer } = roam) =>
+	asServer(async (ctx) => (await ctx.get(Fill, { session } as any) as any).fill({ entries }, ctx));
 
 test("a fork after a tool call: the next request has those turns with their roles, and the source stays", async () => {
 	await ask(roam.session, "first", "use the tool", "third");
@@ -217,4 +218,120 @@ test("a copy of 8 MB: more than 1 frame of the link", async () => {
 	const copy = await entriesOf(await fork({ session, at: source.at(-1).id }));
 	assert.deepEqual([copy.length, copy.map(({ model }) => model)], [2000, source.map(({ model }) => model)]);
 });
+
+// The pins of acm (../../ext) in a copy. These tests start their own servers, so they come last.
+const COPY = "[acm copy] From the source session: its ids open other entries here. Search with a query.\n";
+const pinCall = (id: number, action: string) => callAnswer("acm_pin", { ids: [id], action });
+/** The first entry of a copy. */
+const KEPT = 7;
+/**
+ * A session with a pin of its first message (id 8), a slide, and 1 more turn. The faux model answers by the number of answers in
+ * the request. So the copy goes on with "three", then the 2 answers of `middle`, then a slide.
+ */
+async function withAcm(t: TestContext, middle: string[]) {
+	const x = await open([pinCall(8, "pin"), "one", "two", "three", ...middle, callsAnswer([{ tool: "acm_slide", args: { keepMinutes: 0 } }])], [EXT, TREE]);
+	t.after(() => x.close());
+	for (const text of ["KEEP this", "old", "older", "to the middle", "THE QUESTION", "one more"]) await x.say(text);
+	const copyOf = async (session: string, at: number) => {
+		const copy = await fork({ session, at, input: { model: x.roam.model } }, x.roam.token, x.roam.url);
+		const link = await x.on(copy);
+		const from = x.requests().length;
+		/** The texts of each request of this copy until now, without Roam's own and the name of the person. */
+		const requests = () => x.requests().slice(from).map(({ messages }) => messages.filter(({ role }) => role !== "system").map((message) => textOf(message).replace(/<sender[^>]*\/>\s*/g, "")));
+		return { ...link, copy, requests };
+	};
+	return { x, copyOf };
+}
+const count = (texts: string[], part: string) => texts.join("\n").split(part).length - 1;
+const newest = async ({ history }: { history: () => Promise<any[]> }) => (await history()).at(-1).id;
+
+test("acm: a copy has the pins and the carried question of the source 1 time, also after a slide and in a copy of it", async (t) => {
+	const { x, copyOf } = await withAcm(t, [callAnswer("acm_recall", { id: KEPT }), "five"]);
+	const source = await x.history();
+	const y = await copyOf(x.roam.session, await newest(x));
+	await y.say("in the copy");
+	const [kept, ...rest] = await y.history();
+	const old = "[user]\nKEEP this\n\n[user]\nTHE QUESTION";
+	const plain = (text: string) => text.replace(/<sender[^>]*\/>\s*/g, "");
+	assert.deepEqual([kept.id, kept.kind, plain(textOf(kept.model[0]))], [KEPT, "roamtui.ext.acm.kept", old]);
+	assert.ok(rest.every(({ kind }) => kind !== "roamtui.ext.acm.pin" && kind !== kept.kind));
+	const [first] = y.requests();
+	assert.deepEqual([first[1], count(first, "KEEP this"), count(first, "[user]\nTHE QUESTION")], [old, 2, 1], "the note of the slide has it too");
+	assert.ok(first[2].startsWith(`${COPY}[acm slide] The entries before `));
+	assert.equal(first.filter((text) => text.startsWith(`${COPY}[acm] Slide requested: `)).length, 1);
+	assert.deepEqual(await x.history(), source);
+
+	const early = await copyOf(y.copy, await newest(y));
+	await early.say("in the second copy");
+	const [again] = early.requests();
+	assert.deepEqual(again.slice(1, first.length), first.slice(1), "no line and no text comes 2 times");
+
+	await y.say("read it");
+	assert.equal(plain(textOf((await y.results()).at(-1))).split("\n").slice(1).join("\n"), old);
+	await y.say("LATER");
+	const after = y.requests().at(-1) as string[];
+	assert.deepEqual([after[1], after[2].split("\n")[1]], [`[pinned:${KEPT} user]\n${old}`, "LATER"]);
+	const late = await copyOf(y.copy, await newest(y));
+	await late.say("in the last copy");
+	const [last] = late.requests();
+	assert.equal(last[1], `${old}\n\n[user]\nLATER`);
+	for (const texts of [...y.requests(), ...early.requests(), ...late.requests()]) {
+		assert.equal(count(texts, "did not land"), 0);
+		assert.ok(texts.every((text) => count([text], COPY) <= 1));
+		assert.ok(texts.filter((text) => text.startsWith("[pinned:")).every((text) => text.includes("KEEP this")));
+	}
+	assert.equal(x.log(), "");
+});
+test("acm: an unpin in the copy removes the kept text at the next slide", async (t) => {
+	const { x, copyOf } = await withAcm(t, [pinCall(KEPT, "unpin"), "five"]);
+	const y = await copyOf(x.roam.session, await newest(x));
+	for (const text of ["in the copy", "unpin it", "slide"]) await y.say(text);
+	assert.equal(count(y.requests()[0], "[user]\nKEEP this"), 1);
+	assert.equal(count(y.requests().at(-1) as string[], "KEEP this"), 0);
+});
+test("acm: a pin of an entry that is in the copy is no pin there", async (t) => {
+	const { x, copyOf } = await withAcm(t, ["four", "five"]);
+	const y = await copyOf(x.roam.session, (await x.history()).find(({ model }) => model?.[0].role === "assistant" && textOf(model[0]) === "one").id);
+	await y.say("in the copy");
+	const [texts] = y.requests();
+	assert.deepEqual([texts[1], count(texts, "KEEP this"), count(texts, "[pinned:")], ["KEEP this", 1, 0]);
+	assert.ok(texts.includes(`${COPY}[acm] Pinned: 8.`));
+	assert.ok((await y.history()).every(({ kind }) => !/acm\.(pin|kept)$/.test(kind)));
+});
+
+const user = (text: string, timestamp: number) => ({ role: "user", content: [{ type: "text", text }], timestamp });
+const PLAIN = [{ kind: "pi.user", model: [user("a", 1)] }, { kind: "roamtui.ext.shell", model: [user("Ran `x`", 2)] }];
+const OF_ACM = [...PLAIN, { kind: "roamtui.ext.acm.pin", data: { add: [{ id: 1, at: 1 }] } }, { kind: "roamtui.ext.acm.slide", model: [user("[acm slide]", 3)], data: { call: "s" } }];
+/** What a copy of a session with these entries has. */
+async function copied(own: any, entries: object[]) {
+	const session = await own.make("filled", { input: { model: own.model } });
+	await fill(session, entries, own);
+	const read = (of: string) => page({ url: own.url, token: own.token }, async () => {
+		const link: any = await attach({ url: own.url, token: own.token, session: of } as any);
+		return link.history().finally(() => link.close()) as Promise<any[]>;
+	});
+	const at = (await read(session)).at(-1).id;
+	const copy = await fork({ session, at, input: { model: own.model } }, own.token, own.url);
+	return (await read(copy)).map(({ kind, model, data }: any) => ({ kind, ...(model && { model }), ...(data && { data }) }));
+}
+test("acm: without `ext`, the copy is the list of the source, and the history is not read", async (t) => {
+	assert.deepEqual(await copied(roam, OF_ACM), OF_ACM);
+	const { own } = await withFault(t, ["worker.ts", "source.entries(", "new Promise<never>(() => {}) ?? source.entries("]);
+	assert.deepEqual(await copied(own, OF_ACM), OF_ACM);
+});
+for (const [name, file, code, fault, entries, log] of [
+	["a session with no entry of acm", "src/acm.ts", "", "", PLAIN, /^$/],
+	["an `ext` without `forCopy`", "src/acm.ts", "{ name, forCopy, ", "{ name, ", OF_ACM, /^$/],
+	["a `forCopy` that throws", "src/acm.ts", "{ name, forCopy, ", '{ name, forCopy: () => { throw new Error("NO COPY"); }, ', OF_ACM, /roamtui\.tree\.fork.*NO COPY/],
+] as const)
+	test(`acm: ${name}: the copy is the list of the source`, async (t) => {
+		const { plugin } = copyOfExt(t);
+		const text = readFileSync(plugin + file, "utf8");
+		if (code) assert.equal(text.split(code).length, 2, code);
+		writeFileSync(plugin + file, text.replace(code, fault));
+		const x = await open(["one"], [plugin, TREE]);
+		t.after(() => x.close());
+		assert.deepEqual(await copied(x.roam, [...entries]), entries);
+		assert.match(x.log(), log);
+	});
 // biome-ignore-end lint/suspicious/noExplicitAny: see above

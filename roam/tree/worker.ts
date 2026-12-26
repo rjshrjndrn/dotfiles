@@ -44,6 +44,9 @@ async function all<T>(scan: (cursor: never) => Promise<Page<T>>): Promise<T[]> {
 	return items;
 }
 
+/** What `acm` of `../ext` adds to its extension: the entries for a copy. */
+type Copier = { forCopy?: (active: readonly EntryRecord[], history: readonly EntryRecord[]) => readonly object[] };
+
 const busy = (what: string) => new PluginError(treePlugin.id("busy"), `The session is busy: ${what}.`);
 
 /** `ask`: the id of the question after the move; none without it. */
@@ -162,6 +165,7 @@ export default defineFacet((host) => {
 		Source,
 		(_params, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
+			const plugins = self.registry(HarnessPlugins);
 			return {
 				part: async ({ conversation, at }, ctx) => {
 					const found = await until(harness, (value) => value !== undefined, ctx);
@@ -171,7 +175,15 @@ export default defineFacet((host) => {
 						throw invalid("args", `fork: ${error.message}`);
 					});
 					// Roam writes the system prompt of the new session itself.
-					return view.entries.filter(({ kind }) => kind !== "pi.system") as never;
+					const entries = view.entries.filter(({ kind }) => kind !== "pi.system");
+					const { forCopy } = [...plugins.value.values()].map(({ value }) => value as Copier).find((value) => typeof value.forCopy === "function") ?? {};
+					try {
+						const history = async () => all((cursor) => source.entries({ maxEntryId: at as never, order: "ascending" }, 500, cursor, ctx));
+						if (forCopy) return forCopy(entries, await history()) as never;
+					} catch (error) {
+						console.error(treePlugin.id("fork"), error);
+					}
+					return entries as never;
 				},
 			};
 		},

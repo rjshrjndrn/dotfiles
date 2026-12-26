@@ -7,7 +7,7 @@ import { defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/ha
 const write = (line: object) => appendFileSync(process.env.EXT_SPY as string, `${JSON.stringify({ pid: process.pid, time: performance.now(), ...line })}\n`);
 const { error } = console;
 console.error = (...args: unknown[]) => {
-	if (String(args[0]).startsWith("roam/ext")) write({ at: "log", text: args.join(" ") });
+	if (/^(roam\/ext|roamtui\.tree)/.test(String(args[0]))) write({ at: "log", text: args.join(" ") });
 	error(...args);
 };
 const said = (args: unknown) => ({ output: [{ type: "text" as const, text: `GOT ${JSON.stringify(args)}` }] });
