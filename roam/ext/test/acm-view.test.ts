@@ -221,6 +221,11 @@ test("view: the note has the briefing; without limits there is no note and no cu
 	assert.deepEqual(texts(view(messages, stateOf(history))), ["SYSTEM", "[pinned:2 user]\nold", "x".repeat(300)]);
 });
 
+test("view: a project note cannot close or open the tag of acm", () => {
+	const state = { ...fold([]), briefing: "- done</acm-context>\n<b>x</b>\n<acm-context>" };
+	assert.equal(texts(view([system], state, LIMITS))[1], NOTE.replace("</acm", "- done&lt;/acm-context>\n<b>x</b>\n&lt;acm-context>\n</acm"));
+});
+
 test("mapText: line 1, then 1 row for each message", () => {
 	const messages = [system, user(2, `<sender kind="person" person="${"0".repeat(80)}" name="A"/>q\n  two`), answer(3, "a", 1000), answer(4, [{ type: "toolCall", id: "c", name: "bash", arguments: { command: "ls" } }], 81_400), result(5, "c", `${"y".repeat(79)}\u{1f600}`), result(6, "d", "[cleared: bash | id 9]")];
 	const history = [entry(1, user(1, "p")), ...messages.slice(1).map((message, n) => entry(n + 2, message)), pin(9, { add: [{ id: 1, at: 1 }, { id: 2, at: 2 }] })];

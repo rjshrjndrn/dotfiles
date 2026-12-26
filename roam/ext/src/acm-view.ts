@@ -209,7 +209,7 @@ const note = (briefing?: string) => `<acm-context>
 acm manages this context: old tool results become stubs, earlier parts can be slid away.
 Nothing is lost: acm_recall({"query":"key words"}) searches this and older sessions,
 acm_recall({"id":N}) reads 1 entry. Do not guess content that you do not see.
-${briefing ? `${briefing}\n` : ""}</acm-context>`;
+${briefing ? `${briefing.replace(/<(?=\/?acm-context)/g, "&lt;")}\n` : ""}</acm-context>`;
 
 /** The request for `messages` of Roam. Without `limits` the model has no tool for the rest of a text, so only the pins come to it. */
 export function view(messages: readonly Message[], state: State, limits?: Limits): Row[] {
