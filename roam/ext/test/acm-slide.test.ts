@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { TREE } from "../../tui/test/fixture.ts";
-import { cutOf, noteOf } from "../src/acm-slide.ts";
+import { cutOf, noteOf, nothingOf } from "../src/acm-slide.ts";
 import { type Entry, fold, mapText, type Message, view } from "../src/acm-view.ts";
 import { forward } from "./forward.ts";
 import { EXT, open, SPAWN, textOf, until } from "./open.ts";
@@ -74,6 +74,33 @@ test("cutOf: never a result, never in the round in flight or after it, and only 
 	assert.equal(cutOf(after, NOW, { keepMessages: 2 }), 21);
 	assert.equal(cutOf([...turns(1, 3), handoff(7), answers(8), ...turns(9, 1)], NOW, {}), undefined, "a cut at 8 takes only the handoff");
 	assert.equal(cutOf([...turns(1, 3), handoff(7), answers(8), ...turns(9, 1)], NOW, { keepMessages: 1 }), 9);
+});
+
+test("nothingOf: a hint only if its number gives a cut", () => {
+	const OLD = "[acm] Nothing to slide with these numbers.";
+	const hint = (minutes: number) => `${OLD} acm_slide({"keepMinutes":${minutes}}) removes the rounds older than ${minutes} min.`;
+	/** 1 question and 40 rounds at equal steps, the last one now. */
+	const run = (minutes: number) => [asks(1, minutes), ...rounds(2, 40, minutes / 40)];
+	/** The entry of the cut, or the text without one. */
+	const told = (history: Entry[], keep = {}) => cutOf(history, NOW, keep) ?? nothingOf(history, NOW);
+	assert.equal(told(run(20)), hint(10));
+	assert.equal(told(run(20), { keepMinutes: 10 }), 40, "this round started 10 minutes ago");
+	const long = told(run(180));
+	assert.ok(typeof long === "number" && long > 2 && long < 80, String(long));
+	assert.equal(told(run(1.5)), hint(1));
+	assert.equal(told(run(0.5)), OLD);
+	assert.equal(told(run(12), { keepMinutes: 15 }), hint(6));
+	for (const [minutes, half] of [[1.5, 1], [12, 6], [20, 10]]) {
+		const history = run(minutes);
+		const cut = cutOf(history, NOW, { keepMinutes: half }) ?? 0;
+		assert.ok(cut > 1);
+		for (const { id, model } of history.filter(({ kind }) => kind === "pi.assistant")) assert.equal(id < cut, (model?.[0].timestamp ?? 0) < NOW - half * MINUTE, `${minutes}: ${id}`);
+	}
+	const flight = [...turns(1, 3), answers(7, 5), slide(8, 7)];
+	assert.equal(told(flight, { keepMinutes: 0 }), OLD, "only the round in flight");
+	// The age is that of the first round after the cut, not of the session.
+	assert.equal(told([asks(1, 90), answers(2, 90), asks(3, 8), ...rounds(4, 4, 2), slide(12, 3)]), hint(4));
+	assert.equal(nothingOf([], NOW), OLD);
 });
 
 test("noteOf: the turns and the files of the entries that left", () => {

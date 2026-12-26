@@ -242,6 +242,30 @@ test("an ignored ask: Roam's compaction lands, and the pin stays", async (t) => 
 	});
 });
 
+test("a prune in a run of 20 minutes: the number of the hint makes the slide land, without a new map or pin", async (t) => {
+	const x = await start(t, ["one", LARGE, callAnswer("steps_clock", { minutes: 20 }), MAP, PIN, callAnswer("acm_slide", {}), callAnswer("acm_slide", { keepMinutes: 10 }), work, "the end"]);
+	await on(x, async () => {
+		await x.say("KEEP this");
+		await x.say("THE QUESTION");
+		const said = (await x.results()).filter(({ toolName }) => toolName === "acm_slide").map((result) => [textOf(result), result.isError]);
+		const [slide, ...more] = await kinds(x, "acm.slide");
+		assert.deepEqual(said, [
+			['[acm] Nothing to slide with these numbers. acm_slide({"keepMinutes":10}) removes the rounds older than 10 min.', false],
+			[`[acm] Slide requested: the entries before ${slide?.head} leave the context after this round.`, false],
+		]);
+		assert.equal(more.length, 0);
+		assert.equal((await asks(x)).length, 1);
+		const [, question] = await kinds(x, "pi.harness.input");
+		const front = (requestsIn(x)[7]?.messages ?? []).map(plain);
+		assert.ok(front.some((text) => /^\[pinned:8 user\]\n[^]*KEEP this$/.test(text)));
+		assert.ok(front.some((text) => text.startsWith(`[carried:${question.id} user]`) && text.endsWith("THE QUESTION")));
+		const first = (await x.history()).find(({ id, kind }) => id > slide.id && kind === "pi.assistant");
+		assert.ok(first.model[0].usage.totalTokens < 0.4 * 128_000, String(first.model[0].usage.totalTokens));
+		assert.equal(await lastText(x), "the end");
+		whole(x);
+	});
+});
+
 test("a prune in a long run with 1 question: the results of the rounds that stay are whole", async (t) => {
 	const recent = callAnswer("acm_slide", { keepMinutes: 0.1 });
 	const x = await start(t, [LARGE, slow(8), work, MAP, PIN, callsAnswer([bash("seq 1 400")]), recent, "the end"]);

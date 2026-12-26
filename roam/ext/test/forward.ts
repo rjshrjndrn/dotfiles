@@ -22,7 +22,7 @@ export function forward(t: TestContext, times = 0) {
 	writeFileSync(join(plugin, "package.json"), JSON.stringify({ name: "steps", version: "0.1.0", private: true, type: "module", peerDependencies }));
 	writeFileSync(join(plugin, "worker.ts"), `import { readFileSync } from "node:fs";
 import { BACKGROUND_CONTEXT, contribute, defineFacet, plugin } from "@earendil-works/pi-roam/v1";
-import { CompactionTask, defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
+import { CompactionTask, defineExtension, GenerationTask, hook, wrapTool } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 const fill = defineTool({
 	name: "steps_fill", description: "x", direct: true, parameters: { type: "object", properties: {} },
@@ -40,6 +40,18 @@ const later = defineTool({
 		return { output: [{ type: "text", text: "later" }] };
 	},
 });
+// The time goes forward for the new answers and for acm_slide. Roam has its own clock, which a plugin cannot change.
+let ahead = 0;
+const clock = defineTool({
+	name: "steps_clock", description: "x", direct: true, parameters: { type: "object", properties: { minutes: { type: "number" } } },
+	execute: async ({ minutes }) => {
+		const { now } = Date;
+		ahead = minutes * 60_000;
+		Date.now = () => now.call(Date) + ahead;
+		return { output: [{ type: "text", text: "later" }] };
+	},
+});
+const slide = wrapTool({ name: "acm_slide" }, (base) => ({ ...base, execute: (args, api, context) => base.execute(args, { ...api, now: () => api.now() + ahead }, context) }));
 const beforeRequest = ({ messages }, api) => {
 	const lines = readFileSync(process.env.EXT_SPY, "utf8").trim().split("\\n").map((line) => JSON.parse(line));
 	const before = lines.filter(({ at, conversation }) => at === "request" && conversation === String(api.conversationId)).length - 1;
@@ -48,7 +60,7 @@ const beforeRequest = ({ messages }, api) => {
 	return { messages: [...messages.filter(({ role }) => role === "system"), ...Array(before).fill(answer), { role: "user", content: "go".padEnd(${times} * size), timestamp: 1 }] };
 };
 const beforeCompact = () => ({ kind: "summary", summary: "THE SUMMARY" });
-export default defineFacet((host, self) => { contribute(host, plugin("roamtui.steps").id("harness"), (own) => { harness = own.registry(SessionHarness); }); self.contribute(HarnessPlugins, [defineExtension({ name: plugin("roamtui.steps").id("steps"), tools: [fill, later], hooks: [hook(GenerationTask, { beforeRequest }), hook(CompactionTask, { beforeCompact })] })]); });
+export default defineFacet((host, self) => { contribute(host, plugin("roamtui.steps").id("harness"), (own) => { harness = own.registry(SessionHarness); }); self.contribute(HarnessPlugins, [defineExtension({ name: plugin("roamtui.steps").id("steps"), tools: [fill, later, clock], wraps: [slide], hooks: [hook(GenerationTask, { beforeRequest }), hook(CompactionTask, { beforeCompact })] })]); });
 `);
 	return plugin;
 }

@@ -9,16 +9,29 @@ import { library } from "./user.ts";
 type Keep = { keepMinutes?: number; keepMessages?: number };
 const isAnswer = ({ kind }: Entry) => kind === "pi.assistant";
 
+/** Where a round starts, from the present head. */
+function startsOf(history: readonly Entry[]) {
+	const present = history.findLast(({ head }) => head !== undefined)?.head ?? 0;
+	return history.filter((entry) => entry.id >= present && (isQuestion(entry) || isAnswer(entry)));
+}
+
 /** The new first entry of the context: the oldest start of a round in both windows. Nothing, if no entry before it would leave. */
 export function cutOf(history: readonly Entry[], now: number, { keepMinutes = 30, keepMessages = 10 }: Keep) {
-	const present = history.findLast(({ head }) => head !== undefined)?.head ?? 0;
-	const starts = history.filter((entry) => entry.id >= present && (isQuestion(entry) || isAnswer(entry)));
+	const starts = startsOf(history);
 	const turn = starts.filter(isQuestion).at(-keepMessages)?.id ?? 0;
 	const since = now - keepMinutes * 60_000;
 	const recent = starts.find(({ id, model }) => id >= turn && (model?.[0]?.timestamp ?? 0) >= since);
 	// The round in flight stays: its calls have no results yet.
 	const cut = Math.min(recent?.id ?? Infinity, starts.findLast(isAnswer)?.id ?? 0);
 	return cut > (starts[0]?.id ?? Infinity) ? cut : undefined;
+}
+
+/** The result without a cut. It gives a number only if that number gives a cut: half the time since the oldest round. */
+export function nothingOf(history: readonly Entry[], now: number) {
+	const age = now - (startsOf(history)[0]?.model?.[0]?.timestamp ?? now);
+	const keepMinutes = Math.max(1, Math.round(age / 120_000));
+	const hint = cutOf(history, now, { keepMinutes }) ? ` acm_slide({"keepMinutes":${keepMinutes}}) removes the rounds older than ${keepMinutes} min.` : "";
+	return `[acm] Nothing to slide with these numbers.${hint}`;
 }
 
 /** What the model sees in place of the entries before `head`: the newest 30 questions, the newest 20 files, and how many there are. */
@@ -60,7 +73,7 @@ export const slide = () =>
 			const first = missing(history);
 			if (first) return say(`[acm] Slide refused. Call ${first} first.`, true);
 			const head = cutOf(history, api.now(), keep);
-			if (head === undefined) return say("[acm] Nothing to slide with these numbers.");
+			if (head === undefined) return say(nothingOf(history, api.now()));
 			const model = [{ role: "user", content: [{ type: "text", text: noteOf(history, head, extractToolCallPaths) }], timestamp: api.now() }];
 			// As in pi, the old results that stay become stubs, but not those of the newest question.
 			const data = { call: api.callId, clearBefore: Math.max(head, history.findLast(isQuestion)?.id ?? 0) };
