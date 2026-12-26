@@ -35,7 +35,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 ## Good to know
 
 - **Another client moves the session:** the program ends. In a lost connection it stays, and shows the new branch.
-- **Alt+Up** takes your queued messages, and those that a Stop took out of the queue, back to the editor: also those from the web page. A message of an extension stays on Roam. If Roam does not answer, the program keeps a copy, and prints it if you quit.
+- **Alt+Up** takes your queued messages, and those that a Stop took out of the queue, back to the editor: also those from the web page. A message of an extension stays on Roam. If Roam does not answer, the program keeps a copy, and prints it if you quit. If no list of Roam has the message then, it comes to the editor with a warning. If Roam lists it later, the program takes it from there, so it does not come 2 times. After a new start the program does not know this, and it can come again.
 - **Lost connection:** found in 45 s. The program attaches again, and ends only if Roam refuses you. Menus close; the editor text stays. After a command without an answer, a notice tells you to look if Roam did it.
 - **Messages that Roam did not confirm** come back before your draft. They can still come late: look first. The first Enter shows a notice; the next Enter sends them. Before that, you cannot change the session.
 - **Compaction:** the screen keeps all messages; the model gets a summary. Without a run, Esc cancels it for all, also one of another person. The percent in the footer is old until the next answer.
