@@ -323,3 +323,184 @@ test("acm: each cut is between 2 characters, and all parts together are the orig
 	const limit = (acm("test", { cacheTools: [], cacheMinChars: 2, previewChars: 1 }).tools?.[0].parameters as { properties: { limit: { minimum: number } } }).properties.limit;
 	assert.equal(limit.minimum, 2, "1 could give an empty part for ever");
 });
+
+/** A script of the model that pins the first message of the user with KEEP, if a message has GO-PIN. */
+const PIN = callAnswer("codemode", {
+	code: `const map = String(await tools.acm_map({}));
+if (!/^\\d+ \\| user \\| .*GO-PIN/m.test(map)) return "no pin";
+return await tools.acm_pin({ ids: [Number(map.match(/^(\\d+) \\| user \\| .*KEEP/m)[1])], action: "pin" });`,
+});
+/** How many pins of `id` a request shows at its front, and if it has the note. */
+const front = ({ messages }: { messages: Parameters<typeof textOf>[0][] }) => {
+	const texts = messages.map(textOf);
+	return { notes: texts.filter((text) => text.startsWith("<acm-context>\n")).length, pins: texts.filter((text) => text.startsWith("[pinned:")) };
+};
+const pinsIn = async (x: Pick<Roam, "history">, key?: string) => (await x.history(key)).filter(({ kind }) => kind === "roamtui.ext.acm.pin");
+/** The first request after `work`. */
+async function next(x: Roam, work: () => Promise<unknown>) {
+	const before = x.requests().length;
+	await work();
+	return x.requests()[before] ?? assert.fail("no request");
+}
+async function compact(x: Roam) {
+	const count = async () => (await x.history()).filter(({ kind }) => kind === "pi.compaction").length;
+	const before = await count();
+	await x.say("long ".repeat(20_000));
+	await x.link.branch(x.link.main()).compact(); // `x.link.compact` means the branch of the start
+	await until("the compaction", async () => (await count()) > before);
+}
+const move = async (x: Roam, from: string, at: number) => {
+	const key = await x.link.tree.move({ from, at });
+	await until("the move", () => x.link.main() === key);
+};
+
+test("acm_pin: a pin stays after a compaction, after a restart, and on its branch only", async () => {
+	const x = await open(["one", PIN, "two"], [EXT, TREE]);
+	try {
+		await x.say("KEEP this");
+		const early = (await x.history()).at(-1).id;
+		const kept = (await x.history()).find(({ model }) => JSON.stringify(model ?? "").includes("KEEP"));
+		assert.deepEqual(front(await next(x, () => x.say("GO-PIN"))), { notes: 1, pins: [] }, "the message is in the context");
+		const [pin] = await pinsIn(x);
+		assert.deepEqual(pin.data, { add: [{ id: kept.id, at: kept.model[0].timestamp }] });
+		assert.equal(pin.model, undefined);
+
+		await compact(x);
+		const pins = [`[pinned:${kept.id} user]\n${kept.model[0].content.map(({ text }: { text: string }) => text).join("\n")}`];
+		const compacted = await next(x, () => x.say("three"));
+		assert.deepEqual(front(compacted), { notes: 1, pins });
+		const names = compacted.messages.slice(0, 4).map((message) => textOf(message).slice(0, 8));
+		assert.deepEqual(names.slice(1), ["<acm-con", "[pinned:", textOf(compacted.messages[3]).slice(0, 8)]);
+		assert.match(textOf(compacted.messages[3]), /<summary>/);
+
+		const worker = x.worker();
+		process.kill(worker);
+		await until("the end of the worker", () => !x.alive(worker));
+		const restarted = await next(x, () => x.say("after a stop of the worker"));
+		assert.deepEqual(front(restarted), { notes: 1, pins });
+		const bytes = ({ messages }: { messages: object[] }) => messages.map((message) => JSON.stringify(message));
+		assert.deepEqual(bytes(restarted).slice(0, 4), bytes(compacted).slice(0, 4));
+
+		const main = x.link.main();
+		const late = (await x.history()).at(-1).id;
+		await move(x, main, early);
+		await compact(x);
+		assert.deepEqual(front(await next(x, () => x.say("on the branch"))), { notes: 1, pins: [] });
+		assert.deepEqual(await pinsIn(x), []);
+		await move(x, main, late);
+		assert.deepEqual(front(await next(x, () => x.say("back"))), { notes: 1, pins });
+		assert.equal(x.log(), "");
+	} finally {
+		await x.close();
+	}
+});
+
+test("acm_pin: a pin stays after a handoff; a subagent has the note and no pin", async () => {
+	const x = await open([PIN, "one", callAnswer("handoff", { text: "THE HANDOFF" }), "two"]);
+	try {
+		await x.say("KEEP this GO-PIN");
+		await x.say("hand it off");
+		const [first] = x.requests().filter(({ messages }) => messages.some((message) => textOf(message) === "THE HANDOFF"));
+		const [{ data }] = await pinsIn(x);
+		const { notes, pins } = front(first);
+		assert.deepEqual([notes, pins.length], [1, 1]);
+		assert.match(pins[0], new RegExp(`^\\[pinned:${data.add[0].id} user\\]\\n[^]*KEEP this GO-PIN`));
+		assert.ok(textOf(first.messages[1]).startsWith("<acm-context>") && textOf(first.messages[2]) === pins[0]);
+	} finally {
+		await x.close();
+	}
+	const y = await open([PIN, callAnswer("codemode", { code: `try { ${SPAWN} } catch { return "a subagent starts no other one"; }` }), "done"]);
+	try {
+		await y.say("KEEP this GO-PIN");
+		const main = y.link.main();
+		const child = y.requests().filter(({ conversation }) => conversation !== main);
+		assert.ok(child.length > 0);
+		for (const request of child) assert.deepEqual(front(request), { notes: 1, pins: [] });
+		assert.deepEqual([(await pinsIn(y)).length, (await pinsIn(y, child[0].conversation)).length], [1, 0]);
+	} finally {
+		await y.close();
+	}
+});
+
+test("acm_map: its rows are the request", async () => {
+	const x = await open(["one", PIN, callAnswer("acm_map", {}), "done"]);
+	try {
+		await x.say("KEEP this GO-PIN");
+		await x.say("map");
+		const maps = async () => (await x.results()).filter(({ toolName }) => toolName === "acm_map");
+		const before = (await maps()).length;
+		await compact(x);
+		await x.say("again");
+		await x.say("map again");
+		const all = await maps();
+		assert.ok(all.length > before, "a map after the compaction");
+		for (const map of [all[0], all.at(-1)]) {
+			const call = x.requests().findIndex(({ messages }) => messages.some(({ toolCallId }) => toolCallId === map.toolCallId));
+			const { messages } = x.requests()[call - 1];
+			const [line, ...rows] = textOf(map).split("\n");
+			const stored = (await x.history()).filter(({ model }) => model?.[0]);
+			const [{ data }] = await pinsIn(x);
+			const pin = data.add[0].id;
+			let pins = 0;
+			const expected = messages.map((message) => {
+				const same = stored.filter(({ model: [one] }) => one.role === message.role && one.timestamp === message.timestamp && one.toolCallId === message.toolCallId);
+				const front = Number(textOf(message).match(/^\[pinned:(\d+) /)?.[1] ?? 0);
+				const id = front || (same.length > 0 ? same[0].id : "-");
+				assert.ok(front || same.length < 2, "1 entry for each message");
+				if (id === pin) pins++;
+				const say = (part: { name?: string; arguments?: object; text?: string }) => part.text ?? `call ${part.name} ${JSON.stringify(part.arguments)}`;
+				const text = (typeof message.content === "string" ? message.content : message.content.map(say).join("\n")).replace(/<sender [^>]*\/>/, "").replace(/\s+/g, " ").trim().slice(0, 80);
+				return [id, message.toolName ?? message.role, ...(id === pin ? ["pin"] : []), text].join(" | ");
+			});
+			assert.deepEqual(rows, expected);
+			assert.equal(pins, 1);
+			assert.match(line, /^Context: \d+k of 128k \(\d+ %\)\. Pins: 1\. Cleared: 0\. Slide: none\.$/);
+		}
+		assert.match(textOf(all.at(-1)), /^\d+ \| user \| pin \| \[pinned:\d+ user\] /m);
+	} finally {
+		await x.close();
+	}
+});
+
+test("acm_pin: only entries with a message on this branch; an unknown id is named", async () => {
+	const every = Array.from({ length: 150 }, (_, n) => n + 1);
+	const x = await open(["one", callAnswer("acm_pin", { ids: every, action: "pin" }), callAnswer("acm_pin", { ids: [99998, 99999], action: "pin" }), "end"], [EXT, TREE]);
+	/** What the last call with all ids said, and the ids with a message before it. */
+	const check = async () => {
+		const history = await x.history();
+		const said = (await x.results()).filter(({ toolName }) => toolName === "acm_pin");
+		const [all, none] = said.slice(-2);
+		const good = history.filter(({ id, model }) => model?.[0] && id < Math.min(all.id, 151)).map(({ id }) => id);
+		const [, pinned, unknown] = textOf(all).match(/^\[acm\] Pinned: ([\d, ]+)\. No message on this branch: ([\d, ]+)\.$/) ?? assert.fail(textOf(all));
+		assert.deepEqual(pinned.split(", ").map(Number), good);
+		assert.deepEqual(unknown.split(", ").map(Number), every.filter((id) => !good.includes(id)));
+		assert.equal(all.isError, false);
+		assert.deepEqual([textOf(none), none.isError], ["[acm] No message on this branch: 99998, 99999.", true]);
+		assert.equal((await pinsIn(x)).length, 1, "a call without a good id writes nothing");
+		return good;
+	};
+	try {
+		await x.say("first");
+		const early = (await x.history()).at(-1).id;
+		await x.say("second");
+		const good = await check();
+		await move(x, x.link.main(), early);
+		await x.say("on the new branch");
+		const other = await check();
+		assert.ok(good.some((id) => id > early) && good.filter((id) => id > early).every((id) => !other.includes(id)));
+	} finally {
+		await x.close();
+	}
+	const y = await open([callsAnswer([{ tool: "acm_pin", args: { ids: every, action: "pin" } }, { tool: "acm_pin", args: { ids: every, action: "unpin" } }, { tool: "acm_map", args: {} }]), callAnswer("acm_map", {}), "end"]);
+	try {
+		await y.say("first");
+		const [pin, unpin] = await pinsIn(y);
+		// The second call can also name the result of the first one, which is a message by then.
+		assert.ok(pin.data.add.length > 0 && pin.data.add.every(({ id }: { id: number }) => unpin.data.del.includes(id)));
+		assert.ok(unpin.id > pin.id, "2 calls of 1 message go in their order");
+		assert.match(textOf((await y.results()).at(-1)), /Pins: 0\./);
+		assert.match(textOf((await y.results())[1]), /^\[acm\] Unpinned: /);
+	} finally {
+		await y.close();
+	}
+});

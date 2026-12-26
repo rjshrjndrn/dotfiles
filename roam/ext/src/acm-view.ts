@@ -101,3 +101,17 @@ export function view(messages: readonly Message[], state: State, limits?: Limits
 	rows.splice(first === -1 ? rows.length : first, 0, ...(limits ? [{ message: byUser(note(state.briefing), 0) }] : []), ...away);
 	return rows;
 }
+
+/** The text of `acm_map`. `window`: the most tokens of the model. */
+export function mapText(rows: readonly Row[], window?: number, slide?: number) {
+	const used = rows.findLast(({ message }) => message.role === "assistant")?.message as { usage?: { totalTokens: number } } | undefined;
+	const tokens = used?.usage?.totalTokens;
+	const k = (count: number) => `${Math.round(count / 1000)}k`;
+	const size = tokens && window ? `${k(tokens)} of ${k(window)} (${Math.round((100 * tokens) / window)} %)` : "unknown";
+	// Roam's tag with the name of the person is longer than a row.
+	const text = (message: Message) => textIn(message).replace(/<sender [^>]*\/>/, "").replace(/\s+/g, " ").trim();
+	const lines = rows.map(({ message, id, pin }) => ({ id, pin, name: nameOf(message), text: text(message) }));
+	const cleared = lines.filter(({ text }) => /^\[(cleared|compacted): /.test(text)).length;
+	const start = `Context: ${size}. Pins: ${lines.filter(({ pin }) => pin).length}. Cleared: ${cleared}. Slide: ${slide ? `before ${slide}` : "none"}.`;
+	return [start, ...lines.map(({ id, pin, name, text }) => [id ?? "-", name, ...(pin ? ["pin"] : []), text.slice(0, border(text, 80))].join(" | "))].join("\n");
+}

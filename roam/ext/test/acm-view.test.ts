@@ -1,7 +1,7 @@
 // The view of acm as a table: entries and messages in, the request out. No server.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Entry, fold, type Limits, type Message, type State, view } from "../src/acm-view.ts";
+import { type Entry, fold, type Limits, mapText, type Message, type State, view } from "../src/acm-view.ts";
 import { textOf } from "./open.ts";
 
 const LIMITS: Limits = { cacheTools: ["bash"], cacheMinChars: 100, previewChars: 10 };
@@ -117,4 +117,19 @@ test("view: the note has the briefing; without limits there is no note and no cu
 	assert.equal(texts(view(messages, stateOf(history), LIMITS))[1], NOTE.replace("</acm", "- a note\n- b\n</acm"));
 	assert.match(texts(view(messages, stateOf(history), LIMITS))[3], /^x{10}\n\[acm: /);
 	assert.deepEqual(texts(view(messages, stateOf(history))), ["SYSTEM", "[pinned:2 user]\nold", "x".repeat(300)]);
+});
+
+test("mapText: line 1, then 1 row for each message", () => {
+	const messages = [system, user(2, `<sender kind="person" person="${"0".repeat(80)}" name="A"/>q\n  two`), answer(3, "a", 1000), answer(4, [{ type: "toolCall", id: "c", name: "bash", arguments: { command: "ls" } }], 81_400), result(5, "c", `${"y".repeat(79)}\u{1f600}`), result(6, "d", "[cleared: bash | id 9]")];
+	const history = [entry(1, user(1, "p")), ...messages.slice(1).map((message, n) => entry(n + 2, message)), pin(9, { add: [{ id: 1, at: 1 }, { id: 2, at: 2 }] })];
+	const rows = view(messages, stateOf(history));
+	assert.equal(mapText(rows, 200_000, 120), `Context: 81k of 200k (41 %). Pins: 2. Cleared: 1. Slide: before 120.
+- | system | SYSTEM
+1 | user | pin | [pinned:1 user] p
+2 | user | pin | q two
+3 | assistant | a
+4 | assistant | call bash {"command":"ls"}
+5 | bash | ${"y".repeat(79)}
+6 | bash | [cleared: bash | id 9]`);
+	assert.match(mapText(rows.slice(0, 3)), /^Context: unknown\. Pins: 2\. Cleared: 0\. Slide: none\.\n/);
 });
