@@ -163,7 +163,7 @@ test("view: a request that has no slide entry for a requested slide tells it", (
 	assert.equal(last(REQUESTED, [slide(4, 2, "c2-0")]), REQUESTED);
 	assert.equal(last(REQUESTED, [slide(4, 2, "other")]), DROPPED);
 	assert.equal(last(REQUESTED, [], "read"), REQUESTED);
-	for (const text of ["[acm] Slide refused. Call acm_map first.", "[acm] Nothing to slide. Give a smaller keepMinutes."]) assert.equal(last(text), text);
+	for (const text of ["[acm] Slide refused. Call acm_map first.", "[acm] Nothing to slide with these numbers."]) assert.equal(last(text), text);
 });
 
 /**
@@ -330,7 +330,7 @@ test("acm_slide: nothing to slide: a text and no entry", async (t) => {
 	const x = await start(t, [callAnswer("acm_slide", {}), "end"]);
 	try {
 		await x.say("question");
-		assert.deepEqual((await x.results()).map((result) => [textOf(result), result.isError]), [["[acm] Nothing to slide. Give a smaller keepMinutes.", false]]);
+		assert.deepEqual((await x.results()).map((result) => [textOf(result), result.isError]), [["[acm] Nothing to slide with these numbers.", false]]);
 		assert.deepEqual(await cuts(x), []);
 	} finally {
 		await x.close();

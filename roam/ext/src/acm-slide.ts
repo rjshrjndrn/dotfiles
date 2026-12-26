@@ -49,7 +49,7 @@ export const slide = () =>
 		name: "acm_slide",
 		description:
 			"Remove the old part of this conversation from the context after this round. Your pins and the last question stay. " +
-			"Keeps the last 30 minutes and the last 10 messages of the user; give smaller numbers to remove more.",
+			"Keeps the rounds that are in both windows: the last 30 minutes and the last 10 questions of the user. Smaller numbers remove more.",
 		direct: true,
 		callers: ["model"],
 		executionMode: "sequential",
@@ -62,7 +62,7 @@ export const slide = () =>
 			const first = missing(history);
 			if (first) return say(`[acm] Slide refused. Call ${first} first.`, true);
 			const head = cutOf(history, api.now(), keep);
-			if (head === undefined) return say("[acm] Nothing to slide. Give a smaller keepMinutes.");
+			if (head === undefined) return say("[acm] Nothing to slide with these numbers.");
 			const model = [{ role: "user", content: [{ type: "text", text: noteOf(history, head, extractToolCallPaths) }], timestamp: api.now() }];
 			// As in pi, the old results that stay become stubs, but not those of the newest question.
 			const data = { call: api.callId, clearBefore: Math.max(head, history.findLast(isQuestion)?.id ?? 0) };
