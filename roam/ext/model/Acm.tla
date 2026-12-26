@@ -17,7 +17,8 @@
 (*    an equal head lands. Roam sets both queue modes to "all".            *)
 (*  - submissions.js:174: a known requestId writes nothing, also when Stop *)
 (*    withdrew the first one. Each conversation has its own ids.           *)
-(*  - submissions.js:190: an entry with only `data` lands at once.         *)
+(*  - submissions.js:190: an entry with only `data` lands at once, but it  *)
+(*    waits if a reset waits (no actor here sends such a reset).           *)
 (*  - generation.js:1060: the reset of a handoff lands before the queue.   *)
 (*  - generation.js:948: onYield continues only if no input waits.         *)
 (*  - generation.js:652: afterResponse runs before the answer is stored.   *)
@@ -32,44 +33,49 @@
 (*  - roam/tree/worker.ts: a move makes a new conversation. It needs an    *)
 (*    idle session and an empty queue.                                     *)
 (*                                                                         *)
-(* Rules (SPEC.md)                                                         *)
+(* Rules                                                                   *)
 (*  PinVisible  - each request shows each live pin 1 time.                 *)
 (*  PinExact    - a pin shows a message of this branch, no head marker of  *)
 (*                acm.                                                     *)
 (*  PairOK      - no result without its call in a request.                 *)
-(*  GateOrder   - with an open ask, a slide has a map and a model pin.     *)
-(*  KeepCurrent - each request has the newest human question. A slide      *)
-(*                keeps the round before it. No head moves back.           *)
+(*  GateOrder   - with an open ask, a slide has a map and a pin.           *)
+(*  KeepCurrent - each request has the newest human question 1 time. A     *)
+(*                slide keeps the round before it. No head moves back.     *)
+(*  SummaryKept - a summary of Roam that a slide replaced                  *)
+(*                is in each request 1 time.                               *)
 (*  TrueReport  - no request shows a false text about a slide.             *)
 (*  OnePrune    - 1 ask at most for each `key`.                            *)
 (*  AskBound    - asks of 1 question <= 1 + its slides that helped.        *)
-(*  SummaryKept - a summary of Roam that a slide cut off stays visible     *)
-(*                (DECISIONS.md 2; not in the list of SPEC.md).            *)
 (*  Lands       - a requested slide lands, or a request tells the model,   *)
 (*                or the result left the context.                          *)
 (*  Asks        - above the limit, each new `key` gets its ask. A stopped  *)
 (*                or failed session waits for the user.                    *)
 (*  Compacts    - at Roam's own limit, its compaction lands.               *)
 (*                                                                         *)
-(* The design in SPEC.md [S], a bug [B], a proposal [P]                    *)
-(*  Pins    "hook"      [S] the view adds them                             *)
+(* Choices: the design [D], a rule of its first version that failed [F],   *)
+(* a bug [B]. Acm-design* has each [D]. Each Acm-fault* and Acm-bug* has 1 *)
+(* other choice, so it shows why the design has the [D].                   *)
+(*  Pins    "hook"      [D] the view adds them                             *)
 (*          "slide"     [B] their text is in the slide entry               *)
-(*  Say     "requested" [S]   "slid" [B] the result of acm_slide           *)
-(*  Arm     "entries"   [S]   "memory" [B] where "asked" is                *)
-(*  Answer  "real"      [S] an answer that Stop or an error cut is none    *)
+(*  Say     "requested" [D]   "slid" [B] the result of acm_slide           *)
+(*  Arm     "entries"   [D]   "memory" [B] where "asked" is                *)
+(*  Answer  "real"      [D] an answer that Stop or an error cut is none    *)
 (*          "any"       [B] it counts, with its usage of 0                 *)
-(*  Block   FALSE       [S]   TRUE [B] beforeCompact declines              *)
-(*  Key     "largest"   [S] a newer slide always hides the question        *)
+(*  Block   FALSE       [D]   TRUE [B] beforeCompact declines              *)
+(*  Key     "good"      [D] only a slide that helped hides the question    *)
+(*          "largest"   [F] a newer slide always hides it                  *)
 (*          "each"      [B] the same, without the test of its first answer *)
-(*          "good"      [P] only a slide that helped hides it              *)
-(*  Drop    "later"     [S] the dropped text needs a later answer          *)
-(*          "now"       [P] each request has it                            *)
-(*  DropOf  "all"       [S] each acm_slide result without an entry         *)
-(*          "requested" [P] only a "requested" one                         *)
-(*  Once    "rest"      [S] a pin is hidden only by the rest               *)
-(*          "seen"      [P] also by the head marker                        *)
-(*  Keep    "tool"      [S] acm_slide pins the question and the summary    *)
-(*          "view"      [P] the view shows them, no pin is written         *)
+(*  Drop    "now"       [D] each request has the dropped text              *)
+(*          "later"     [F] the dropped text needs a later answer          *)
+(*  DropOf  "requested" [D] only a "requested" result can be dropped       *)
+(*          "all"       [F] each acm_slide result without an entry         *)
+(*  Once    "seen"      [D] the rest or the head marker hides a pin        *)
+(*          "rest"      [F] only the rest hides it                         *)
+(*  Keep    "view"      [D] the view carries the question and the summary  *)
+(*          "tool"      [F] acm_slide pins them                            *)
+(*                                                                         *)
+(* Not in the model: /fork, acm_clear, subagents, follow-up messages, the  *)
+(* real windows and sizes, the order and the bytes of the request.         *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 CONSTANTS Pins, Say, Arm, Answer, Block, Key, Drop, DropOf, Once, Keep,
@@ -198,13 +204,13 @@ define
   PairOK == Sent => \A r \in Rest(hist) : hist[r].k = "result" => (hist[r].c \div 10) \in Rest(hist)
   GateOrder == Sent => \A i \in Of(hist, {"slide"}) : \A r \in Of(hist, {"result"}) :
                  hist[r].c = hist[i].c => Gate(SubSeq(hist, 1, r - 1))
-  Current == Sent => Times(hist, Question(hist)) >= 1
+  Current == Sent => Times(hist, Question(hist)) = 1
   RoundStays == (Sent /\ Marker(hist) # 0 /\ hist[Marker(hist)].k = "slide")
                    => LET a == Newest(Answers(hist, "real")) IN hist[a].n > 0 => a \in Rest(hist)
   Forward == Sent => \A a, b \in Of(hist, Heads) : a < b => hist[a].n <= hist[b].n
   KeepCurrent == Current /\ RoundStays /\ Forward
   TrueReport == Sent => \A r \in Rest(hist) : hist[r].k = "result" => True(hist, r)
-  SummaryKept == Sent => \A c \in CutSummary(hist) : Times(hist, c) >= 1
+  SummaryKept == Sent => \A c \in CutSummary(hist) : Times(hist, c) = 1
   OnePrune == Sent => \A a, b \in Of(hist, {"ask"}) : a # b => hist[a].n # hist[b].n
   Scope(q) == {i \in DOMAIN hist : i > q /\ \A x \in Of(hist, {"human"}) : ~(q < x /\ x <= i)}
   Count(q) == Cardinality(Scope(q) \cap Of(hist, {"ask"}))
@@ -392,7 +398,7 @@ X: while TRUE do
    end while;
 end process;
 end algorithm *)
-\* BEGIN TRANSLATION (chksum(pcal) = "9f2f1b2c" /\ chksum(tla) = "8c53566d")
+\* BEGIN TRANSLATION (chksum(pcal) = "b2a5f99" /\ chksum(tla) = "3d98bbfb")
 VARIABLES hist, inbox, reqs, asked, at, got, usage, key, calls, j, cut, auto, 
           stop, quiet, rounds, pins, full, users, stops, crashes, errs, moves, 
           comps
@@ -410,13 +416,13 @@ PinExact == Sent => \A p \in Live(hist) : hist[p].k \in {"human", "typed", "answ
 PairOK == Sent => \A r \in Rest(hist) : hist[r].k = "result" => (hist[r].c \div 10) \in Rest(hist)
 GateOrder == Sent => \A i \in Of(hist, {"slide"}) : \A r \in Of(hist, {"result"}) :
                hist[r].c = hist[i].c => Gate(SubSeq(hist, 1, r - 1))
-Current == Sent => Times(hist, Question(hist)) >= 1
+Current == Sent => Times(hist, Question(hist)) = 1
 RoundStays == (Sent /\ Marker(hist) # 0 /\ hist[Marker(hist)].k = "slide")
                  => LET a == Newest(Answers(hist, "real")) IN hist[a].n > 0 => a \in Rest(hist)
 Forward == Sent => \A a, b \in Of(hist, Heads) : a < b => hist[a].n <= hist[b].n
 KeepCurrent == Current /\ RoundStays /\ Forward
 TrueReport == Sent => \A r \in Rest(hist) : hist[r].k = "result" => True(hist, r)
-SummaryKept == Sent => \A c \in CutSummary(hist) : Times(hist, c) >= 1
+SummaryKept == Sent => \A c \in CutSummary(hist) : Times(hist, c) = 1
 OnePrune == Sent => \A a, b \in Of(hist, {"ask"}) : a # b => hist[a].n # hist[b].n
 Scope(q) == {i \in DOMAIN hist : i > q /\ \A x \in Of(hist, {"human"}) : ~(q < x /\ x <= i)}
 Count(q) == Cardinality(Scope(q) \cap Of(hist, {"ask"}))
