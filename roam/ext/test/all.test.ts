@@ -9,7 +9,7 @@ import { TREE } from "../../tui/test/fixture.ts";
 import { copyOfExt, open, textOf, until } from "./open.ts";
 import { PROVE, secretsOf, sha } from "./secrets.ts";
 
-const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read", sec: undefined, lsp: undefined, "web-fetch": undefined };
+const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_read", sec: undefined, lsp: undefined, "web-fetch": undefined, prediction: undefined };
 const LSP_SERVER = fileURLToPath(new URL("./lsp-server.mjs", import.meta.url));
 const CUT = 300; // The characters of 1 message of lsp.
 type Port = keyof typeof PORTS;
@@ -58,6 +58,7 @@ async function works(t: TestContext, more: string[], off: Port[] = []) {
 		for (const { tools } of requests) assert.equal(JSON.stringify(tools), JSON.stringify(first.tools), "the same tools in the same order");
 		// The last request: at a high load, Roam can send the first one before its worker has the skill list.
 		assert.equal(JSON.stringify(requests.at(-1)?.messages).includes("1 skill is hidden"), has("skill-filter"));
+		assert.equal(JSON.stringify(requests.at(-1)?.messages).includes("<next>X</next>"), has("prediction"));
 		const results = requests.at(-1)?.messages.filter(({ role }) => role === "toolResult") ?? [];
 		const text = (name: string) => textOf(results.find(({ toolName }) => toolName === name));
 		assert.equal(text("bash").length < 2000, has("acm"));

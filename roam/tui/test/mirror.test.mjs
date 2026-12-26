@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clean, historyEnd, messagesOf } from "../src/mirror.mjs";
+import { clean, historyEnd, messagesOf, nextOf } from "../src/mirror.mjs";
 
 const text = (t) => ({ type: "text", text: t });
 const input = (id, said) => ({
@@ -20,6 +20,27 @@ test("mirror: assistant and tool result entries stay whole", () => {
 	assert.deepEqual(messagesOf({ id: 2, kind: "pi.assistant", model: [answer] }), [answer]);
 	const result = { role: "toolResult", toolCallId: "t1", toolName: "bash", content: [text("a\nb")], isError: false, timestamp: 7 };
 	assert.deepEqual(messagesOf({ id: 3, kind: "pi.tool-result", model: [result] }), [result]);
+});
+test("mirror: the <next> line at the end of an answer is not in the chat, and is the text for the editor", () => {
+	const call = { type: "toolCall", id: "t1", name: "bash", arguments: { command: "echo '<next>x</next>'" } };
+	const cases = [
+		[[text("Done.\n\n<next>run the tests</next>\n")], [text("Done.")], "run the tests"],
+		[[text("a <next>x</next>"), { type: "thinking", thinking: "t" }], [text("a"), { type: "thinking", thinking: "t" }], "x"],
+		[[text("one <next>1</next>"), text("two\x1b[2J <next>g\u202eo\x1b[2J</next>")], [text("one <next>1</next>"), text("two")], "go"],
+		[[text("Done. <next></next>")], [text("Done.")], undefined], // no guess
+		[[text("The tag <next>x</next> is in the text.")], undefined, undefined],
+		[[text("Done. <next>cut")], undefined, undefined],
+		[[call], undefined, undefined],
+		[[], undefined, undefined],
+	];
+	for (const [content, want = content, next] of cases) {
+		const entry = { id: 2, kind: "pi.assistant", model: [assistant(content)] };
+		assert.deepEqual([messagesOf(entry)[0].content, nextOf(entry)], [want, next]);
+	}
+	const words = [text("see <next>x</next>")];
+	const said = { id: 1, kind: "pi.user", model: [{ role: "user", content: words }] };
+	assert.deepEqual([messagesOf(said)[0].content, nextOf(said)], [words, undefined]);
+	for (const entry of [chatEntry("a <next>x</next>"), { id: 1, kind: "x.unknown" }]) assert.equal(nextOf(entry), undefined);
 });
 test("mirror: an image reference becomes a label, because the terminal has no bytes", () => {
 	const entry = { id: 4, kind: "pi.user", model: [{ role: "user", content: [{ type: "image", ref: 1 }], timestamp: 1 }] };

@@ -160,7 +160,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	const onStart = ({ reason }, ctx) => {
 		ui.addAutocompleteProvider((own) => roamNames(own, { ask, take }));
 		ui.setEditorComponent((tui, theme, keybindings) => {
-			editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does, paste });
+			editor = new RoamEditor(tui, theme, keybindings, { notice, back, held, shut: () => agent.shut, typed, does, paste, next: () => agent.next });
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())

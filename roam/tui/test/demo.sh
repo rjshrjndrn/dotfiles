@@ -229,6 +229,10 @@ tm_end
 network
 
 start; see "start again" "SEVEN: the last answer."
+until_ok typed 'run the tests'; result $? "the next message is in the editor" 20; hasnt "<next>"; result $? "its tag is not in the chat" 20
+tm capture-pane -p -e -t demo | grep -qE $'r\e\\[(0;)?2mun the tests'; result $? "it is grey, and its first letter is under the cursor" 20
+key Tab; key ' now'; until_ok typed 'run the tests now'; result $? "Tab takes it" 20
+key C-c; gone "it does not come again for this answer" "run the tests"
 key 'not sent yet'; until_ok typed 'not sent yet'
 kill -HUP "$server"
 see "a refusal of Roam: the program ends" "EXIT 1"

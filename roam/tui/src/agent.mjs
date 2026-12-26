@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ANSWER_MS, inTime } from "./connection.mjs";
 import { apply, CHANGES, EXTENSION, NO_LINK, SESSION } from "./deny.mjs";
 import { once, partsOf } from "./mentions.mjs";
-import { clean, messagesOf } from "./mirror.mjs";
+import { clean, messagesOf, nextOf } from "./mirror.mjs";
 import { COMPACTS, Pump } from "./pump.mjs";
 
 export const noModel = () => {
@@ -266,6 +266,11 @@ export class RoamAgent {
 	/** The id of the compaction that Esc cancels; undefined in a run, which Esc stops. */
 	get compaction() {
 		if (!this.state.isStreaming) return this.#views.get(this.#key)?.docs["pi.live"]?.compactions?.[0]?.taskId;
+	}
+	/** The next message that the answer offers: only while that answer is the last entry of the branch, and nothing runs. */
+	get next() {
+		const entry = this.shut || this.state.isStreaming ? undefined : this.#views.get(this.#key)?.entries.at(-1);
+		return entry && { id: entry.id, text: nextOf(entry) };
 	}
 	/** Roam's answer tells nothing. The end comes from the view. */
 	cancelCompaction(task) {

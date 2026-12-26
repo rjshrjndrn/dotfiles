@@ -95,7 +95,7 @@ if (import.meta.main) {
 	const plugins = process.argv.includes("tree") ? [TREE] : [];
 	const script = [
 		...["ONE: the **first** answer.", "TWO: the second answer.", "THREE: the third answer.", slowTool],
-		...["FIVE: an answer after the stop.", slowTool, "SEVEN: the last answer."],
+		...["FIVE: an answer after the stop.", slowTool, "SEVEN: the last answer.\n<next>run the tests</next>"],
 	];
 	const roam = await startRoam(script, { plugins, compactMs: Number(process.env.COMPACT_MS ?? 0) });
 	const { url, session, dataDir } = roam;

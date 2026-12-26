@@ -1,7 +1,11 @@
 // Roam entries -> pi messages. Pure: no I/O, no pi, no socket.
 import { inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
+import { createRequire } from "node:module";
 import { SUMMARY } from "../../tree/contract.ts";
+
+// Not `import`: the user's folder has no "type" in its package.json, and Node then writes a warning at each start.
+const { extractNext } = createRequire(import.meta.url)("../../../pi/.pi/agent/omp-lib/prediction.ts");
 
 // Text of a session comes from other people and agents. pi's components send control sequences on to the terminal,
 // so they go here: whole strings (OSC, DCS, APC, PM, SOS), then CSI, then each control left. Newline and tab stay.
@@ -30,6 +34,16 @@ export function cleanDeep(value) {
 /** Roam sends an image as a reference, not as bytes, and pi cannot draw that. */
 const part = (p) => (p.type === "image" ? { type: "text", text: "[image: see the web page]" } : p);
 
+/** An answer in 2 parts: the message without the `<next>` line at its end, and the text of that line. See ext/src/prediction.ts. */
+function answer(message) {
+	const at = message.role === "assistant" ? message.content.findLastIndex((p) => p.type === "text") : -1;
+	if (at === -1) return { message };
+	const { clean: text, next } = extractNext(message.content[at].text);
+	return { message: { ...message, content: message.content.with(at, { ...message.content[at], text }) }, next };
+}
+/** The likely next message of the user that this entry has. */
+export const nextOf = ({ model: [message] = [] }) => message && answer(cleanDeep(message)).next;
+
 /** The pi messages of one Roam entry: none for a kind without a message that pi draws. */
 export function messagesOf(entry) {
 	// Roam gives the summary for the model as a user message. pi draws its own kind of summary only at a start, not live.
@@ -47,7 +61,7 @@ export function messagesOf(entry) {
 		if (!["user", "assistant", "toolResult"].includes(message.role)) continue;
 		let content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content ?? []);
 		if (message.role === "user" && inputAuthor(entry)) content = saidParts(content, entry);
-		out.push(cleanDeep({ ...message, content: content.map(part) }));
+		out.push(answer(cleanDeep({ ...message, content: content.map(part) })).message);
 	}
 	return out;
 }

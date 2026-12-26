@@ -9,6 +9,7 @@ import { acm } from "./src/acm.ts";
 import { intent } from "./src/intent.ts";
 import { lsp } from "./src/lsp.ts";
 import { sec, secIsOff, secrets, withoutSecrets } from "./src/sec.ts";
+import { prediction } from "./src/prediction.ts";
 import { skillFilter } from "./src/skill-filter.ts";
 import { todo } from "./src/todo.ts";
 import { safe } from "./src/user.ts";
@@ -25,6 +26,7 @@ export default defineFacet((host) => {
 			sec,
 			lsp: (name) => lsp(name, self, withoutSecrets),
 			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches), withoutSecrets),
+			prediction: (name) => prediction(name, self.registry(SessionSettings)),
 		};
 		const made = Object.entries(ports).flatMap(([port, make]) => safe(port, () => [make(extPlugin.id(port))], port === "sec" ? [secIsOff(extPlugin.id(port))] : []));
 		self.contribute(HarnessPlugins, made);

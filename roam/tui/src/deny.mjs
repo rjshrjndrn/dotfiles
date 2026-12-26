@@ -1,6 +1,11 @@
 // What pi's screen may do here. Each member, command and key that it uses has a rule; a test reads pi's code and fails
 // on a name without one. "roam": its value or its work is on Roam. "read": it acts on this terminal only. Else: refused.
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
+import { matchesKey, renderFakeCursor, visibleWidth } from "@earendil-works/pi-tui";
+import { createRequire } from "node:module";
+
+// `require`: see mirror.mjs.
+const { withGhost } = createRequire(import.meta.url)("../../../pi/.pi/agent/omp-lib/prediction-ghost.ts");
 
 const nothing = () => undefined;
 const later = async () => undefined;
@@ -102,16 +107,21 @@ export function refusedInput(text) {
 /**
  * pi's editor with the refused commands and keys stopped before pi sees them. The members alone are not enough: pi
  * shows "Session name set" after a refused `setSessionName`. `back`: texts that go before the draft. `held`: how many
- * texts in the editor Roam did not confirm. `shut()`: why nothing can go to Roam now. `typed`: takes each text that goes to pi. `does`: the actions of actions.mjs.
+ * texts in the editor Roam did not confirm. `shut()`: why nothing can go to Roam now. `typed`: takes each text that goes to pi. `does`: the actions of actions.mjs. `next()`: see agent.mjs.
  */
 export class RoamEditor extends CustomEditor {
 	#back;
 	#held;
 	#paste;
+	#next;
+	/** The answer whose grey text ended. */
+	#passed;
 	/** `paste(path, draft)`: see images.mjs. */
-	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does, paste }) {
+	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does, paste, next = nothing }) {
 		super(tui, theme, keybindings);
 		this.#paste = paste;
+		this.#next = next;
+		withGhost(this, () => this.#ghost(), { matchesKey, renderFakeCursor, visibleWidth, dim: (text) => `\x1b[2m${text}\x1b[22m` });
 		this.#back = back;
 		this.#held = held;
 		let submit;
@@ -154,6 +164,17 @@ export class RoamEditor extends CustomEditor {
 			const read = key === "app.message.followUp" ? queue : handler;
 			set(key, { read, roam: does[key] }[KEYS[key]] ?? refusal);
 		};
+	}
+	/** The grey text. A text in the editor ends it, also when that text goes. */
+	#ghost() {
+		const { id, text } = this.#next() ?? {};
+		if (this.#back.length > 0 || this.getText() !== "") this.#passed = id ?? this.#passed;
+		return id === this.#passed ? undefined : text;
+	}
+	/** Not for Tab and Right on a grey text: `withGhost` takes them. */
+	handleInput(data) {
+		if (this.#ghost()) this.#passed = this.#next().id;
+		super.handleInput(data);
 	}
 	#names;
 	setAutocompleteProvider(provider) {
