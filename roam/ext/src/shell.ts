@@ -29,7 +29,7 @@ export function shell(open: ReturnType<typeof opener>, person: string | undefine
 		const onOutput = (text: string) => {
 			kept += text;
 			if (kept.length > 4 * MAX_BYTES) [kept, isCut] = [kept.slice(-MAX_BYTES), true];
-			if (!context.abortSignal?.aborted) emit({ id, text });
+			emit({ id, text });
 		};
 		const result = await exec(command, { onOutput }, context);
 		const cancelled = context.abortSignal?.aborted === true;

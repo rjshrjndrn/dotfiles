@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-roam/v1";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { attach } from "../../tui/src/link.mjs";
 import { startProxy } from "../../tui/test/proxy.mjs";
 import { requestsOf, slowTool } from "../../tui/test/fixture.ts";
 import { openTerminal } from "../../tui/test/terminal.mjs";
+import { shell as worker } from "../src/shell.ts";
 import shell from "../terminal/shell.ts";
 import { copyOfExt, EXT, open, textOf, until } from "./open.ts";
 import { PROVE, secretsOf, sha } from "./secrets.ts";
@@ -199,13 +201,15 @@ test("!command: very long and binary output", async (t) => {
 	const { output, truncated } = s.box.result;
 	assert.ok(truncated && output.length <= 50 * 1024 && output.split("\n").length <= 2001);
 	assert.ok(output.endsWith("99999\n100000\n") && s.box.text.endsWith(output));
+	await s.enter("!head -c 150000 /dev/zero | tr '\\0' x");
+	assert.deepEqual([s.box.result.output.length, s.box.result.truncated], [50 * 1024, true]);
 	await s.enter(String.raw`!printf 'a\000\033[31mred\033[0m\377 \xe2\x82\xac'; printf '\033]0;title\007b'`);
 	assert.equal(s.box.text, "ared\ufffd €b");
 	await x.say("next");
 	const texts = x.last().filter((m) => m.role === "user").map(textOf);
 	assert.match(texts[0], /Output truncated/);
 	assert.ok(Buffer.byteLength(texts[0]) < 52 * 1024);
-	assert.ok(texts[1].includes("ared\ufffd €b"));
+	assert.ok(texts[2].includes("ared\ufffd €b"));
 });
 
 test("!command: a lost connection stops it, tells it, and does not run it again", async (t) => {
@@ -223,6 +227,24 @@ test("!command: a lost connection stops it, tells it, and does not run it again"
 	const again = await x.screen();
 	const [message] = again.session.messages;
 	assert.deepEqual([message.role, message.output], ["bashExecution", "START\n"]);
+});
+
+test("!command with output all the time: the entry is there after a lost connection", async (t) => {
+	const x = await start(t, { proxied: true });
+	const s = await x.screen();
+	const done = s.enter("!trap 'echo LATE; exit' TERM; while :; do echo X; sleep 0.01; done");
+	await until("the start", () => s.box.text);
+	x.proxy.cut();
+	await done;
+	await until("the entry", async () => (await x.shells()).length === 1);
+	assert.equal((await x.shells())[0].data.cancelled, true);
+});
+
+test("!command: it waits until Roam has the settings of the session", async () => {
+	let isReady = false;
+	const found = { ready: async () => void (isReady = true), location: async () => assert.ok(isReady, "too early") };
+	const run = worker(async () => ({ found, durable: {}, main: "m" }) as never, undefined, () => {});
+	await assert.rejects(run({ command: "ls", id: "x", hidden: false }, BACKGROUND_CONTEXT), /no folder where a command can run/);
 });
 
 test("!command: the worker stops during it: a reason, and no second run", async (t) => {
@@ -299,6 +321,8 @@ test("!command with a secret, when `sec` did not start: blocked, and others run"
 	assert.equal(runs(`${x.dir}/ran`), 0);
 	await s.enter("!echo plain");
 	assert.equal(s.box.text, "plain\n");
+	await s.enter(String.raw`!printf 'a\033[31mred\000\n'`);
+	assert.equal((await x.shells()).at(-1).data.output, "ared\n");
 });
 
 test("!command and the grey text: ! ends it, and the entry of a command is the last one, so it does not come again", async (t) => {
