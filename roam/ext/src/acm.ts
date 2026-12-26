@@ -4,6 +4,7 @@ import { type ConversationHandle, type Extension, GenerationTask, type HookApi, 
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { notes } from "./acm-notes.ts";
 import { entryOf, type recall } from "./acm-recall.ts";
+import { slide } from "./acm-slide.ts";
 import { fold, KIND, type Limits, mapText, type Message, type Row, type State, view } from "./acm-view.ts";
 import { library, tell } from "./user.ts";
 
@@ -97,5 +98,5 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 			return tell("acm", error) as undefined;
 		}
 	};
-	return { name, tools: [search, map, pin, ...(project?.tools ?? [])], hooks: [hook(GenerationTask, { beforeRequest })] };
+	return { name, tools: [search, map, pin, slide(), ...(project?.tools ?? [])], hooks: [hook(GenerationTask, { beforeRequest })] };
 }

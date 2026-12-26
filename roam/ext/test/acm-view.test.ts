@@ -48,7 +48,7 @@ test("fold: parts of a history, also read 2 times, give the state of the whole o
 	const history = [
 		...[entry(1, user(1, "a")), entry(2, user(1, "b")), pin(3, { add: [{ id: 1, at: 1 }] }), pin(4, { del: [1] })],
 		...[{ id: 5, kind: "roamtui.ext.acm.briefing", data: { text: "old" } }, { id: 6, kind: "roamtui.ext.acm.briefing", data: { text: "new" } }],
-		...[{ id: 7, kind: "roamtui.ext.acm.slide", head: 2 }, { id: 8, kind: "pi.compaction", head: 5 }, pin(9, { add: [{ id: 2, at: 1 }] })],
+		...[{ id: 7, kind: "roamtui.ext.acm.slide", head: 2, data: { call: "s" } }, { id: 8, kind: "pi.compaction", head: 5 }, pin(9, { add: [{ id: 2, at: 1 }] })],
 	];
 	const whole = fold(history);
 	assert.deepEqual([live(whole), whole.briefing, whole.slide, whole.last], [[2], "old", 2, 9]);
