@@ -32,7 +32,7 @@ function plain(html: string) {
 }
 
 /** `clean` takes the secrets out before a cut: after it, nobody knows the rest of one. */
-async function read(answer: Response, clean: (text: string) => string) {
+async function read(answer: Response, clean: (text: string, size: number) => string) {
 	const type = answer.headers.get("content-type") ?? "";
 	if (!TEXT_TYPE.test(type)) {
 		await answer.body?.cancel();
@@ -46,7 +46,7 @@ async function read(answer: Response, clean: (text: string) => string) {
 	const label = /charset=["']?([\w-]+)/i.exec(type) ?? (html && META_CHARSET.exec(page.toString("latin1", 0, 1024)));
 	const text = (await (async () => new TextDecoder(label ? label[1] : "utf-8"))().catch(() => new TextDecoder())).decode(page);
 	if (text.includes("\0")) throw new Error(`not text: ${type}`);
-	const bytes = Buffer.from(clean(html ? plain(text) : text));
+	const bytes = Buffer.from(clean(html ? plain(text) : text, MAX_TEXT));
 	return { text: new TextDecoder().decode(bytes.subarray(0, MAX_TEXT), { stream: true }), isCut: size > MAX_PAGE || bytes.length > MAX_TEXT };
 }
 
@@ -54,7 +54,7 @@ async function read(answer: Response, clean: (text: string) => string) {
 const explain = (what: string) => (error?: { cause?: { code?: string; message?: string } }) =>
 	Promise.reject(error?.cause ? new Error(`${what}: ${error.cause.code ?? error.cause.message}`) : error);
 
-export function webFetch(name: string, machine: { readonly value: MachineFetcher }, clean: (text: string) => string): Extension {
+export function webFetch(name: string, machine: { readonly value: MachineFetcher }, clean: (text: string, size: number) => string): Extension {
 	const execute = async ({ url, timeout = 30 }: { url: string; timeout?: number }, { env }: ToolExecutionApi, context: Context) => {
 		if (!/^https?:$/.test(new URL(url).protocol)) throw new Error("only http and https");
 		const signal = AbortSignal.any([AbortSignal.timeout(timeout * 1000), context.abortSignal ?? []].flat());

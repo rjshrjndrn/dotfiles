@@ -6,6 +6,10 @@ import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { codeToHtml } from "shiki"; // Roam brings it
+import * as names from "../../../pi/.pi/agent/sec-lib/names.ts";
+import * as redact from "../../../pi/.pi/agent/sec-lib/redact.ts";
+import * as spawn from "../../../pi/.pi/agent/sec-lib/spawn.ts";
+import { cleanStart, type Lib, memory, withoutSecrets } from "../src/sec.ts";
 import { webFetch } from "../src/web-fetch.ts";
 import { open, textOf, until } from "./open.ts";
 
@@ -193,6 +197,48 @@ test("web_fetch: a secret value is cleaned before each cut", async () => {
 	const send = (status: number, before: number) => (async () => new Response(`${"a".repeat(before)}hunter2-FAKE`, { status, headers: { "content-type": "text/plain" } })) as Fetch;
 	assert.equal(await get("/", { clean, send: send(200, 50 * KB - 3) }), `${"a".repeat(50 * KB - 3)}***`);
 	await assert.rejects(get("/", { clean, send: send(404, 297) }), { message: `HTTP 404, the start of the body: ${"a".repeat(297)}***` });
+});
+
+/** Runs `work` with these values in the memory of `sec`, as in a worker. */
+async function holding(values: string[], work: () => Promise<void>) {
+	const shared = memory();
+	Object.assign(shared, { lib: { ...names, ...redact, ...spawn } as unknown as Lib, every: values.map((value) => ({ name: "K", value })) });
+	await work().finally(() => Object.assign(shared, { lib: undefined, every: [] }));
+}
+const answers = (text: string) => (async () => new Response(text, { headers: { "content-type": "text/plain" } })) as Fetch;
+test("web_fetch: the cut of a large page shows no part of a value, in each form and at each place", async () => {
+	const value = "hunter2+FAKE/9f8e7d6c5b4a";
+	const all = (text: string) => [...text].map((letter) => `%${letter.charCodeAt(0).toString(16)}`).join("");
+	await holding([value], async () => {
+		for (const form of [...redact.forms(value), all(value), encodeURIComponent(encodeURIComponent(value)), all(all(value))])
+			for (let before = 0; before <= form.length; before++) {
+				const page = `${"a".repeat(50 * KB - before)}${form}${" 50% tail".repeat(20 * KB)}`;
+				assert.equal(await get("/", { clean: cleanStart, send: answers(page) }), `${withoutSecrets(page).slice(0, 50 * KB)}\n${CUT}`, `${form}, ${before} characters before the cut`);
+			}
+	});
+	const key = "0123456789abcdef".repeat(300);
+	await holding([key], async () => {
+		// The values are much longer than their names: the cut comes later in the page.
+		for (const count of [1, 100, 800]) {
+			const page = `${key} text `.repeat(count).trim();
+			const all = withoutSecrets(page);
+			assert.equal(await get("/", { clean: cleanStart, send: answers(page) }), all);
+			const more = "tail ".repeat(20 * KB);
+			assert.equal(await get("/", { clean: cleanStart, send: answers(`${page} ${more}`) }), `${`${all} ${more}`.slice(0, 50 * KB)}\n${CUT}`);
+		}
+	});
+});
+
+test("web_fetch: the time of the cleaner follows the text that stays, not the page", async () => {
+	const line = "203.0.113.7 - - GET /a%2Fb/c%20d?x=%7B1%7D&y=q+r HTTP/1.1 200 512\n";
+	const page = line.repeat((10 * KB * KB) / line.length);
+	await holding(["hunter2-FAKE-9f8e7d6c5b4a"], async () => {
+		await get("/", { clean: cleanStart, send: answers(line) }); // the first call makes the pattern
+		const start = process.cpuUsage();
+		await get("/", { clean: cleanStart, send: answers(page) });
+		const { user } = process.cpuUsage(start);
+		assert.ok(user < 300_000, `${user / 1000} ms of work for 10 MB`);
+	});
 });
 
 test("web_fetch: a hostile page of 10 MB does not block the worker", async () => {

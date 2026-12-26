@@ -215,6 +215,19 @@ export function withoutSecrets(text: string) {
 	return lib && every.length > 0 ? hiderOf(lib, every).redact(text) : text;
 }
 
+/** `text` without secrets, or only its start: more than `size` characters. The cost follows `size`. No part of a value is at the end. */
+export function cleanStart(text: string, size: number) {
+	const { lib, every } = memory();
+	if (!lib || every.length === 0) return text;
+	const { redact, waits } = hiderOf(lib, every);
+	for (let end = 2 * size; end < text.length; end *= 2) {
+		const start = text.slice(0, end);
+		const clean = redact(start.slice(0, waits(start)));
+		if (clean.length > size) return clean;
+	}
+	return redact(text);
+}
+
 /** `exec` with the values that the command names, and with clean output. No file of the whole output: it is not clean. */
 const cleanExec = (lib: Lib, exec: Exec, held: Redact.Entry[]): Exec => async (command, options, context) => {
 	const { spill: _spill, window: _window, onOutput, ...rest } = options ?? {};

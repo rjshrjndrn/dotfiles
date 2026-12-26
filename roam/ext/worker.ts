@@ -9,7 +9,7 @@ import { acm } from "./src/acm.ts";
 import { intent } from "./src/intent.ts";
 import { lsp } from "./src/lsp.ts";
 import { prediction } from "./src/prediction.ts";
-import { opener, sec, secIsOff, secrets, withoutSecrets } from "./src/sec.ts";
+import { cleanStart, opener, sec, secIsOff, secrets, withoutSecrets } from "./src/sec.ts";
 import { shell } from "./src/shell.ts";
 import { skillFilter } from "./src/skill-filter.ts";
 import { todo } from "./src/todo.ts";
@@ -26,7 +26,7 @@ export default defineFacet((host) => {
 			acm: (name) => acm(name),
 			sec,
 			lsp: (name) => lsp(name, self, withoutSecrets),
-			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches), withoutSecrets),
+			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches), cleanStart),
 			prediction: (name) => prediction(name, self.registry(SessionSettings)),
 		};
 		const made = Object.entries(ports).flatMap(([port, make]) => safe(port, () => [make(extPlugin.id(port))], port === "sec" ? [secIsOff(extPlugin.id(port))] : []));
