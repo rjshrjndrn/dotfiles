@@ -1,7 +1,7 @@
 // An image from Ctrl+V (../../model/Paste.tla). pi writes it to a file and gives the path to the editor.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -303,6 +303,27 @@ test("a name 4 times in 1 text is 1 image for the limit", async (t) => {
 	s.keys("@image 1 @image 1 @image 1 ");
 	s.paste();
 	assert.deepEqual([s.typed(), s.notices], ["@image 1 @image 1 @image 1 @image 1 @image 2 ", []]);
+});
+
+test("pi gives the text of the clipboard in the same way: a file that pi did not write now stays here", async (t) => {
+	const s = await open(t);
+	const own = join(s.dir, "own.png");
+	writeFileSync(own, PNG);
+	const kinds = {
+		"a link": (path) => symlinkSync(own, path),
+		"a second name of a file": (path) => linkSync(own, path),
+		"not an image": (path) => writeFileSync(path, "words of the user"),
+		"an old image": async (path) => (writeFileSync(path, PNG), pause(2500)),
+	};
+	for (const [what, make] of Object.entries(kinds)) {
+		const path = join(tmpdir(), `pi-clipboard-${randomUUID()}.png`);
+		t.after(() => rmSync(path, { force: true }));
+		await make(path);
+		s.type("");
+		s.editor.insertTextAtCursor(path);
+		assert.deepEqual([s.typed(), existsSync(path), s.puts.length], [path, true, 0], what);
+	}
+	for (const start of ["\xff\xd8\xff\xe0", "GIF89a", "RIFF\n\x00\x00\x00WEBP"]) s.paste(Buffer.from(start, "latin1"));
 });
 
 test("other texts of pi at the cursor stay as they are", async (t) => {

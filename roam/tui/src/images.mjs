@@ -1,13 +1,25 @@
 // The images that the user pastes with Ctrl+V (../../model/Paste.tla). The label "@image 1" is in the text at once and never
 // changes: pi's `setText` moves the cursor and drops the marks of long pastes. When Roam has the file, it gets its mention.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { partsOf } from "./mentions.mjs";
 
 /** The limits of Roam: for 1 image, and for the images in 1 message. It tells nothing of an image above them. */
 const [MAX_MB, MAX_IMAGES] = [20, 4];
-const isClipboard = (path) => dirname(path) === tmpdir() && /^pi-clipboard-[\da-f-]{36}\.\w+$/.test(basename(path)) && existsSync(path);
+const isClipboard = (path) => dirname(path) === tmpdir() && /^pi-clipboard-[\da-f-]{36}\.\w+$/.test(basename(path));
+/** The first bytes of the kinds that pi writes: png, jpeg, gif, webp. */
+const IMAGE = /^(\x89PNG|\xff\xd8\xff|GIF8|RIFF.{4}WEBP)/s;
+/** pi writes the file and gives its path in 1 step. */
+const NEW_MS = 2000;
+
+/** The bytes of an image that pi wrote for this paste. pi gives the text of the clipboard in the same way, and it can be such a path. */
+function imageAt(path) {
+	const file = isClipboard(path) && lstatSync(path, { throwIfNoEntry: false });
+	if (!file || !file.isFile() || file.nlink > 1 || Date.now() - file.ctimeMs > NEW_MS) return;
+	const bytes = readFileSync(path);
+	return IMAGE.test(bytes.toString("latin1", 0, 12)) ? bytes : undefined;
+}
 
 export class Images {
 	#last = 0;
@@ -18,10 +30,10 @@ export class Images {
 	constructor({ labels, notice, tell, shut, send }) {
 		this.#user = { labels, notice, tell, shut, send };
 	}
-	/** What goes in the text `draft` for a path from pi: a label, or "" after a notice. Undefined: the path is not of an image. */
+	/** What goes in the text `draft` for a path from pi: a label, or "" after a notice. Undefined: it is not an image from pi. */
 	paste(path, draft) {
-		if (!isClipboard(path)) return;
-		const bytes = readFileSync(path);
+		const bytes = imageAt(path);
+		if (!bytes) return;
 		rmSync(path);
 		const { notice, shut } = this.#user;
 		const many = new Set(this.#parts(draft).filter(({ label }) => label)).size >= MAX_IMAGES;
