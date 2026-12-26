@@ -12,7 +12,7 @@ export type Pin = { at: number; message?: Message };
 type FromUser = Entry & { readonly model: readonly [Message, ...Message[]] };
 /**
  * `last`: the newest entry that is in the state. `ids`: the entries of each message key, the oldest first. `slide`: the first entry after the cut.
- * `landed`: the calls of `acm_slide` with an entry. `latest`: the newest questions. `asked`: those that the newest cut carries.
+ * `cut`: the newest one. `landed`: the calls of `acm_slide` with an entry. `latest`: the newest questions. `asked`: those that the newest cut carries.
  * `summary`: the newest cut, if Roam made it. `summaries`: the newest that a slide replaced. `questions`: the ids of all.
  * `clears`: what `acm_clear` took. `clearBefore`: of the newest slide, where its old results end.
  */
@@ -23,6 +23,7 @@ export type State = {
 	briefing?: string;
 	slide?: number;
 	landed: Set<string>;
+	cut?: number;
 	latest: FromUser[];
 	asked: FromUser[];
 	summary?: FromUser;
@@ -79,6 +80,7 @@ export function fold(history: readonly Entry[], state: State = { last: 0, ids: n
 			state.questions.push(id);
 		}
 		if (head === undefined) continue;
+		state.cut = id;
 		state.asked = carriedOf(state.latest);
 		const own = kind === `${KIND}slide`;
 		if (own) {
@@ -260,10 +262,10 @@ export function view(messages: readonly Message[], state: State, limits?: Limits
 	return rows;
 }
 
-/** The text of `acm_map`. `window`: the most tokens of the model. */
-export function mapText(rows: readonly Row[], window?: number, slide?: number) {
-	const used = rows.findLast(({ message }) => message.role === "assistant")?.message as { usage?: { totalTokens: number } } | undefined;
-	const tokens = used?.usage?.totalTokens;
+/** The text of `acm_map`. `window`: the most tokens of the model. An answer before `cut` had the size of the request before the cut. */
+export function mapText(rows: readonly Row[], window?: number, slide?: number, cut = 0) {
+	const { id = 0, message } = rows.findLast(({ message }) => message.role === "assistant") ?? {};
+	const tokens = id < cut ? undefined : (message as { usage?: { totalTokens: number } } | undefined)?.usage?.totalTokens;
 	const k = (count: number) => `${Math.round(count / 1000)}k`;
 	const size = tokens && window ? `${k(tokens)} of ${k(window)} (${Math.round((100 * tokens) / window)} %)` : "unknown";
 	const lines = rows.map(({ message, id, pin }) => ({ id, pin, name: nameOf(message), text: lineOf(message, 80) }));

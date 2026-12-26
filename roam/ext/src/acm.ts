@@ -52,7 +52,8 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 			if (!rows) return { isError: true, output: [{ type: "text", text: "[acm] No map: acm did not make the last request." }] };
 			const { model } = await api.agent(context);
 			const window = model && api.models.getModel(model.provider, model.modelId)?.contextWindow;
-			return { output: [{ type: "text", text: mapText(rows, window, states.get(api.conversationId)?.slide) }] };
+			const { slide, cut } = states.get(api.conversationId) ?? {};
+			return { output: [{ type: "text", text: mapText(rows, window, slide, cut) }] };
 		},
 	} as never);
 

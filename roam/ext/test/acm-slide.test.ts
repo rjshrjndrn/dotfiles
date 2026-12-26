@@ -286,7 +286,7 @@ Files: a/b.ts (1)`);
 test("acm_slide: a report of a subagent is no question, and a steer does not replace the brief", async (t) => {
 	const spawn = { tool: "codemode", args: { code: `try { return JSON.stringify(await tools.pi__subagents__tools__spawn({ name: "helper", task: "THE TASK" })) } catch { return "no other one"; }` } };
 	const older = { tool: "acm_slide", args: { keepMessages: 1, keepMinutes: 600 } };
-	const x = await start(t, ["THE REPORT", callsAnswer([spawn]), callsAnswer([slow(3)]), callsAnswer([older]), slideNow, "end"]);
+	const x = await start(t, ["THE REPORT", callsAnswer([spawn]), callsAnswer([slow(3)]), callsAnswer([older]), slideNow, callAnswer("acm_map", {}), callAnswer("acm_map", {}), "end"]);
 	try {
 		await x.say("an old question");
 		const text = `THE BRIEF ${"rule ".repeat(60)}never touch prod`;
@@ -303,6 +303,9 @@ test("acm_slide: a report of a subagent is no question, and a steer does not rep
 		assert.ok(carried[1].includes("never touch prod"));
 		const note = textOf(late.model[0]);
 		assert.ok(/\nUser turns: .* \(3\)/.test(note) && !note.includes(`${report.id} "`) && !note.includes("THE REPORT"), note);
+		const maps = (await x.results()).filter(({ toolName }) => toolName === "acm_map").map((one) => textOf(one).split(".")[0]);
+		assert.equal(maps[0], "Context: unknown", "the newest answer is older than the slide");
+		assert.match(maps[1], /^Context: \d+k of /);
 		wholePairs(x);
 		assert.equal(x.log(), "");
 	} finally {

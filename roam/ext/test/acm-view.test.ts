@@ -238,6 +238,8 @@ test("mapText: line 1, then 1 row for each message", () => {
 4 | assistant | call bash {"command":"ls"}
 5 | bash | ${"y".repeat(79)}
 6 | bash | [cleared: bash | id 9]`);
+	assert.match(mapText(rows, 200_000, 120, 5), /^Context: unknown\. /, "the newest answer is older than the cut");
+	assert.match(mapText(rows, 200_000, 120, 3), /^Context: 81k /);
 	assert.match(mapText(rows.slice(0, 3)), /^Context: unknown\. Pins: 2\. Cleared: 0\. Slide: none\.\n/);
 });
 
