@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { open } from "./live.mjs";
+import { TREE } from "./fixture.ts";
 import { until } from "./terminal.mjs";
 
 const PART = fileURLToPath(new URL("../../ext/terminal/shell.ts", import.meta.url));
@@ -47,6 +48,15 @@ test("!command without its part: the notice tells the option", async (t) => {
 	const { got, left, notice } = enter(s, "!ls");
 	assert.deepEqual([got, left], [[], "!ls"]);
 	assert.match(notice, /--extension .*ext\/terminal\/shell\.ts/);
+});
+test("!command: a message of another client that starts with ! comes into the editor only as a message", async (t) => {
+	const s = await open(t, ["ONE", "TWO"], { extensions: [PART], plugins: [TREE] });
+	await s.send("!echo X");
+	const entry = await until("the message", () => s.sessionManager.getEntries().find(({ message }) => message?.role === "user"));
+	await until("the end", () => !s.session.isStreaming && s.session.messages.length === 2);
+	assert.match(s.session.getUserMessagesForForking()[0].text, /^message: \s*!echo X$/);
+	const { editorText } = await s.session.navigateTree(entry.id);
+	assert.match(editorText, /^message: \s*!echo X$/);
 });
 test("!command: an unconfirmed message that starts with !: the first Enter runs nothing", async (t) => {
 	const s = await open(t, ["ONE"], { extensions: [PART] });

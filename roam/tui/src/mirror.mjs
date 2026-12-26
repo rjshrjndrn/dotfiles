@@ -79,7 +79,10 @@ export function messagesOf(entry) {
 		if (!["user", "assistant", "toolResult"].includes(message.role)) continue;
 		let content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content ?? []);
 		if (message.role === "user" && inputAuthor(entry)) content = saidParts(content, entry);
-		out.push(answer(cleanDeep({ ...message, content: content.map(part) })).message);
+		const shown = answer(cleanDeep({ ...message, content: content.map(part) })).message;
+		// pi puts such a text in the editor (Up, /fork, /tree), and an agent of another session can write it. It must not be a `!command` there.
+		if (message.role === "user" && shown.content.find((p) => p.text?.trim())?.text.trim().startsWith("!")) shown.content.unshift({ type: "text", text: "message: " });
+		out.push(shown);
 	}
 	return out;
 }

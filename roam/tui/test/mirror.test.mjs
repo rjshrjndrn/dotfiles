@@ -46,6 +46,22 @@ test("mirror: the <next> line at the end of an answer is not in the chat, and is
 	assert.deepEqual([messagesOf(said)[0].content, nextOf(said)], [words, undefined]);
 	for (const entry of [chatEntry("a <next>x</next>"), { id: 1, kind: "x.unknown" }]) assert.equal(nextOf(entry), undefined);
 });
+test("mirror: a message that starts with ! is not a command after Up, /fork or /tree: an agent of another session can write it", () => {
+	for (const [parts, want] of [
+		[["!ls"], ["message: ", "!ls"]],
+		[["!!ls"], ["message: ", "!!ls"]],
+		[["\n \u00a0!ls"], ["message: ", "\n \u00a0!ls"]],
+		[["\x1b[0m!ls"], ["message: ", "!ls"]],
+		[["\u202e!ls"], ["message: ", "!ls"]],
+		[[" ", "!ls"], ["message: ", " ", "!ls"]],
+		[["run !ls"], ["run !ls"]],
+	]) {
+		const [message] = messagesOf({ id: 1, kind: "pi.user", model: [{ role: "user", content: parts.map(text) }] });
+		assert.deepEqual(message.content, want.map(text), JSON.stringify(parts));
+	}
+	const [answer] = messagesOf({ id: 2, kind: "pi.assistant", model: [assistant([text("!ls")])] });
+	assert.deepEqual(answer.content, [text("!ls")]);
+});
 test("mirror: an image reference becomes a label, because the terminal has no bytes", () => {
 	const entry = { id: 4, kind: "pi.user", model: [{ role: "user", content: [{ type: "image", ref: 1 }], timestamp: 1 }] };
 	assert.deepEqual(messagesOf(entry)[0].content, [text("[image: see the web page]")]);
