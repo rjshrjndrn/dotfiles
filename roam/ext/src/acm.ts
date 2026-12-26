@@ -4,8 +4,8 @@ import { type ConversationHandle, type Extension, GenerationTask, type HookApi, 
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { notes } from "./acm-notes.ts";
 import { entryOf, type recall } from "./acm-recall.ts";
-import { slide } from "./acm-slide.ts";
-import { fold, KIND, type Limits, mapText, type Message, type Row, type State, view } from "./acm-view.ts";
+import { historyOf, slide } from "./acm-slide.ts";
+import { type Choice, fold, KIND, type Limits, mapText, type Message, type Row, type State, toClear, view } from "./acm-view.ts";
 import { library, tell } from "./user.ts";
 
 type Conversation = HookApi["conversationId"];
@@ -32,6 +32,11 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 		}
 		for (const [id, pin] of state.pins) pin.message ??= (await api.entry(id as never, context))?.model?.[0];
 		return state;
+	}
+
+	async function write(kind: string, data: object, api: ToolExecutionApi, context: Context) {
+		const conversation = (await api.conversation(api.conversationId, context)) as ConversationHandle;
+		await conversation.submit({ type: "write", entry: { kind: `${KIND}${kind}`, data } as never }, context);
 	}
 
 	const map = defineTool({
@@ -73,12 +78,33 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 			const good = add.map(({ id }) => id);
 			if (good.length > 0) {
 				const data: { add: typeof add } | { del: number[] } = action === "pin" ? { add } : { del: good };
-				const conversation = (await api.conversation(api.conversationId, context)) as ConversationHandle;
-				await conversation.submit({ type: "write", entry: { kind: `${KIND}pin`, data } }, context);
+				await write("pin", data, api, context);
 			}
 			const done = good.length > 0 ? ` ${action === "pin" ? "Pinned" : "Unpinned"}: ${good.join(", ")}.` : "";
 			const missing = unknown.length > 0 ? ` No message on this branch: ${unknown.join(", ")}.` : "";
 			return { isError: good.length === 0, output: [{ type: "text", text: `[acm]${done}${missing}` }] };
+		},
+	} as never);
+
+	const clear = defineTool({
+		name: "acm_clear",
+		description:
+			"Replace messages in the context with 1 line and the call that reads them. Without arguments: all large tool results. " +
+			"`messages`: old messages of the user and of you in their place. Your pins and the last question stay, and each text that is shorter than its line.",
+		parameters: {
+			type: "object",
+			properties: {
+				ids: { type: "array", items: { type: "integer", minimum: 1 }, minItems: 1 },
+				olderThanMinutes: { type: "number", minimum: 0 },
+				minChars: { type: "integer", minimum: 0 },
+				messages: { type: "boolean" },
+			},
+		},
+		execute: async (choice: Choice, api: ToolExecutionApi, context: Context) => {
+			const { ids, left } = toClear(await historyOf(api, context), choice, api.now(), config.clearMinChars);
+			if (ids.length > 0) await write("clear", { ids }, api, context);
+			const whole = left.length > 0 ? ` Left as they were: ${left.join(", ")}.` : "";
+			return { output: [{ type: "text", text: `[acm] Cleared: ${ids.length}.${whole}` }] };
 		},
 	} as never);
 
@@ -99,5 +125,5 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 			return tell("acm", error) as undefined;
 		}
 	};
-	return { name, tools: [search, map, pin, slide(), ...(project?.tools ?? [])], hooks: [hook(GenerationTask, { beforeRequest })] };
+	return { name, tools: [search, map, pin, clear, slide(), ...(project?.tools ?? [])], hooks: [hook(GenerationTask, { beforeRequest })] };
 }

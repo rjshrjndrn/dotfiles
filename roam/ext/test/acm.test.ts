@@ -593,3 +593,41 @@ test("acm: old results become stubs at each 4th turn only, and acm_recall gives 
 		await x.close();
 	}
 });
+
+test("acm_clear: the next request of the run has the stubs, and the history stays whole", async (t) => {
+	const copy = copyOfExt(t);
+	const file = join(copy.agent, "extensions/acm.json");
+	writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), clearMinChars: 1000 }));
+	const clear = (args: object) => callAnswer("codemode", { code: `return String(await tools.acm_clear(${JSON.stringify(args)}))` });
+	const every = Array.from({ length: 30 }, (_, n) => n + 1);
+	const two = callsAnswer([{ tool: "bash", args: { command: "seq 1 400" } }, { tool: "bash", args: { command: "seq 1 200" } }]);
+	const x = await open([two, clear({}), clear({}), clear({ ids: every }), clear({ ids: [99999] }), "end"], [copy.plugin]);
+	try {
+		const question = `START ${"a long question ".repeat(100)}`;
+		await x.say(question);
+		const history = await x.history();
+		const clears = history.filter(({ kind }) => kind === "roamtui.ext.acm.clear");
+		const results = await x.results();
+		const [large, small] = [true, false].map((big) => results.find((result) => result.toolName === "bash" && textOf(result).length > 1000 === big));
+		const said = results.filter(({ toolName }) => toolName === "codemode").map((result) => textOf(result).match(/\[acm\].*/)?.[0]);
+		assert.deepEqual(said.slice(0, 2), ["[acm] Cleared: 1.", "[acm] Cleared: 0."]);
+		assert.equal(clears.length, 2, "a call that takes nothing writes nothing");
+		assert.deepEqual(clears[0].data, { ids: [large.id] });
+		const asked = history.find(({ model }) => JSON.stringify(model ?? "").includes("START")).id;
+		const taken: number[] = clears[1].data.ids;
+		assert.ok(taken.includes(small.id) && !taken.includes(asked) && !taken.includes(large.id));
+		assert.equal(said[2], `[acm] Cleared: ${taken.length}. Left as they were: ${every.filter((id) => !taken.includes(id)).join(", ")}.`);
+		assert.equal(said[3], "[acm] Cleared: 0. Left as they were: 99999.");
+
+		const requests = x.requests();
+		assert.equal(requests.length, 6);
+		const ids = requests.map(({ messages }) => messages.map(stubId).filter(Boolean).sort((a, b) => a - b));
+		const both = [large.id, small.id].sort((a, b) => a - b);
+		assert.deepEqual(ids, [[], [], [large.id], [large.id], both, both]);
+		for (const { messages } of requests) assert.ok(messages.some((message) => textOf(message).includes(question.trim())), "the question is whole");
+		assert.ok(textOf(large).includes("\n200\n") && textOf(small).includes("\n100\n"), "the history is whole");
+		assert.equal(x.log(), "");
+	} finally {
+		await x.close();
+	}
+});

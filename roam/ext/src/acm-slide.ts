@@ -31,7 +31,7 @@ export function noteOf(history: readonly Entry[], head: number, pathsOf: (args: 
 }
 
 /** All entries of this branch, the oldest first, as 1 read: no entry can come between 2 pages. */
-const historyOf = (api: ToolExecutionApi, context: Context) =>
+export const historyOf = (api: ToolExecutionApi, context: Context) =>
 	api.commit(async (tx) => {
 		const all: Entry[] = [];
 		for (let page = await tx.scanEntries({ conversationId: api.conversationId, order: "ascending" }, 500); ; ) {

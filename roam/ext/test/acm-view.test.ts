@@ -1,7 +1,7 @@
 // The view of acm as a table: entries and messages in, the request out. No server.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Entry, fold, type Limits, mapText, type Message, type State, view } from "../src/acm-view.ts";
+import { type Entry, fold, type Limits, mapText, type Message, type State, toClear, view } from "../src/acm-view.ts";
 import { textOf } from "./open.ts";
 
 const LIMITS: Limits = { cacheTools: ["bash"], cacheMinChars: 100, previewChars: 10 };
@@ -327,3 +327,39 @@ test("view: a clear entry makes stubs of results and messages, and the calls sta
 	assert.match(mapText(requestOf(history)), /Cleared: 4\./);
 });
 
+test("toClear: results by size and age, messages only if old, and what it never takes", () => {
+	const big = "a long message ".repeat(80);
+	const at = (minutes: number) => minutes * 60_000;
+	const history = [
+		...[asks(1, big), entry(2, answer(at(1), big)), gives(3, LONG), { ...asks(4, big), kind: "roamtui.ext.shell" }, asks(5, big), entry(6, answer(6, "short"))],
+		...[asks(7), asks(8), entry(9, answer(9, big)), asks(10), gives(11, "x".repeat(300)), gives(12, LONG), pin(13, { add: [{ id: 5, at: 5 }] })],
+		...[asks(14), asks(15), asks(16), asks(17), asks(18, big)],
+	];
+	const ids = (args: object, of = history) => toClear(of, args, at(10));
+	assert.deepEqual(ids({}), { ids: [3, 12], left: [] });
+	assert.deepEqual(ids({ minChars: 300 }), { ids: [3, 11, 12], left: [] });
+	assert.deepEqual(toClear(history, {}, at(10), 2000).ids, []);
+	assert.deepEqual(ids({}, [...history, clear(19, 3)]).ids, [12], "1 time");
+	assert.deepEqual(ids({ messages: true }).ids, [1, 2, 9]);
+	assert.deepEqual(ids({ messages: true, minChars: 5 }).ids, [1, 2, 6, 7, 8, 9, 10], "old, not the pin");
+	assert.deepEqual(ids({ messages: true, olderThanMinutes: 9.5 }).ids, [1, 9]);
+	assert.deepEqual(ids({ messages: true, olderThanMinutes: 8 }).ids, [1, 2, 9]);
+	assert.deepEqual(ids({ ids: [9, 3, 3, 4, 5, 11, 14, 18, 13, 99] }), { ids: [3, 9, 11, 14], left: [4, 5, 18, 13, 99] });
+	assert.deepEqual(ids({ ids: [3, 11], minChars: 400 }), { ids: [3], left: [11] });
+});
+
+test("toClear: after a slide in a long run, the question and a summary stay whole", () => {
+	const question = "do this long work ".repeat(100).trim();
+	const run = [2, 4, 6, 8, 10].flatMap((id) => [calls(id), gives(id + 1, LONG)]);
+	const summary = compaction(12, 6, "the summary ".repeat(200));
+	const history = [asks(1, question), ...run, summary, calls(13), gives(14, LONG), slide(15, 13, 13), calls(16), gives(17, LONG)];
+	assert.deepEqual(toClear(history, { messages: true }, 0).ids, []);
+	assert.deepEqual(toClear(history, {}, 0).ids, [14, 17], "only what is in the context");
+	assert.deepEqual(toClear(history, { ids: [1, 12, 15, 14] }, 0), { ids: [14], left: [1, 12, 15] });
+	// An entry by another hand: the view itself keeps what it carries.
+	const rows = requestOf([...history, clear(18, 1, 12, 14)]).map(({ message }) => textOf(message));
+	assert.deepEqual(rows.slice(1, 3), [`[carried:1 user]\n${question}`, `[carried:12 user]\n${"the summary ".repeat(200)}`]);
+	assert.ok(rows.some((text) => text.startsWith("[cleared: read | id 14 ")));
+	const roams = [asks(1, question), ...run, summary, clear(13, 12)];
+	assert.deepEqual(toClear(roams, { ids: [12], messages: true }, 0), { ids: [], left: [12] });
+});

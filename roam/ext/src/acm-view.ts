@@ -150,6 +150,24 @@ function stub(message: Message, id: number, args: object | undefined, once: bool
 	return { ...message, content: message.content.flatMap((part, at): object[] => (part.type !== "text" ? [part] : (at === first ? [{ text }] : rest).map((other) => ({ ...part, ...other })))) } as Message;
 }
 
+export type Choice = { ids?: number[]; olderThanMinutes?: number; minChars?: number; messages?: boolean };
+/** What `acm_clear` takes of a history, and which of its `ids` it leaves: a pin, the newest question, and each entry that a cut made or removed. */
+export function toClear(history: readonly Entry[], { ids, olderThanMinutes, minChars, messages = false }: Choice, now: number, clearMinChars = CLEAR_MIN) {
+	const state = fold(history);
+	const head = history.findLast(({ head }) => head !== undefined)?.head ?? 0;
+	const least = minChars ?? (ids ? 0 : messages ? 1000 : clearMinChars);
+	const taken = history.filter((entry) => {
+		const [message] = entry.model ?? [];
+		if (!message || entry.id < head || entry === state.question || state.clears.has(entry.id) || state.pins.get(entry.id)?.at === message.timestamp) return false;
+		const result = message.role === "toolResult";
+		if (!result && message.role !== "assistant" && !isQuestion(entry)) return false;
+		if (saidIn(message).length < least) return false;
+		if (olderThanMinutes !== undefined && message.timestamp > now - olderThanMinutes * 60_000) return false;
+		return ids ? ids.includes(entry.id) : messages ? !result && entry.id < recentFrom(state) : result;
+	}).map(({ id }) => id);
+	return { ids: taken, left: (ids ?? []).filter((id) => !taken.includes(id)) };
+}
+
 /** What a message says. Its own thinking in a message of the user makes some models refuse. */
 export function textIn({ content }: Pick<Message, "content">) {
 	if (typeof content === "string") return content;
