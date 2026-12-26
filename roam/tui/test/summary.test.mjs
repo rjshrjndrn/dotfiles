@@ -187,6 +187,39 @@ test("an own prompt that is too long: Roam's reason, and the text comes back", a
 	assert.match(s.notices[1], /^No summary of the branch that you left: .*20,?000/);
 	assert.match(s.roam.summaries()[0].text, /Additional focus: x{20000}$/);
 });
+test("a move that fails: no question", async (t) => {
+	const s = await open(t);
+	s.live.link.summary.move = async () => Promise.reject(new Error("no"));
+	await select(s.session, s.sessionManager.getEntries()[1].id);
+	await pause(300);
+	assert.deepEqual([s.notices, s.lists], [["Roam did not move the session: no"], []]);
+});
+test("the end of an older call: Esc still cancels the newer one", async (t) => {
+	const s = await open(t);
+	s.roam.summary({ ms: 1500 });
+	await s.go();
+	await s.calls();
+	s.roam.summary({ hang: true });
+	await s.go('"first"');
+	await s.calls(2);
+	await until("the notice", () => s.notices.includes(none("the session moved again")));
+	s.editor.onEscape = () => {};
+	s.editor.onEscape();
+	await until("the notice", () => s.notices.includes(none("it was cancelled")));
+});
+test("Esc in a compaction and a call: it is for the compaction", async (t) => {
+	const s = await open(t);
+	const cancelled = [];
+	s.roam.summary({ hang: true });
+	await s.go();
+	await s.calls();
+	Object.defineProperty(s.agent, "compaction", { value: "task" });
+	s.agent.cancelCompaction = async (task) => cancelled.push(task);
+	s.editor.onEscape = () => {};
+	s.editor.onEscape();
+	await pause(500);
+	assert.deepEqual([cancelled, s.notices], [["task"], [GOES]]);
+});
 test("a prompt in the call goes at once, and the summary does not come", async (t) => {
 	const s = await open(t);
 	s.roam.summary({ ms: 3000 });
