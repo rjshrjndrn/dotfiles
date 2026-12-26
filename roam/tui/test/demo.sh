@@ -317,6 +317,10 @@ key ' in the copy' Enter; see "/fork: the answer in the copy" "THREE: the third 
 [ "$(peer users)" = "$old" ]; result $? "/fork: the old session did not change"
 key '/clone' Enter; see "/clone: pi tells it" "Cloned to new session"; see "/clone: the copy is drawn" "second again in the copy"
 
+key '/tree' Enter; until_ok has "Session Tree"; key Up Enter; until_ok has "Summarize branch?"; again "a cut in the question"
+see "a cut in the question: it comes again" "Summarize with custom prompt"; no; sleep 1
+typed 'second again in the copy' && hasnt "Working"; result $? "a cut in the question: the Enter for it did not send the old prompt" 20; key C-c
+
 key '/quit' Enter; see "quit" "EXIT 0"
 see "no model call" "local model calls = 0"
 tm_end
