@@ -114,12 +114,10 @@ export class RoamEditor extends CustomEditor {
 	#back;
 	#held;
 	#paste;
-	#notice;
 	/** `paste(path, draft)`: see images.mjs. */
 	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does, paste, bang, next = nothing }) {
 		super(tui, theme, keybindings);
 		this.#paste = paste;
-		this.#notice = notice;
 		withGhost(this, () => (back.length > 0 ? undefined : next()), { matchesKey, renderFakeCursor, visibleWidth, dim: (text) => `\x1b[2m${text}\x1b[22m` });
 		this.#back = back;
 		this.#held = held;
@@ -190,8 +188,7 @@ export class RoamEditor extends CustomEditor {
 	render(width) {
 		if (this.#back.length > 0) {
 			const text = [...this.#back.splice(0), this.getExpandedText()].filter(Boolean).join("\n\n");
-			this.setText(text);
-			if (isBang(text)) this.#notice("The text in the editor starts with !, so Enter runs it as a command.");
+			this.setText(isBang(text) ? `message: ${text}` : text); // Enter runs only what the person typed as a command
 		}
 		const empty = () => this.#back.length === 0 && this.getText() === "";
 		// The user deleted the text. Not at once: Enter also empties the editor, a moment before the session gets the text.

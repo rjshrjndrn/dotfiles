@@ -58,17 +58,22 @@ test("!command: a message of another client that starts with ! comes into the ed
 	const { editorText } = await s.session.navigateTree(entry.id);
 	assert.match(editorText, /^message: \s*!echo X$/);
 });
-test("!command: an unconfirmed message that starts with !: the first Enter runs nothing", async (t) => {
-	const s = await open(t, ["ONE"], { extensions: [PART] });
+test("!command: an unconfirmed message that starts with ! stays a message: the first Enter does nothing, the next one sends it", async (t) => {
+	const s = await open(t, ["ONE", "TWO"], { extensions: [PART] });
 	s.proxy.down = false; // the answers do not come
 	void s.session.prompt("!echo X");
 	await until("the text on Roam", async () => (await s.onRoam()).length === 1);
 	s.proxy.cut();
 	await s.again();
-	assert.equal(s.typed(), "!echo X");
-	const notice = "Not run: Roam did not confirm a message in this text. Look in the session, then press Enter again to run it.";
-	assert.deepEqual(enter(s, "!echo X"), { got: [], left: "!echo X", notice });
-	assert.deepEqual(enter(s, "!echo X").got, ["!echo X"]);
+	const text = "message: !echo X";
+	assert.equal(s.typed(), text);
+	s.type("");
+	await s.enter(text);
+	assert.match(s.notices.at(-1), /^Not sent: Roam did not confirm 1 messages/);
+	assert.equal(s.typed(), text);
+	s.type("");
+	await s.enter(text);
+	await until("the text on Roam", async () => (await s.onRoam()).length === 2);
 });
 test("!command: 1 at a time, on the branch after a move, and not after the end of its screen", async (t) => {
 	const s = await open(t, []);

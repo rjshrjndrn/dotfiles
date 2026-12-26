@@ -54,6 +54,13 @@ test("2 queued texts: both are in the editor before the draft, in pi's order, an
 	assert.deepEqual(await s.onRoam(), ["slow"]);
 });
 
+test("a queued text that starts with !, with others and a draft: a message, never a !command", async (t) => {
+	const s = await open(t, [["!echo X"], ["words for the agent"]]);
+	s.type("!ls");
+	await s.up();
+	assert.deepEqual([s.typed(), s.notices], ["message: !echo X\n\nwords for the agent\n\n!ls", [BACK(2)]]);
+});
+
 test("nothing to take back: a notice, and the draft stays", async (t) => {
 	const s = await open(t);
 	await s.up();

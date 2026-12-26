@@ -116,8 +116,8 @@ you this option. You need the right of an editor.
 - A lost connection stops the command. The terminal never runs it again: look at what it did.
 - The session keeps the last 50 KB or 2000 lines, also of `!!command`. Each terminal on the session shows both.
 - `$SEC_NAME` works as in `bash`, and the value is hidden.
-- `@` names and images cannot be in a command. A message of another client that starts with `!` has `message: ` before it
-  here, so Up, `/fork` and `/tree` do not make it a command.
+- `@` names and images cannot be in a command. Enter runs only what you typed as a command. A message that starts with `!`
+  has `message: ` before it here, also after Alt+Up, `/fork`, `/tree` or a lost connection.
 
 ## `lsp`
 

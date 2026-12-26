@@ -91,19 +91,22 @@ test("deny: !command goes to pi's Enter, but not as a prompt; else a reason, and
 	const words = typed("hello").got;
 	assert.deepEqual(words, [["prompt", "hello"], ["pi's Enter", "hello"]]);
 });
-test("deny: a text that comes back and starts with ! tells what Enter does", () => {
-	const said = [];
-	const back = ["!rm -r x"];
-	const editor = new deny.RoamEditor(...SCREEN, { notice: (why) => said.push(why), back, held: { count: 0, set() {} }, shut() {}, typed() {}, does: {} });
-	editor.setText("draft");
-	editor.render(80);
-	editor.render(80);
-	assert.equal(editor.getText(), "!rm -r x\n\ndraft");
-	assert.deepEqual(said, ["The text in the editor starts with !, so Enter runs it as a command."]);
-	back.push("hello !");
-	editor.setText("");
-	editor.render(80);
-	assert.equal(said.length, 1);
+test("deny: a text that comes back never becomes a !command, alone or with others", () => {
+	for (const [back, draft, want] of [
+		[["!rm -r x"], "", "message: !rm -r x"],
+		[["!!ls"], "", "message: !!ls"],
+		[[" \n!ls"], "", "message:  \n!ls"],
+		[["!ls", "words for the agent"], "draft", "message: !ls\n\nwords for the agent\n\ndraft"],
+		[["words for the agent"], "!ls", "words for the agent\n\n!ls"],
+		[["hello !"], "", "hello !"],
+		[[], "!ls", "!ls"], // typed here
+	]) {
+		const editor = new deny.RoamEditor(...SCREEN, { notice() {}, back, held: { count: 0, set() {} }, shut() {}, typed() {}, does: {} });
+		editor.setText(draft);
+		editor.render(80);
+		editor.render(80);
+		assert.equal(editor.getText(), want);
+	}
 });
 test("deny: a command that takes no words, with words: a notice, and the text comes back", () => {
 	for (const text of ["/quit now", "/tree of life"]) {

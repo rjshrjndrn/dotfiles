@@ -162,9 +162,6 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 		if (!text.trim().replace(/^!!?/, "").trim()) return "type a command after !.";
 		if (images.has(text) || labels.of(text).length > 0) return "a command cannot have an image or a name from the list after @.";
 		if (!runner.hasHandlers("user_bash")) return NO_PART;
-		if (!held.armed) return;
-		held.armed = false; // as in holdsBack
-		return "Roam did not confirm a message in this text. Look in the session, then press Enter again to run it.";
 	};
 	let editor;
 	const onStart = ({ reason }, ctx) => {
