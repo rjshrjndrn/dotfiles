@@ -1,0 +1,99 @@
+// The project notes of acm: pi's own file `<git root>/.pi/memory.db`, through pi's own library.
+import type { Context, StoreSelf } from "@earendil-works/pi-roam/v1";
+import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { type HookApi, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { defineTool, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import type * as Git from "../../../pi/.pi/agent/acm-lib/git-root.ts";
+import type * as Memory from "../../../pi/.pi/agent/acm-lib/project-memory-bridge.ts";
+import { extPlugin } from "../plugin.ts";
+import { library, tell } from "./user.ts";
+
+type Api = Pick<HookApi, "conversationId">;
+type Args = { note: string; files?: string[]; ttlDays?: number; query?: string; ids?: string[]; confirm?: boolean; apply?: boolean; maxAgeDays?: number };
+export const BRIEFING = `${extPlugin.id("acm")}.briefing`;
+const OPEN_MS = 1000;
+const LISTED = 20;
+
+export function notes(self: Pick<StoreSelf, "registry">) {
+	const harness = self.registry(SessionHarness);
+	const runtime = self.registry(WorkerRuntime);
+
+	/** The notes of the folder of a conversation, or the reason that there are none. */
+	async function store(api: Api, context: Context) {
+		const location = await harness.value?.location(conversationKey(api.conversationId), context);
+		const env = location && (await harness.value?.env(location, context));
+		if (!env) return "this conversation has no folder";
+		if (env.id !== "node:local") return "the folder is on another machine";
+		const { detectRepoRootUncached, detectWorktreeRoot } = library("acm-lib/git-root.ts") as typeof Git;
+		const gitRoot = detectRepoRootUncached(env.cwd);
+		if (!gitRoot) return "the folder is not in a git repository";
+		const found = new (library("acm-lib/project-memory-bridge.ts") as typeof Memory).ProjectMemoryBridge({});
+		found.setWorktreeRoot(detectWorktreeRoot(env.cwd) ?? gitRoot);
+		// The library waits for a lock only after its first command, so 2 opens of a new file at the same time can fail.
+		for (const end = Date.now() + OPEN_MS; ; await new Promise((resolve) => setTimeout(resolve, 50))) {
+			await found.onSessionStart({ sessionId: String(runtime.value?.session), cwd: env.cwd, gitRoot });
+			if (found.isReady()) return found;
+			if (Date.now() > end) throw new Error(`${gitRoot}/.pi/memory.db is locked or broken.`);
+		}
+	}
+	async function use(api: Api, context: Context, work: (store: Memory.ProjectMemoryBridge) => Promise<string>, none: (reason: string) => string) {
+		const found = await store(api, context);
+		return typeof found === "string" ? none(found) : work(found).finally(() => found.onSessionShutdown());
+	}
+
+	const tool = (name: string, description: string, parameters: object, work: (store: Memory.ProjectMemoryBridge, args: Args) => Promise<string>) =>
+		defineTool({
+			name,
+			description,
+			parameters: { type: "object", ...parameters },
+			execute: async (args: Args, api: Api, context: Context) => {
+				const text = await use(api, context, (found) => work(found, args), (reason) => `Project notes are not available here: ${reason}.`);
+				return { output: [{ type: "text", text: `[acm] ${text}` }] };
+			},
+		} as never);
+
+	const tools = [
+		tool(
+			"acm_save_memory",
+			"Save a note about the project for the next sessions, in pi and here. Use it when the user asks to remember something.",
+			{ properties: { note: { type: "string", minLength: 1 }, files: { type: "array", items: { type: "string" } }, ttlDays: { type: "number", minimum: 0 } }, required: ["note"] },
+			async (store, { note, files, ttlDays }) => {
+				if (!(await store.saveUserNote(note, files, ttlDays))) throw new Error("The note is not saved: the file is locked.");
+				return `Saved${ttlDays === undefined ? "" : `, for ${ttlDays} days`}: ${note.slice(0, 80)}`;
+			},
+		),
+		tool(
+			"acm_forget",
+			"Delete entries of the project notes: by `ids`, or each entry with 1 of the words in `query`. Without `confirm` it only lists them.",
+			{ properties: { query: { type: "string" }, ids: { type: "array", items: { type: "string" } }, confirm: { type: "boolean" } } },
+			async (store, { query, ids, confirm }) => {
+				if (!query && !ids?.length) return "Give a query or ids.";
+				const matches = ids?.length ? [] : await store.searchProjectMemory(query as string);
+				const lines = matches.map(({ id, eventType, summary, keyTerms }) => ({ id, line: `${id} | ${eventType} | ${(summary || keyTerms).slice(0, 80)}` }));
+				const found = ids?.length ? ids.map((id) => ({ id, line: id })) : lines;
+				if (found.length === 0) return "No match.";
+				if (confirm) return `Deleted: ${await store.deleteEvents(found.map(({ id }) => id))} of ${found.length}.`;
+				const more = found.length > LISTED ? [`and ${found.length - LISTED} more`] : [];
+				return [`Nothing is deleted yet. With confirm: true, these ${found.length} go:`, ...found.slice(0, LISTED).map(({ line }) => `- ${line}`), ...more].join("\n");
+			},
+		),
+		tool(
+			"acm_collect_garbage",
+			"Clean the project notes: sessions of deleted folders, old events, duplicates, expired notes, files that are gone. Without `apply` it only counts.",
+			{ properties: { apply: { type: "boolean" }, maxAgeDays: { type: "number", minimum: 0 } } },
+			async (store, { apply, maxAgeDays = 90 }) => {
+				const { stale, age, dedup, expired, orphan } = await store.collectGarbage({ maxAgeDays, dryRun: !apply });
+				const counts = `stale sessions ${stale}, events of more than ${maxAgeDays} days ${age}, duplicates ${dedup}, expired notes ${expired}, files that are gone ${orphan}`;
+				return `${apply ? "Deleted:" : "Nothing is deleted yet. With apply: true, these go:"} ${counts}.`;
+			},
+		),
+	];
+
+	/** Writes the notes of now as an entry, so that a later note does not change the requests of this conversation. */
+	async function freeze(api: Api, context: Context) {
+		const text = await use(api, context, (found) => found.formatSessionBriefing(), () => "").catch((error) => (tell("acm", error), ""));
+		await (await harness.value?.durable.conversation(api.conversationId, context))?.submit({ type: "write", entry: { kind: BRIEFING, data: { text } } }, context);
+		return text;
+	}
+	return { tools, freeze };
+}

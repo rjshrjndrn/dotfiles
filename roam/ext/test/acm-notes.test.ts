@@ -1,0 +1,294 @@
+// The project notes: pi's own file and library, in a temporary git repo for each test.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { type TestContext, test } from "node:test";
+import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { ProjectMemoryBridge } from "../../../pi/.pi/agent/acm-lib/project-memory-bridge.ts";
+import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
+
+// biome-ignore-start lint/suspicious/noExplicitAny: Roam's values as plain data
+type Client = Pick<Awaited<ReturnType<typeof open>>, "say" | "results">;
+type Args = Record<string, unknown>;
+const LIB = "pi/.pi/agent/acm-lib";
+
+// Until slice 1 is merged: a port that shows the notes as `view` will do.
+const SHOW = `import { GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
+import { BRIEFING, notes } from "./acm-notes.ts";
+export function show(name: string, self: any) {
+	const { tools, freeze } = notes(self);
+	const beforeRequest = async ({ messages }: any, api: any, context: any) => {
+		const found: any[] = [];
+		for (let page = await api.entries({}, 100, undefined, context); ; page = await api.entries({}, 100, page.next, context)) {
+			found.push(...page.items.filter(({ kind }: any) => kind === BRIEFING));
+			if (page.next === undefined) break;
+		}
+		const text = found.sort((a, b) => a.id - b.id)[0]?.data.text ?? (await freeze(api, context));
+		const note = { role: "user", content: [{ type: "text", text: \`<acm-context>\\n\${text}\\n</acm-context>\` }], timestamp: 0 };
+		const at = messages.findIndex(({ role }: any) => role !== "system");
+		return { messages: [...messages.slice(0, at), note, ...messages.slice(at)] };
+	};
+	return { name, tools, hooks: [hook(GenerationTask, { beforeRequest })] };
+}
+`;
+function plugin(t: TestContext, change = (source: string) => source) {
+	const copy = copyOfExt(t);
+	cpSync(join(EXT, "../../", LIB), copy.file(LIB), { recursive: true, filter: (from) => !from.includes("node_modules") });
+	const put = (file: string, edit: (text: string) => string) => {
+		const path = join(copy.plugin, file);
+		const [before, after] = [readFileSync(path, "utf8"), edit(readFileSync(path, "utf8"))];
+		writeFileSync(path, after);
+		return before !== after;
+	};
+	writeFileSync(join(copy.plugin, "src/show.ts"), SHOW);
+	assert.ok(put("worker.ts", (text) => `import { show } from "./src/show.ts";\n${text.replace("\t\t\tsec,\n", '\t\t\t"acm-notes": (name) => show(name, self) as never,\n\t\t\tsec,\n')}`));
+	if (existsSync(join(copy.plugin, "src/acm-notes.ts"))) put("src/acm-notes.ts", change);
+	return copy.plugin;
+}
+
+/** A git repo with nothing in it. */
+function repo(t: TestContext) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "acm-notes-")));
+	t.after(() => rmSync(root, { recursive: true }));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	return root;
+}
+
+/** A server whose model calls the tool that the test names. `session` makes a new session in a folder. */
+async function start(t: TestContext, { plugins = [plugin(t)], script = undefined as string[] | undefined } = {}) {
+	const folder = mkdtempSync(join(tmpdir(), "acm-notes-call-"));
+	const next = join(folder, "next");
+	const code = `const { output: text } = await tools.bash({ command: "cat ${next}" });
+const [name, args] = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
+return String(await tools[name](args));`;
+	const x = await open(script ?? Array.from({ length: 9 }, () => [callAnswer("codemode", { code }), "done"]).flat(), plugins);
+	t.after(async () => {
+		await x.close();
+		rmSync(folder, { recursive: true });
+	});
+	const { machine } = await x.link.folder();
+	return {
+		...x,
+		session: async (root: string) => x.on(await x.roam.make("In a folder", { input: { model: x.roam.model, location: { kind: "folder", location: { machine, folder: root } } } })),
+		/** 1 run that calls a tool. Gives the answer of the tool, and the note in each request of the run. */
+		call: async (client: Client, name: string, args: Args = {}) => {
+			writeFileSync(next, JSON.stringify([name, args]));
+			const before = x.requests().length;
+			await client.say(`call ${name} ${before}`);
+			const answer = textOf((await client.results()).at(-1));
+			const requests = x.requests().slice(before);
+			assert.equal(requests.length, 2);
+			return { answer: answer.slice(answer.indexOf("Output:\n") + 8), notes: requests.map(({ messages }) => noteIn(messages)) };
+		},
+	};
+}
+function noteIn(messages: any[]) {
+	const found = messages.map(textOf).filter((text) => text.includes("<acm-context>"));
+	assert.equal(found.length, 1);
+	assert.ok(messages.some((message) => textOf(message).includes("call ")), "the request is whole");
+	return found[0];
+}
+// biome-ignore-end lint/suspicious/noExplicitAny: see above
+
+/** Pi, without Roam. */
+async function pi<T>(root: string, work: (bridge: ProjectMemoryBridge) => Promise<T>) {
+	const bridge = new ProjectMemoryBridge({});
+	await bridge.onSessionStart({ sessionId: "a session of pi", cwd: root, gitRoot: root });
+	assert.ok(bridge.isReady());
+	return work(bridge).finally(() => bridge.onSessionShutdown());
+}
+/** Another process that has the file for `ms`, from now on. */
+async function hold(root: string, ms: number, begin = "BEGIN IMMEDIATE") {
+	mkdirSync(join(root, ".pi"), { recursive: true });
+	const code = `const db = new (require("node:sqlite").DatabaseSync)(process.argv[1]); db.exec(process.argv[2]); console.log("held"); setTimeout(() => { db.exec("COMMIT"); db.close(); }, ${ms});`;
+	const other = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "-e", code, join(root, ".pi/memory.db"), begin], { stdio: ["ignore", "pipe", "inherit"] });
+	const end = new Promise((resolve) => other.once("close", resolve));
+	await new Promise((resolve) => other.stdout.once("data", resolve));
+	return { end };
+}
+
+test("acm notes: a note of session A is in session B and in pi, and it is frozen there", async (t) => {
+	const root = repo(t);
+	const x = await start(t);
+	const a = await x.session(root);
+	const saved = await x.call(a, "acm_save_memory", { note: "The port is 8080.", files: [join(root, "src/a.c")] });
+	assert.equal(saved.answer.trim(), "[acm] Saved: The port is 8080.");
+	for (const note of saved.notes) assert.doesNotMatch(note, /8080/);
+	assert.equal(await pi(root, (bridge) => bridge.formatSessionBriefing()), "📁 Project Memory:\n  📝 Notes:\n    - The port is 8080. (src/a.c)");
+
+	await pi(root, (bridge) => bridge.saveUserNote("A note of pi."));
+	const b = await x.session(root);
+	const first = await x.call(b, "acm_save_memory", { note: "Later." });
+	assert.match(first.notes[0], /\n {4}- A note of pi\.\n {4}- The port is 8080\. \(src\/a\.c\)\n/);
+	const worker = x.worker();
+	const more = await x.call(b, "acm_save_memory", { note: "Much later." });
+	process.kill(worker);
+	await until("the end of the worker", () => !x.alive(worker));
+	const again = await x.call(b, "acm_forget", { query: "nothing-has-this" });
+	assert.notEqual(x.worker(), worker);
+	assert.equal(new Set([...first.notes, ...more.notes, ...again.notes]).size, 1, "equal bytes");
+	assert.match((await x.call(await x.session(root), "acm_forget", { query: "nothing-has-this" })).notes[0], /Much later/);
+	assert.equal(x.log(), "");
+});
+
+test("acm notes: a session that starts without notes stays without them", async (t) => {
+	const root = repo(t);
+	const x = await start(t);
+	const a = await x.session(root);
+	const { notes } = await x.call(a, "acm_save_memory", { note: "The port is 8080." });
+	const worker = x.worker();
+	process.kill(worker);
+	await until("the end of the worker", () => !x.alive(worker));
+	assert.equal(new Set([...notes, ...(await x.call(a, "acm_forget", { query: "8080" })).notes]).size, 1);
+});
+
+test("acm notes: forget lists first, and then deletes", async (t) => {
+	const root = repo(t);
+	await pi(root, async (bridge) => {
+		for (const note of ["Alpha is old.", "Beta is new.", "Gamma"]) {
+			await bridge.saveUserNote(note);
+			await new Promise((resolve) => setTimeout(resolve, 5)); // the library sorts by the millisecond
+		}
+	});
+	const x = await start(t);
+	const a = await x.session(root);
+	const listed = (await x.call(a, "acm_forget", { query: "alpha beta" })).answer;
+	const [, beta, alpha] = /^\[acm\] Nothing is deleted yet\. With confirm: true, these 2 go:\n- (\S+) \| user_note \| Beta is new\.\n- (\S+) \| user_note \| Alpha is old\.\s*$/.exec(listed) ?? assert.fail(listed);
+	assert.match((await x.call(a, "acm_forget", { ids: [alpha] })).answer, new RegExp(`these 1 go:\n- ${alpha}\\s*$`));
+	const all = async () => (await pi(root, (bridge) => bridge.searchProjectMemory("a"))).map(({ summary }) => summary).sort();
+	assert.deepEqual(await all(), ["Alpha is old.", "Beta is new.", "Gamma"]);
+	assert.equal((await x.call(a, "acm_forget", { ids: [alpha, "no-such-id"], confirm: true })).answer.trim(), "[acm] Deleted: 1 of 2.");
+	assert.equal((await x.call(a, "acm_forget", { query: "beta", confirm: true })).answer.trim(), "[acm] Deleted: 1 of 1.");
+	assert.deepEqual(await all(), ["Gamma"]);
+	assert.equal((await x.call(a, "acm_forget", { query: "beta", confirm: true })).answer.trim(), "[acm] No match.");
+	assert.equal((await x.call(a, "acm_forget", { confirm: true })).answer.trim(), "[acm] Give a query or ids.");
+	const [note] = (await x.call(await x.session(root), "acm_forget", { query: "beta" })).notes;
+	assert.match(note, /Gamma/);
+	assert.doesNotMatch(note, /Alpha|Beta/);
+	assert.ok(beta);
+});
+
+test("acm notes: the garbage is counted first, and then deleted", async (t) => {
+	const root = repo(t);
+	const x = await start(t);
+	const a = await x.session(root);
+	await x.call(a, "acm_save_memory", { note: "Stays." });
+	assert.equal((await x.call(a, "acm_save_memory", { note: "Goes.", ttlDays: 0 })).answer.trim(), "[acm] Saved, for 0 days: Goes.");
+	const briefing = () => pi(root, (bridge) => bridge.formatSessionBriefing());
+	const counts = "stale sessions 0, events of more than 90 days 0, duplicates 0, expired notes 1, files that are gone 0";
+	assert.equal((await x.call(a, "acm_collect_garbage")).answer.trim(), `[acm] Nothing is deleted yet. With apply: true, these go: ${counts}.`);
+	assert.match(await briefing(), /Goes/);
+	assert.equal((await x.call(a, "acm_collect_garbage", { apply: true })).answer.trim(), `[acm] Deleted: ${counts}.`);
+	assert.match(await briefing(), /Stays/);
+	assert.doesNotMatch(await briefing(), /Goes/);
+});
+
+test("acm notes: without a git repo or on another machine there are none, with the reason", async (t) => {
+	const tools: [string, Args][] = [["acm_save_memory", { note: "x" }], ["acm_forget", { query: "x" }], ["acm_collect_garbage", {}]];
+	const outside = realpathSync(mkdtempSync(join(tmpdir(), "acm-notes-none-")));
+	t.after(() => rmSync(outside, { recursive: true }));
+	const x = await start(t);
+	const a = await x.session(outside);
+	for (const [name, args] of tools) {
+		const { answer, notes } = await x.call(a, name, args);
+		assert.equal(answer.trim(), "[acm] Project notes are not available here: the folder is not in a git repository.");
+		for (const note of notes) assert.doesNotMatch(note, /Project Memory/);
+	}
+	assert.ok(!existsSync(join(outside, ".pi")));
+
+	const root = repo(t);
+	await pi(root, (bridge) => bridge.saveUserNote("Of this machine."));
+	const y = await start(t, { plugins: [plugin(t, (source) => source.replace('"node:local"', '"node:other"'))] });
+	const b = await y.session(root);
+	for (const [name, args] of tools) {
+		const { answer, notes } = await y.call(b, name, args);
+		assert.equal(answer.trim(), "[acm] Project notes are not available here: the folder is on another machine.");
+		for (const note of notes) assert.doesNotMatch(note, /Of this machine/);
+	}
+	assert.equal(x.log() + y.log(), "");
+});
+
+test("acm notes: with 2 entries, the oldest wins", async (t) => {
+	const root = repo(t);
+	await pi(root, (bridge) => bridge.saveUserNote("The oldest."));
+	const late = mkdtempSync(join(tmpdir(), "acm-notes-late-"));
+	t.after(() => rmSync(late, { recursive: true }));
+	mkdirSync(join(late, "late"));
+	writeFileSync(join(late, "late/plugin.json"), JSON.stringify({ name: "roamtui.late", version: "0.1.0", title: "Late", description: "Test only." }));
+	writeFileSync(join(late, "late/package.json"), readFileSync(join(EXT, "package.json"), "utf8"));
+	writeFileSync(join(late, "late/worker.ts"), `import { contribute, defineFacet, plugin } from "@earendil-works/pi-roam/v1";
+import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
+import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+const late = plugin("roamtui.late");
+export default defineFacet((host) => contribute(host, late.id("late"), (self) => {
+	const harness = self.registry(SessionHarness);
+	const beforeRequest = async (_request: unknown, api: any, context: any) => {
+		const entry = { kind: "roamtui.ext.acm.briefing", data: { text: "A second one." } };
+		await (await (harness.value as any).durable.conversation(api.conversationId, context)).submit({ type: "write", entry }, context);
+		return undefined;
+	};
+	self.contribute(HarnessPlugins, [defineExtension({ name: late.id("write"), hooks: [hook(GenerationTask, { beforeRequest })] })]);
+}));
+`);
+	execFileSync("ln", ["-s", join(EXT, "../node_modules"), join(late, "node_modules")]);
+	const x = await start(t, { plugins: [plugin(t), join(late, "late/")] });
+	const a = await x.session(root);
+	const { notes } = await x.call(a, "acm_forget", { query: "x" });
+	const kinds = (await a.history()).map(({ kind, data }) => (kind === "roamtui.ext.acm.briefing" ? data.text : kind));
+	assert.deepEqual(kinds.filter((kind) => /oldest|second/.test(kind)).map((text) => /oldest|second/.exec(text)?.[0]), ["oldest", "second", "second"]);
+	for (const note of notes) assert.match(note, /The oldest/);
+});
+
+test("acm notes: another process has the file", async (t) => {
+	const root = repo(t);
+	const x = await start(t);
+	const a = await x.session(root);
+	await x.call(a, "acm_forget", { query: "x" });
+	const from = Date.now();
+	const { end } = await hold(root, 1000);
+	assert.match((await x.call(a, "acm_save_memory", { note: "After the wait." })).answer, /^\[acm\] Saved/);
+	assert.ok(Date.now() - from >= 1000);
+	await end;
+	assert.match(await pi(root, (bridge) => bridge.formatSessionBriefing()), /After the wait/);
+});
+
+test("acm notes: a new file that another process makes at the same time", async (t) => {
+	const root = repo(t);
+	const x = await start(t);
+	const a = await x.session(root);
+	// The start of a worker takes longer than the lock, so it runs before.
+	await x.call(a, "acm_forget", { query: "x" });
+	rmSync(join(root, ".pi"), { recursive: true });
+	const from = Date.now();
+	const { end } = await hold(root, 700, "BEGIN EXCLUSIVE");
+	const { answer } = await x.call(a, "acm_save_memory", { note: "Both are there." });
+	await end;
+	assert.match(answer, /^\[acm\] Saved/);
+	assert.ok(Date.now() - from >= 700);
+	assert.match(await pi(root, (bridge) => bridge.formatSessionBriefing()), /Both are there/);
+});
+
+test("acm notes: a file that is broken does not stop a request", async (t) => {
+	const root = repo(t);
+	const file = join(root, ".pi/memory.db");
+	mkdirSync(dirname(file));
+	writeFileSync(file, "no database ".repeat(1000));
+	const x = await start(t);
+	const { answer, notes } = await x.call(await x.session(root), "acm_save_memory", { note: "x" });
+	assert.ok(answer.includes(`Error: ${file} is locked or broken.`), answer);
+	for (const note of notes) assert.doesNotMatch(note, /Project Memory/);
+	assert.match(x.log(), /roam\/ext acm: .*memory\.db is locked or broken/);
+	assert.equal(readFileSync(file, "utf8"), "no database ".repeat(1000));
+});
+
+test("acm notes: a subagent has them too", async (t) => {
+	const root = repo(t);
+	await pi(root, (bridge) => bridge.saveUserNote("For all."));
+	const x = await start(t, { script: [callAnswer("codemode", { code: SPAWN }), "done"] });
+	const a = await x.session(root);
+	await a.say("call a subagent");
+	const child = x.requests().find(({ conversation }) => conversation !== x.requests()[0].conversation);
+	assert.match(child?.messages.map(textOf).join("\n") ?? "", /For all\./);
+});
