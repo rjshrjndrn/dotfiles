@@ -15,6 +15,7 @@ const UNKNOWN = (n) => `Roam gave no answer for ${n} messages. A message that Ro
 const DOUBT = "Roam did not confirm that it gave this message back. Look in the session before you send it again.";
 const EXTENSION = (n) => `${n} messages of an extension stay in Roam's queue.`;
 
+const STOPPED = (n) => `${n} withdrawn messages of an extension stay on Roam.`;
 const HAS = 'The session has the message "one" now, so Alt+Up does not bring it. If you sent it more than 1 time, count them there.';
 
 /** A run goes on; the queue has `texts`: [text, whenBusy]. The user has "draft" in the editor. */
@@ -84,8 +85,23 @@ test("the text of an extension stays in the queue, also after a loss, and after 
 	assert.deepEqual(s.inQueue(), ["of a program"]);
 	await s.peer.abort();
 	await until("the end", () => !s.session.isStreaming && s.inbox() === 0);
+	const holds = "Roam holds 1 withdrawn messages of an extension. Alt+Up leaves them there.";
+	await until("the notice", () => s.notices.some((text) => text.startsWith("Roam holds")));
 	await s.up();
-	assert.deepEqual([s.typed(), s.count(EXTENSION(1)), s.count(NONE)], ["mine\n\ndraft", 2, 0]);
+	assert.deepEqual([s.typed(), s.count(EXTENSION(1)), s.count(STOPPED(1)), s.count(NONE)], ["mine\n\ndraft", 1, 1, 0]);
+	assert.deepEqual(s.notices.filter((text) => text.startsWith("Roam holds")), [holds]);
+});
+
+test("a Stop with a text of the user and one of an extension: each has its own notice", async (t) => {
+	let pi;
+	const s = await open(t, [["mine"]], { factories: [(api) => (pi = api)] });
+	pi.sendUserMessage("of a program", { deliverAs: "followUp" });
+	await until("the queue", () => s.inbox() === 2);
+	await s.peer.abort();
+	await until("the notice", () => s.notices.some((text) => text.startsWith("Roam holds")));
+	s.one("Roam holds 1 withdrawn messages. Alt+Up takes them back. Roam holds 1 withdrawn messages of an extension. Alt+Up leaves them there.");
+	await s.up();
+	assert.deepEqual([s.typed(), s.count(BACK(1)), s.count(STOPPED(1))], ["mine\n\ndraft", 1, 1]);
 });
 
 test("after a Stop of another client: Alt+Up takes the texts that Roam holds", async (t) => {

@@ -29,6 +29,10 @@ export class TakeBack {
 	}
 	texts = () => [...this.#copies.values()].map(({ text }) => text);
 
+	/** The texts of a Stop: what Alt+Up takes, and those of extensions. */
+	sort(returned) {
+		return { own: returned.filter(({ said }) => !this.extensions.has(said)), others: returned.filter(({ said }) => this.extensions.has(said)) };
+	}
 	/** `person`: the id of the user. `view`, `returned`: the newest view, and the texts of a Stop. `inTime`: a limit for each call. */
 	async press({ person, branch, key, inTime, view, returned }) {
 		if (this.#busy) return;
@@ -37,14 +41,11 @@ export class TakeBack {
 			const items = queued(view).filter(({ entry }) => isOf(person, entry));
 			// pi's order.
 			const inOrder = ["steer", "followUp"].flatMap((mode) => items.filter((item) => item.mode === mode));
-			const all = [
-				...inOrder.map(({ id, content, entry }) => ({ item: id, text: saidIn(content, entry), mentions: inputMentions(entry) })),
-				...returned.map(({ item, said, mentions }) => ({ item, text: said, mentions })),
-			];
-			const [own, others] = [[], []];
-			for (const copy of all) (this.extensions.has(copy.text) ? others : own).push({ ...copy, key, mentions: [...copy.mentions].map(partOf) });
+			const waiting = inOrder.map(({ id, content, entry }) => ({ item: id, said: saidIn(content, entry), mentions: inputMentions(entry) }));
+			const [queue, stopped] = [this.sort(waiting), this.sort(returned)];
+			const own = [...queue.own, ...stopped.own].map(({ item, said, mentions }) => ({ item, key, text: said, mentions: [...mentions].map(partOf) }));
 			const answers = await Promise.all(own.map((copy) => this.#take(copy, branch, inTime)));
-			this.#tell(own, answers, others);
+			this.#tell(own, answers, queue.others.length, stopped.others.length);
 		} finally {
 			this.#busy = false;
 		}
@@ -66,16 +67,17 @@ export class TakeBack {
 			return error;
 		}
 	}
-	#tell(own, answers, others) {
+	#tell(own, answers, inQueue, stopped) {
 		const { giveBack, tell } = this.#user;
 		const [back, unknown] = [true, undefined].map((what) => own.filter((_copy, n) => answers[n] === what));
 		for (const { item } of back) this.#copies.delete(item);
 		if (back.length > 0) giveBack(back, `${back.length} messages are in the editor again. Roam does not have them.`);
 		if (unknown.length > 0) tell(`Roam gave no answer for ${unknown.length} messages. A message that Roam does not have comes back to the editor.`);
-		if (others.length > 0) tell(`${others.length} messages of an extension stay in Roam's queue.`);
+		if (inQueue > 0) tell(`${inQueue} messages of an extension stay in Roam's queue.`);
+		if (stopped > 0) tell(`${stopped} withdrawn messages of an extension stay on Roam.`);
 		const refused = answers.find((answer) => answer instanceof Error);
 		if (refused) tell(`Roam did not take back messages: ${refused.message}`);
-		else if (back.length + unknown.length + others.length === 0) tell("No message came back: Roam has none of yours in its queue.");
+		else if (back.length + unknown.length + inQueue + stopped === 0) tell("No message came back: Roam has none of yours in its queue.");
 	}
 
 	/** Finds the place of each text in doubt. While Roam has it in a list, a late call can still take it from there. */

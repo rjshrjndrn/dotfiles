@@ -342,12 +342,13 @@ export class RoamAgent {
 		return [];
 	}
 	#tellReturned(key) {
-		const items = this.#returned.get(key) ?? [];
-		const count = `Roam holds ${items.length} withdrawn messages`;
-		const said = items.map((item) => `"${item.said}"`).join(", ");
+		const { own, others } = this.#copies.sort(this.#returned.get(key) ?? []);
+		const count = `Roam holds ${own.length} withdrawn messages`;
+		const said = own.map((item) => `"${item.said}"`).join(", ");
 		const here = `${count}. Alt+Up takes them back.`;
 		const there = `${count} of another branch: ${said}. Go to it with /tree, then press Alt+Up.`;
-		const text = items.length === 0 ? "" : key === this.#key ? here : there;
+		const left = `Roam holds ${others.length} withdrawn messages of an extension. Alt+Up leaves them there.`;
+		const text = [own.length > 0 && (key === this.#key ? here : there), others.length > 0 && left].filter(Boolean).join(" ");
 		if (text && text !== this.#told.get(key)) this.#notice(text);
 		this.#told.set(key, text);
 		return [];
