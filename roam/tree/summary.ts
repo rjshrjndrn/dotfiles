@@ -159,6 +159,8 @@ export class Summaries {
 	/** A move. In its commit, so no older question can add an entry after it. */
 	moved = (question: Question | undefined) => (this.#now = question && { question, cancel: new AbortController() });
 
+	knows = (id: string) => this.#now?.question.id === id;
+
 	start({ id, instructions }: { id: string; instructions?: string }, durable: Harness, context: Context): Promise<End> | End {
 		const now = this.#now;
 		if (now?.question.id !== id) return UNKNOWN;

@@ -145,6 +145,7 @@ async function tree(t, answer, { one = "ONE", hang = false, ms = 0, ...options }
 	const at = s.sessionManager.getEntries().find(({ message }) => message?.role === "assistant").id;
 	assert.equal((await select(s.session, at)).cancelled, false);
 	await until("the question", () => s.lists.length === 1);
+	if (hang) await until("the call", () => s.roam.summaries().length === 1);
 	return s;
 }
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

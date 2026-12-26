@@ -359,6 +359,7 @@ export async function attach({ session, limit, ...server }) {
 			start: async (question) => summary.start(question, ctx),
 			ended: async (question) => summary.ended(question, ctx),
 			cancel: async (question) => summary.cancel(question, ctx),
+			knows: async (question) => summary.knows(question, ctx),
 		},
 		/** The branch that was active at the start. */
 		...branch(main),

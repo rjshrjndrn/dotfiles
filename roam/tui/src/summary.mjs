@@ -10,6 +10,8 @@ const CALL_MS = 120_000 + ANSWER_MS;
 const [NO, YES, OWN] = ["No summary", "Summarize", "Summarize with custom prompt"];
 const GOES = "Roam summarizes the branch that you left. It does not come if you send a message first. Esc cancels it.";
 
+const FORGOT = "Roam does not know the question now. Go back to that branch in /tree, then select this one again";
+
 const none = (why) => `No summary of the branch that you left: ${line(why)}.`;
 const AGAIN = Symbol("a new attach");
 
@@ -39,7 +41,7 @@ export class BranchSummary {
 	/** `question`: the `id` of the move, its branch `to`, and the entry `at` its end. `text`: an own prompt that Roam refused. */
 	async ask(question, text) {
 		this.asked = this.#screen.agent;
-		const words = await this.#answer(question.to, text && this.#box(text));
+		const words = await this.#answer(question, text && this.#box(text));
 		this.asked = undefined;
 		if (words === undefined) return;
 		const call = (this.#call = { ...question, session: this.#screen.link.session });
@@ -53,14 +55,16 @@ export class BranchSummary {
 	 * What pi asks, in its words. The own prompt, "" without one, or undefined for no summary. A new attach closes pi's
 	 * dialogs, so an open one comes again, if the session is still there. During the cut, the first one takes an answer.
 	 */
-	async #answer(to, box) {
+	async #answer({ id, to }, box) {
 		for (let words; ; ) {
 			const { agent, link } = this.#screen;
 			const next = this.#next.promise;
-			const why = await agent.told(link.summary.isServed).then(
-				(served) => (served ? link.main() !== to && "the session moved again" : "this Roam server has no plugin for it now"),
-				(error) => (agent.connected ? error.message : AGAIN),
-			);
+			const check = async () => {
+				if (!(await agent.told(link.summary.isServed))) return "this Roam server has no plugin for it now";
+				if (link.main() !== to) return "the session moved again";
+				if (!(await agent.inTime(link.summary.knows({ id })))) return FORGOT;
+			};
+			const why = await check().catch((error) => (agent.connected ? error.message : AGAIN));
 			if (why && why !== AGAIN) return this.#user.notice(none(why));
 			if (!why && words !== undefined) return words;
 			const said = await (why ? next : Promise.race([next, box ? box() : this.#user.ui().select("Summarize branch?", [NO, YES, OWN])]));

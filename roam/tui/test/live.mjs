@@ -18,8 +18,9 @@ export const UNCONFIRMED =
  * A server, another client on it, and a terminal behind the proxy. `role`: the terminal belongs to a person with this
  * role in the place with all sessions. `opened(link)`: after each attach, before the first read. `factories`, `extensions`: see openTerminal. `limit`: see attach.
  * `files`: path -> text; the session works in a folder with them. `signedIn`: the token is of a sign-in, as that of a user.
+ * `alone`: the other client leaves, so this terminal is the only one.
  */
-export async function open(t, script, { role, opened = () => {}, factories, extensions, limit, files, signedIn, ...options } = {}) {
+export async function open(t, script, { role, opened = () => {}, factories, extensions, limit, files, signedIn, alone, ...options } = {}) {
 	const roam = await startRoam(script, options);
 	if (files) {
 		const folder = join(roam.dataDir, "work");
@@ -48,6 +49,7 @@ export async function open(t, script, { role, opened = () => {}, factories, exte
 	};
 	const link = await connect();
 	const terminal = await openTerminal(link, factories, extensions);
+	if (alone) peer.close();
 	const ended = stayConnected({ link, connect, terminal, pause: (ms) => new Promise((r) => setTimeout(r, ms / 10)) });
 	t.after(async () => {
 		over = true;

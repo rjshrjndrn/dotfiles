@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { attach } from "../src/link.mjs";
-import { requestsOf, TREE, treeCopy } from "./fixture.ts";
+import { REAL_IDLE, requestsOf, TREE, treeCopy } from "./fixture.ts";
 import { open as openLive } from "./live.mjs";
 import { openTerminal, select, until } from "./terminal.mjs";
 
@@ -122,6 +122,62 @@ test("a cut in the own prompt: its text stays in the box", async (t) => {
 	assert.deepEqual(s.lists, [QUESTION, box, box]);
 	assert.match(s.roam.summaries()[0].text, /Additional focus: only names$/);
 });
+/** Only this terminal is there, as for most people. `idleMs`: Roam stops the session this long after the cut. */
+const BOX = { title: "Custom summarization instructions" };
+const FORGOT = none("Roam does not know the question now. Go back to that branch in /tree, then select this one again");
+test("only this terminal, a cut in the question: it comes again, and it gives a summary", async (t) => {
+	const s = await open(t, { alone: true, idleMs: REAL_IDLE });
+	const answers = [never, () => "Summarize"];
+	s.user.choose = () => answers.shift()();
+	await s.go();
+	await s.asked();
+	await cut(s, () => pause(1500));
+	await s.comes();
+	assert.deepEqual([s.lists, s.roam.summaries().length, s.count(FORGOT)], [[QUESTION, QUESTION], 1, 0]);
+});
+test("only this terminal, a cut in the own prompt: its text gives a summary", async (t) => {
+	const s = await open(t, { alone: true, idleMs: REAL_IDLE });
+	const answers = [(box) => void box.handleInput("only ") ?? never(), () => "names"];
+	s.answer = "Summarize with custom prompt";
+	s.user.write = (box) => answers.shift()(box);
+	await s.go();
+	await until("the box", () => s.lists.length === 2);
+	await cut(s, () => pause(1500));
+	await s.comes();
+	assert.deepEqual(s.lists, [QUESTION, BOX, BOX]);
+	assert.match(s.roam.summaries()[0].text, /Additional focus: only names$/);
+});
+test("only this terminal, a cut in the call: the summary comes, with 1 call", async (t) => {
+	const s = await open(t, { alone: true });
+	s.roam.summary({ ms: 3000 });
+	await s.go();
+	await s.calls();
+	await cut(s, () => pause(1500));
+	await s.comes();
+	assert.deepEqual([s.roam.summaries().length, s.notices.filter((text) => text.startsWith("No summary"))], [1, []]);
+});
+test("Roam stopped the session in the cut: 1 notice, no question, and the way in the notice gives a summary", async (t) => {
+	const s = await open(t, { alone: true });
+	s.user.choose = never;
+	await s.go();
+	await s.asked();
+	await cut(s, () => pause(1500));
+	await until("the notice", () => s.count(FORGOT) === 1);
+	await pause(300);
+	assert.deepEqual([s.lists, s.roam.summaries(), s.count(FORGOT)], [[QUESTION], [], 1]);
+	s.user.choose = () => s.answer;
+	await again(s, "Summarize");
+	await s.comes();
+	assert.equal(s.roam.summaries().length, 1);
+});
+/** The way in the notice: back to the branch that was left, then the same select. After an attach, its entries come late. */
+async function again(s, answer) {
+	await until("the tree", () => JSON.stringify(s.sessionManager.getEntries()).includes('"TWO"'));
+	s.answer = "No summary";
+	await s.go('"TWO"');
+	s.answer = answer;
+	await s.go();
+}
 for (const [answer, calls] of [["Summarize", 1], ["No summary", 0]])
 	test(`"${answer}" in the cut counts: no second question`, async (t) => {
 		const s = await open(t);

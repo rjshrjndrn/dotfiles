@@ -29,8 +29,10 @@ export function treeCopy(t: TestContext) {
 
 export const slowTool = callAnswer("spike_slow", { ms: 60000 });
 
-/** The answers go by the number of answers the conversation has; the last one repeats. No script: no model. `compactMs`: how long a compaction waits. */
-export async function startRoam(script?: Parameters<typeof testModelProvider>[1]["script"], { plugins = [] as string[], compactMs = 0 } = {}) {
+/** How long a worker of a real server goes on without a client. */
+export const REAL_IDLE = 300_000;
+/** The answers go by the number of answers the conversation has; the last one repeats. No script: no model. `compactMs`: how long a compaction waits. `idleMs`: how long a worker goes on without a client, 300 ms by default. */
+export async function startRoam(script?: Parameters<typeof testModelProvider>[1]["script"], { plugins = [] as string[], compactMs = 0, idleMs = undefined as number | undefined } = {}) {
 	const slowplug = fileURLToPath(new URL("./slowplug/", import.meta.url));
 	// slowplug writes each model request to this file. A worker is a process of the server, so it gets the variable.
 	const folder = mkdtempSync(join(tmpdir(), "roam-requests-"));
@@ -43,7 +45,7 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	summary({});
 	/** The calls for a branch summary until now: `{ pid, model, cacheRetention, reasoning, system, text }`. */
 	const summaries = () => (existsSync(`${answers}.calls`) ? readFileSync(`${answers}.calls`, "utf8").trim().split("\n").map((call) => JSON.parse(call)) : []);
-	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER, ...plugins] }, context);
+	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER, ...plugins], ...(idleMs && { idleMs }) }, context);
 	const owner = await machineOwner(server, context);
 	const { pi, model, session } = await server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -97,7 +99,7 @@ if (import.meta.main) {
 		...["ONE: the **first** answer.", "TWO: the second answer.", "THREE: the third answer.", slowTool],
 		...["FIVE: an answer after the stop.", slowTool, "SEVEN: the last answer.\n<next>run the tests</next>"],
 	];
-	const roam = await startRoam(script, { plugins, compactMs: Number(process.env.COMPACT_MS ?? 0) });
+	const roam = await startRoam(script, { plugins, idleMs: REAL_IDLE, compactMs: Number(process.env.COMPACT_MS ?? 0) });
 	const { url, session, dataDir } = roam;
 	const { token } = await roam.page(); // a sign-in, as a user has: an upload needs one
 	const reader = await roam.tokenOf("viewer");

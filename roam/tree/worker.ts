@@ -153,6 +153,7 @@ export default defineFacet((host) => {
 				start: async (question, ctx) => summaries.start(question, await durable(ctx), BACKGROUND_CONTEXT),
 				ended: async ({ id, to, at }, ctx) => summaries.ended({ id, to: conversationId(to), at: at as never }, await durable(ctx), ctx),
 				cancel: async ({ id }) => summaries.cancel(id),
+				knows: async ({ id }) => summaries.knows(id),
 			};
 		},
 		{ admit: admitBySessionAccess(Summary) },

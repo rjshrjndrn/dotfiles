@@ -55,10 +55,12 @@ export const Summary = treePlugin.remote("summary", {
 		/** For a lost answer: the end of the question. One that did not start never starts after this. */
 		ended: method(obj({ id: str(), to: ConversationKey, at: opt(int({ min: 1 })) }), End),
 		cancel: method(obj({ id: str() })),
+		/** If `start` can work. A worker forgets the question at its stop, 5 minutes after the last client left. */
+		knows: method(obj({ id: str() }), bool()),
 	},
 	ticks: {
 		read: { gives: ["ready"] },
-		configure: { gives: ["read", "move", "start", "ended", "cancel"] },
+		configure: { gives: ["read", "move", "knows", "start", "ended", "cancel"] },
 	},
 });
 
