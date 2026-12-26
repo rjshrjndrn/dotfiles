@@ -344,6 +344,29 @@ test("acm notes: a model that cannot see them gets no entry", async () => {
 	}
 });
 
+test("acm notes: the line for more notes than the request shows; it is frozen", async (t) => {
+	const root = repo(t);
+	const save = (from: number, to: number) => pi(root, async (bridge) => {
+		for (let at = from; at <= to; at++) {
+			await bridge.saveUserNote(`Note <${at}>.`);
+			await new Promise((resolve) => setTimeout(resolve, 5)); // the library sorts by the millisecond
+		}
+	});
+	await save(1, 10);
+	const x = await start(t);
+	const ten = (await x.call(await x.session(root), "acm_forget", { query: "nothing-has-this" })).notes[0];
+	assert.match(ten, /- Note <1>\.\n<\/acm-context>$/);
+	await save(11, 11);
+	const b = await x.session(root);
+	const first = await x.call(b, "acm_save_memory", { note: "Later." });
+	assert.match(first.notes[0], /- Note <2>\.\n {2}The newest 10 of 11 notes, at the session start\. acm_recall searches all notes\.\n<\/acm-context>$/);
+	assert.doesNotMatch(first.notes[0], /Note <1>/);
+	const worker = x.worker();
+	process.kill(worker);
+	await until("the end of the worker", () => !x.alive(worker));
+	assert.equal(new Set([...first.notes, ...(await x.call(b, "acm_forget", { query: "nothing-has-this" })).notes]).size, 1, "equal bytes");
+});
+
 test("acm notes: the model finds an old note with acm_recall", async (t) => {
 	const root = repo(t);
 	await pi(root, (bridge) => bridge.saveUserNote("The heron has port 8080."));
@@ -355,4 +378,32 @@ test("acm notes: the model finds an old note with acm_recall", async (t) => {
 	assert.ok(found.includes(`\nProject notes, 1 match, top 1:\nnote ${id} | 0 min ago\n   0: The heron has port 8080.\nRead: acm_recall({"note":"${id}"})`), found);
 	assert.equal(read, "[characters 0 to 24 of 24]\nThe heron has port 8080.");
 	assert.equal(x.log(), "");
+});
+
+test("acm notes: a file with 1 damaged page never gives an empty entry", async (t) => {
+	t.mock.method(console, "error", () => {});
+	const { root, file, add, freeze, entries } = project(t);
+	for (let at = 0; at < 60; at++) await add(`note ${at} ${"text ".repeat(100)}`);
+	const good = readFileSync(file);
+	const [page, seen] = [4096, { entry: 0, none: 0, hidden: 0 }];
+	for (let run = 0; run < 40; run++) {
+		const data = Buffer.from(good);
+		const at = 2 + (run % (good.length / page - 2));
+		data.fill(0xff, at * page, (at + 1) * page);
+		rmSync(join(root, ".pi"), { recursive: true });
+		mkdirSync(join(root, ".pi"));
+		writeFileSync(file, data);
+		const bridge = new ProjectMemoryBridge({});
+		await bridge.onSessionStart({ sessionId: "s", cwd: root, gitRoot: root });
+		if (bridge.isReady() && (await bridge.formatSessionBriefing().catch(() => "an error")) === "") seen.hidden++;
+		await bridge.onSessionShutdown().catch(() => {});
+		writeFileSync(file, data);
+		entries.length = 0;
+		await freeze();
+		for (const text of entries) assert.match(text, /- note \d/, `page ${at}`);
+		seen[entries.length ? "entry" : "none"]++;
+	}
+	t.diagnostic(JSON.stringify(seen));
+	assert.ok(seen.hidden > 0, "pi's briefing hides an error at 1 page or more");
+	assert.ok(seen.entry > 0);
 });

@@ -93,7 +93,14 @@ export function notes(self: Pick<StoreSelf, "registry">, load = library) {
 	/** Writes the notes of now as an entry, so that a later note does not change the requests of this conversation. After an error there is none: the next request tries again. */
 	async function freeze(api: Api, context: Context) {
 		try {
-			const { result: text = "" } = await use(api, context, (found) => found.formatSessionBriefing());
+			const { result: text = "" } = await use(api, context, async (found) => {
+				const count = (await found.getUserNotes()).length;
+				const shown = (await found.getSessionBriefing()).userNotes?.length;
+				const text = await found.formatSessionBriefing();
+				// The library gives no note after some read errors.
+				if (count && !(shown && text)) throw new Error("the project notes are not readable");
+				return count > (shown ?? 0) ? `${text}\n  The newest ${shown} of ${count} notes, at the session start. acm_recall searches all notes.` : text;
+			});
 			await (await harness.value?.durable.conversation(api.conversationId, context))?.submit({ type: "write", entry: { kind: `${KIND}briefing`, data: { text } } }, context);
 		} catch (error) {
 			tell("acm", error);
