@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ProjectMemoryBridge } from "../acm-lib/project-memory-bridge.ts";
 import type { ProjectGraphEvent } from "../acm-lib/project-graph.ts";
 
@@ -172,6 +175,34 @@ describe("ProjectMemoryBridge — user notes in briefing", () => {
     expect(briefing).toContain("Notes:");
     expect(briefing).toContain("SSH tunnel: port 5432 via bastion");
     expect(briefing).not.toMatch(/Hot files|Recent errors|prior session/);
+  });
+});
+
+describe("ProjectMemoryBridge — getUserNotes", () => {
+  it("gives every user note, newest first, and no other event", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bridge-notes-"));
+    const bridge = new ProjectMemoryBridge({ dbDir: dir });
+    try {
+      await bridge.onSessionStart({ sessionId: "s", cwd: dir, gitRoot: dir });
+      const event = { toolName: "user_note", keyTerms: "", eventType: "user_note", files: ["a.ts"], sessionId: "s" };
+      for (let i = 1; i <= 30; i++) await (bridge as any).graph.writeEvent({ ...event, id: `n${i}`, timestamp: i, summary: `note ${i}` });
+      await (bridge as any).graph.writeEvent({ ...event, id: "e", eventType: "edit", timestamp: 99, summary: "no note" });
+
+      const notes = await bridge.getUserNotes();
+
+      expect(notes.map((n) => n.id)).toEqual(Array.from({ length: 30 }, (_, i) => `n${30 - i}`));
+      expect(notes[0]).toMatchObject({ summary: "note 30", files: ["a.ts"], timestamp: 30 });
+    } finally {
+      await bridge.onSessionShutdown();
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it("does not hide a read error, and has no notes without a graph", async () => {
+    const bridge = new ProjectMemoryBridge({});
+    expect(await bridge.getUserNotes()).toEqual([]);
+    (bridge as any).graph = { queryByEventType: async () => { throw new Error("malformed"); } };
+    await expect(bridge.getUserNotes()).rejects.toThrow("malformed");
   });
 });
 

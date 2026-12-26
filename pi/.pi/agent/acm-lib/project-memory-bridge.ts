@@ -209,6 +209,12 @@ export class ProjectMemoryBridge {
     }
   }
 
+  /** Every user note, newest first. Unlike the briefing, it does not hide a read error. */
+  async getUserNotes(): Promise<ProjectGraphEvent[]> {
+    if (!this.graph) return [];
+    return this.graph.queryByEventType("user_note", -1); // SQLite: a negative limit is no limit
+  }
+
   // ── Garbage collection ─────────────────────────────────
 
   /**
