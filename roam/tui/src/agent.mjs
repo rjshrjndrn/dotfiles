@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { ANSWER_MS, inTime } from "./connection.mjs";
 import { apply, CHANGES, EXTENSION, NO_LINK, SESSION } from "./deny.mjs";
-import { partsOf } from "./mentions.mjs";
+import { once, partsOf } from "./mentions.mjs";
 import { clean, messagesOf } from "./mirror.mjs";
 import { COMPACTS, Pump } from "./pump.mjs";
 
@@ -444,7 +444,7 @@ export class RoamAgent {
 		else this.#unanswered.set(id, { text, mentions });
 		pump.pending++;
 		try {
-			await branch.submit(partsOf(text, mentions), whenBusy, id);
+			await branch.submit(once(partsOf(text, mentions)), whenBusy, id);
 			this.#unanswered.delete(id);
 			// Without this id the send is still done; only the end of the run can show too early.
 			const newest = await branch.newest().catch(() => 0);

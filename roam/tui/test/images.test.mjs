@@ -288,6 +288,23 @@ test("no image goes in the text: too large, a fifth one, no connection, a change
 	await s.again();
 });
 
+test("a name 2 times in 1 text: the model gets its image 1 time, and the text stays as it is", async (t) => {
+	const s = await open(t);
+	s.paste();
+	s.keys("and again @image 1, please");
+	await s.ready(1);
+	await s.press();
+	assert.deepEqual([await s.onRoam(), await s.mentions(), s.images()], [["@image 1 and again @image 1, please"], [["image 1", "expanded"]], 1]);
+});
+
+test("a name 4 times in 1 text is 1 image for the limit", async (t) => {
+	const s = await open(t);
+	s.paste();
+	s.keys("@image 1 @image 1 @image 1 ");
+	s.paste();
+	assert.deepEqual([s.typed(), s.notices], ["@image 1 @image 1 @image 1 @image 1 @image 2 ", []]);
+});
+
 test("other texts of pi at the cursor stay as they are", async (t) => {
 	const s = await open(t);
 	const name = `pi-clipboard-${randomUUID()}.png`;

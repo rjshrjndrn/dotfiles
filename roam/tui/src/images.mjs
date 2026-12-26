@@ -24,7 +24,7 @@ export class Images {
 		const bytes = readFileSync(path);
 		rmSync(path);
 		const { notice, shut } = this.#user;
-		const many = this.#parts(draft).filter(({ label }) => label).length >= MAX_IMAGES;
+		const many = new Set(this.#parts(draft).filter(({ label }) => label)).size >= MAX_IMAGES;
 		const why =
 			shut() ??
 			(bytes.length > MAX_MB * 1024 * 1024 ? `Roam takes images up to ${MAX_MB} MB.` : many ? `Roam takes ${MAX_IMAGES} images in 1 message.` : undefined);

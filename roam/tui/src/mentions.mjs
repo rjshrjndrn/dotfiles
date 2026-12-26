@@ -14,6 +14,9 @@ export function partsOf(text, mentions) {
 	return pieces.map((piece, n) => (n % 2 ? byLabel.get(piece) : piece)).filter((piece) => piece !== "");
 }
 
+/** For the send: a name that comes again is plain words, because Roam gives the model a file for each mention. */
+export const once = (parts) => parts.map((part, n) => (typeof part === "string" || parts.indexOf(part) === n ? part : `@${part.label}`));
+
 /** The names that the user selected for the text in the editor. */
 export class Labels {
 	#mentions = new Map();

@@ -472,5 +472,6 @@ test("a text comes back with its image and its file; the same label of another i
 	s.type("");
 	await s.enter(text);
 	await until("the queue", () => s.queue()[0]?.content[1].text === text);
-	assert.deepEqual(s.queue()[0].entry.data.mentions.map(({ subject }) => subject), subjects.flat());
+	const [see, [so]] = subjects; // a name that comes again is words
+	assert.deepEqual(s.queue()[0].entry.data.mentions.map(({ subject }) => subject), [...see, so]);
 });
