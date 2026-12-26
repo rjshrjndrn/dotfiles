@@ -347,8 +347,8 @@ kill "$server"; wait "$server" 2>/dev/null; server=
 
 echo "== the command of the README: the terminal with all its parts"
 serve ext
-# As it is there, but for the address. Node 26 is already here.
-sed -n '/^mise x node@26 -- node tui/,/^```/p' ../../README.md | sed '/^```/d; s/^mise x node@26 -- //; s|wss://<server>/chord|"$URL"|' >"$work/readme"
+# As it is there, but for the address and the file with the token. Node 26 is already here.
+sed -n '/^PI_ROAM_TOKEN=.* mise x node@26 -- node tui/,/^```/p' ../../README.md | sed '/^```/d; s/^PI_ROAM_TOKEN=.* mise x node@26 -- //; s|wss://<server>/chord|"$URL"|' >"$work/readme"
 for part in ../../ext/terminal/*.ts; do grep -q '^export default' "$part" || continue; grep -qF "ext/terminal/${part##*/}" "$work/readme"; result $? "the README has the part ${part##*/}"; done
 until_ok tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; TMPDIR=\"$work/tmp\"; cd ../..; . \"$work/readme\"'; echo EXIT \$?; exec cat"
 see "the list of sessions" "1"; key 1 Enter; see "its screen" "faux-1"
