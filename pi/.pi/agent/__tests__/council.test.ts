@@ -10,10 +10,11 @@ import { buildCouncilMessage, COUNCIL } from "../adhoc-commands-lib/council/prom
 function load(idle = true) {
   const commands: Record<string, any> = {};
   const sendUserMessage = vi.fn();
-  registerCouncil({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage } as any);
+  const registerMarkdownTransformer = vi.fn();
+  registerCouncil({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer } as any);
   const ui = { notify: vi.fn(), setEditorText: vi.fn() };
   const run = (args: string) => commands.council.handler(args, { isIdle: () => idle, ui });
-  return { run, sendUserMessage, ...ui };
+  return { run, sendUserMessage, registerMarkdownTransformer, ...ui };
 }
 
 const GOALS = {
@@ -79,5 +80,22 @@ describe("/council", () => {
     expect(t.sendUserMessage).not.toHaveBeenCalled();
     expect(t.setEditorText.mock.calls).toEqual([[`/council ${GOALS.newlines}`]]);
     expect(t.notify).toHaveBeenCalledWith(expect.stringMatching(/busy.*nothing.*sent.*editor/is), "warning");
+  });
+});
+
+/** Screen only: the model and the session file keep the full message. */
+describe("the council message on screen", () => {
+  const [draw, options] = load().registerMarkdownTransformer.mock.calls[0] ?? [];
+
+  it.each(Object.entries(GOALS))("shows only the command and the goal word for word: %s", (_name, goal) => {
+    expect(draw(buildCouncilMessage(goal))).toBe(`/council ${goal}`);
+  });
+
+  it.each(["hello", "", "/council x", COUNCIL, `Look at this: ${buildCouncilMessage("x")}`])("leaves other text alone (%#)", (text) => {
+    expect(draw(text)).toBe(text);
+  });
+
+  it("applies to user messages only", () => {
+    expect(options).toEqual({ messageTypes: ["user"] });
   });
 });

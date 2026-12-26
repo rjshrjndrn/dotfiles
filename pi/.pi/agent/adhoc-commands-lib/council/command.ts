@@ -3,16 +3,22 @@
  *
  *   goal ──▶ idle? ──yes──▶ 1 user message (instructions + goal) ──▶ main agent
  *              └────no────▶ command back in the editor + notice, nothing sent
+ *
+ * The screen shows only "/council <goal>". The model and the session file have the full message.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { buildCouncilMessage } from "./prompt.ts";
+
+const HEAD = buildCouncilMessage("");
 
 export function registerCouncil(pi: ExtensionAPI) {
+  pi.registerMarkdownTransformer((text) => (text.startsWith(HEAD) ? `/council ${text.slice(HEAD.length)}` : text), { messageTypes: ["user"] });
+
   pi.registerCommand("council", {
     description: "Reach a goal with a council of subagents (PM, workers, critic): /council <goal>",
     handler: async (args, ctx) => {
       if (!args.trim()) return ctx.ui.notify("Usage: /council <goal>", "warning");
-      const { buildCouncilMessage } = await import("./prompt.ts");
       // No queue: pi drops a message that comes during /compact, and isIdle() is false there too.
       if (!ctx.isIdle()) {
         ctx.ui.setEditorText(`/council ${args}`);
