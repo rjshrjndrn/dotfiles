@@ -88,11 +88,15 @@ export function notes(self: Pick<StoreSelf, "registry">) {
 		),
 	];
 
-	/** Writes the notes of now as an entry, so that a later note does not change the requests of this conversation. */
+	/** Writes the notes of now as an entry, so that a later note does not change the requests of this conversation. After an error there is none: the next request tries again. */
 	async function freeze(api: Api, context: Context) {
-		const text = await use(api, context, (found) => found.formatSessionBriefing(), () => "").catch((error) => (tell("acm", error), ""));
-		await (await harness.value?.durable.conversation(api.conversationId, context))?.submit({ type: "write", entry: { kind: `${KIND}briefing`, data: { text } } }, context);
-		return text;
+		try {
+			const text = await use(api, context, (found) => found.formatSessionBriefing(), () => "");
+			await (await harness.value?.durable.conversation(api.conversationId, context))?.submit({ type: "write", entry: { kind: `${KIND}briefing`, data: { text } } }, context);
+			return text;
+		} catch (error) {
+			return tell("acm", error) as undefined;
+		}
 	}
 	return { tools, freeze };
 }

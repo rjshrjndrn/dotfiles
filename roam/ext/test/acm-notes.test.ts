@@ -27,7 +27,7 @@ export function show(name: string, self: any) {
 			found.push(...page.items.filter(({ kind }: any) => kind === \`\${KIND}briefing\`));
 			if (page.next === undefined) break;
 		}
-		const text = found.sort((a, b) => a.id - b.id)[0]?.data.text ?? (await freeze(api, context));
+		const text = found.sort((a, b) => a.id - b.id)[0]?.data.text ?? (await freeze(api, context)) ?? "";
 		const note = { role: "user", content: [{ type: "text", text: \`<acm-context>\\n\${text}\\n</acm-context>\` }], timestamp: 0 };
 		const at = messages.findIndex(({ role }: any) => role !== "system");
 		return { messages: [...messages.slice(0, at), note, ...messages.slice(at)] };
@@ -301,17 +301,27 @@ test("acm notes: a new file that another process makes at the same time", async 
 	assert.match(await pi(root, (bridge) => bridge.formatSessionBriefing()), /Both are there/);
 });
 
-test("acm notes: a file that is broken does not stop a request", async (t) => {
+test("acm notes: a file that is broken does not stop a request, and the next one tries again", async (t) => {
 	const root = repo(t);
 	const file = join(root, ".pi/memory.db");
 	mkdirSync(dirname(file));
 	writeFileSync(file, "no database ".repeat(1000));
 	const x = await start(t);
-	const { answer, notes } = await x.call(await x.session(root), "acm_save_memory", { note: "x" });
+	const a = await x.session(root);
+	const kinds = async () => (await a.history()).filter(({ kind }) => kind === BRIEFING).length;
+	const { answer, notes } = await x.call(a, "acm_save_memory", { note: "x" });
 	assert.ok(answer.includes(`Error: ${file} is locked or broken.`), answer);
 	for (const note of notes) assert.doesNotMatch(note, /Project Memory/);
 	assert.match(x.log(), /roam\/ext acm: .*memory\.db is locked or broken/);
 	assert.equal(readFileSync(file, "utf8"), "no database ".repeat(1000));
+	assert.equal(await kinds(), 0);
+
+	rmSync(join(root, ".pi"), { recursive: true });
+	await pi(root, (bridge) => bridge.saveUserNote("It is good again."));
+	const good = await x.call(a, "acm_save_memory", { note: "Later." });
+	assert.match(good.notes[0], /It is good again/);
+	assert.equal(new Set([...good.notes, ...(await x.call(a, "acm_forget", { query: "x" })).notes]).size, 1, "equal bytes");
+	assert.equal(await kinds(), 1);
 });
 
 test("acm notes: a subagent has them too", async (t) => {
