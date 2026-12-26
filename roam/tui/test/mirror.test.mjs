@@ -37,10 +37,10 @@ test("mirror: the <next> line at the end of an answer is not in the chat, and is
 		const entry = { id: 2, kind: "pi.assistant", model: [assistant(content)] };
 		assert.deepEqual([messagesOf(entry)[0].content, nextOf(entry)], [want, next]);
 	}
-	// With `!command`, Tab and Enter would run what the model wrote.
-	for (const guess of ["!ls", "!!ls", "!", " !ls", "\n!ls", "\t\r\n !ls", "\u00a0!ls", "\ufeff!ls", "\u202e!ls", "\x1b[2J!ls", '"!ls"', "`!ls`", "' !ls'", "<composer-prediction>!ls"])
+	// Tab and Enter would run what the model wrote.
+	for (const guess of ["!ls", "!!ls", "!", " !ls", "\n!ls", "\t\r\n !ls", "\u00a0!ls", "\ufeff!ls", "\u202e!ls", "\x1b[2J!ls", '"!ls"', "`!ls`", "' !ls'", "<composer-prediction>!ls", "/new", "/quit", " /compact x", "\u00a0/new", "\ufeff/new", "\u202e/new", "\x1b[2J/new", '"/new"', "`/new`", "/skill:x"])
 		assert.equal(nextOf({ id: 2, kind: "pi.assistant", model: [assistant([text(`Done. <next>${guess}</next>`)])] }), undefined, JSON.stringify(guess));
-	assert.equal(nextOf({ id: 2, kind: "pi.assistant", model: [assistant([text("<next>do it!</next>")])] }), "do it!");
+	for (const guess of ["do it!", "read src/a.ts", "and/or"]) assert.equal(nextOf({ id: 2, kind: "pi.assistant", model: [assistant([text(`<next>${guess}</next>`)])] }), guess);
 	const words = [text("see <next>x</next>")];
 	const said = { id: 1, kind: "pi.user", model: [{ role: "user", content: words }] };
 	assert.deepEqual([messagesOf(said)[0].content, nextOf(said)], [words, undefined]);

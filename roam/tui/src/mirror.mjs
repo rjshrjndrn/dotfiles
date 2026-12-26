@@ -41,10 +41,10 @@ function answer(message) {
 	const { clean: text, next } = extractNext(message.content[at].text);
 	return { message: { ...message, content: message.content.with(at, { ...message.content[at], text }) }, next };
 }
-/** The likely next message of the user that this entry has. Never a `!command`: Tab and Enter would run what the model wrote. */
+/** The likely next message of the user that this entry has. Never a `!command` or a `/command`: Tab and Enter would run what the model wrote. */
 export function nextOf({ model: [message] = [] }) {
 	const next = message && answer(cleanDeep(message)).next;
-	return next?.startsWith("!") ? undefined : next;
+	return /^[!/]/.test(next) ? undefined : next;
 }
 
 /** The entry of a `!command`: see ext/src/shell.ts. */

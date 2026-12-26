@@ -85,11 +85,11 @@ test("ghost: an answer without a guess", () => {
 	assert.equal(editor.getText(), "");
 });
 test("ghost: a command that the model wrote does not come into the editor", async (t) => {
-	const s = await open(t, ["ONE <next>!ls</next>", "TWO <next>\n !!ls</next>", "THREE <next>run it</next>"]);
-	for (const text of ["go", "more"]) {
+	const s = await open(t, ["ONE <next>!ls</next>", "TWO <next>\n !!ls</next>", "TWO <next>/quit</next>", "THREE <next>run it</next>"]);
+	for (const text of ["go", "more", "again"]) {
 		await s.session.prompt(text);
 		assert.equal(s.agent.next, undefined);
-		for (const typed of ["", "!", "!!"]) {
+		for (const typed of ["", "!", "!!", "/q"]) {
 			s.editor.setText(typed);
 			assert.ok(!s.editor.render(80).join("").includes("\x1b[2m"));
 			for (const key of [TAB, RIGHT]) s.editor.handleInput(key);

@@ -13,7 +13,7 @@ A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 l
 | `!command` | A command of yours runs where the agent works; the model sees its output, but not with `!!` | Colours, a program that asks for input, the file with the whole output |
 | `lsp` | After an edit, the errors and warnings of the edited file | The other 10 servers, errors in other files, the `lsp_*` tools |
 | `web-fetch` | The tool `web_fetch`: the text of a web page | Markdown, the addresses of links, a file with the whole text |
-| `prediction` | After an answer, your likely next message in grey in the editor of the terminal. Tab or Right takes it; nothing sends it | The web page shows `<next>…</next>` at the end of the answer. A guess that starts with `!` does not show, because Enter would run it |
+| `prediction` | After an answer, your likely next message in grey in the editor of the terminal. Tab or Right takes it; nothing sends it | The web page shows `<next>…</next>` at the end of the answer. A guess that starts with `!` or `/` does not show, because Enter would run it |
 
 If a port has a fault, Roam works as without that port. The reason is 1 time in the log of the worker. `sec` is stricter:
 if it does not start, a command with `$SEC_` does not run.
