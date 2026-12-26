@@ -99,7 +99,9 @@ if (import.meta.main) {
 		...["ONE: the **first** answer.", "TWO: the second answer.", "THREE: the third answer.", slowTool],
 		...["FIVE: an answer after the stop.", slowTool, "SEVEN: the last answer.\n<next>run the tests</next>"],
 	];
-	const roam = await startRoam(script, { plugins, idleMs: REAL_IDLE, compactMs: Number(process.env.COMPACT_MS ?? 0) });
+	// Only /tree needs it: its question comes again after a cut, with no other client there.
+	const idleMs = process.argv.includes("tree") ? REAL_IDLE : undefined;
+	const roam = await startRoam(script, { plugins, idleMs, compactMs: Number(process.env.COMPACT_MS ?? 0) });
 	const { url, session, dataDir } = roam;
 	const { token } = await roam.page(); // a sign-in, as a user has: an upload needs one
 	const reader = await roam.tokenOf("viewer");
