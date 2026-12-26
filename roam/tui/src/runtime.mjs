@@ -51,7 +51,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 	/** "cut" after a loss, "attach" while the new screen comes, then "". Until then, a refusal must come again, 1 time. */
 	let away = "";
 	const notice = (text) => {
-		const then = [NO_LINK, CHANGES].includes(text) ? "There was no connection to Roam: the last Enter or key did nothing." : text;
+		const then = [NO_LINK, CHANGES].includes(text) ? "There was no connection to Roam: an Enter or key in that time did nothing." : text;
 		if (away && !late.includes(then)) later(then);
 		if (away !== "attach") ui?.notify(clean(text), "warning");
 	};

@@ -190,7 +190,7 @@ key ' grows' Enter; see "Enter in the cut: refused" "No connection to Roam."
 until_ok typed 'my draft grows'; result $? "Enter in the cut: the text is in the editor" 20
 peer send "sent in the cut"; until_ok peer idle
 network; gone "a new attach" "Trying again."; see "a new attach: the notice" "Connected again."
-see "a new attach: it says again why the Enter did nothing" "the last Enter or key did nothing."
+see "a new attach: it says again why the Enter did nothing" "an Enter or key in that time did nothing."
 see "a new attach: the prompt of the cut is there" " sent in the cut"
 until_ok typed 'my draft grows'; result $? "a new attach: the draft is in the editor" 20
 gone "a new attach: idle" "Working"

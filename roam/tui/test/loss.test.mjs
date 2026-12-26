@@ -97,7 +97,7 @@ test("Enter in the cut: refused, the text stays, and Roam gets nothing", async (
 	await new Promise((r) => setTimeout(r, 200));
 	assert.deepEqual([s.typed(), s.count(UNCONFIRMED), await s.onRoam()], ["in the wait", 0, []]);
 });
-const REFUSED = "There was no connection to Roam: the last Enter or key did nothing.";
+const REFUSED = "There was no connection to Roam: an Enter or key in that time did nothing.";
 const EXPORT = "Not in pi-roam yet: /export";
 test("a refusal before the new attach is on the new screen too, 1 time, and not after the next one", async (t) => {
 	let s;

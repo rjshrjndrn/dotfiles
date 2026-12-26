@@ -14,7 +14,7 @@ import { openTerminal, select, until } from "./terminal.mjs";
 const PART = fileURLToPath(new URL("../../ext/terminal/shell.ts", import.meta.url));
 const EXT = fileURLToPath(new URL("../../ext/", import.meta.url));
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
-const NOTHING = "There was no connection to Roam: the last Enter or key did nothing.";
+const NOTHING = "There was no connection to Roam: an Enter or key in that time did nothing.";
 /** What pi gets from Enter. */
 function enter(s, text) {
 	const got = [];
