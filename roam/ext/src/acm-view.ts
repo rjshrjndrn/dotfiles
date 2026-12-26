@@ -5,7 +5,7 @@ import { extPlugin } from "../plugin.ts";
 export type Message = NonNullable<NonNullable<Awaited<ReturnType<HookApi["entry"]>>>["model"]>[number];
 /** The parts of an entry of Roam that acm uses. */
 export type Entry = { readonly id: number; readonly kind: string; readonly head?: number; readonly data?: unknown; readonly model?: readonly Message[] };
-export type Limits = { cacheTools: string[]; cacheMinChars: number; previewChars: number };
+export type Limits = { cacheTools: string[]; cacheMinChars: number; previewChars: number; ephemeralTools?: string[]; clearMinChars?: number };
 /** `at`: the time of the pinned message. `message`: what the entry with this id has. In a copy of a session that can be another one. */
 export type Pin = { at: number; message?: Message };
 /** An entry with a message of the role `user`. */
@@ -13,7 +13,8 @@ type FromUser = Entry & { readonly model: readonly [Message, ...Message[]] };
 /**
  * `last`: the newest entry that is in the state. `ids`: the entries of each message key, the oldest first. `slide`: the first entry after the cut.
  * `landed`: the calls of `acm_slide` with an entry. `question`: the newest one. `asked`: the newest one at the newest cut.
- * `summary`: the newest cut, if Roam made it. `summaries`: those that a slide replaced.
+ * `summary`: the newest cut, if Roam made it. `summaries`: those that a slide replaced. `questions`: the ids of all.
+ * `clears`: what `acm_clear` took. `clearBefore`: of the newest slide, where its old results end.
  */
 export type State = {
 	last: number;
@@ -26,6 +27,9 @@ export type State = {
 	asked?: FromUser;
 	summary?: FromUser;
 	summaries: FromUser[];
+	questions: number[];
+	clears: Set<number>;
+	clearBefore?: number;
 };
 /** 1 message of a request. No `id`: it has no entry. */
 export type Row = { message: Message; id?: number; pin?: boolean };
@@ -42,7 +46,7 @@ const isFromUser = (entry: Entry): entry is FromUser => entry.model?.[0]?.role =
 export const isQuestion = (entry: Entry): entry is FromUser => isFromUser(entry) && entry.head === undefined && !entry.kind.startsWith("roamtui.ext.");
 
 /** Puts the entries of a branch, the oldest first, into its state. */
-export function fold(history: readonly Entry[], state: State = { last: 0, ids: new Map(), pins: new Map(), landed: new Set(), summaries: [] }) {
+export function fold(history: readonly Entry[], state: State = { last: 0, ids: new Map(), pins: new Map(), landed: new Set(), summaries: [], questions: [], clears: new Set() }) {
 	for (const entry of history) {
 		const { id, kind, data, model, head } = entry;
 		// 2 calls can read the same entries at the same time.
@@ -55,13 +59,19 @@ export function fold(history: readonly Entry[], state: State = { last: 0, ids: n
 			for (const id of del) state.pins.delete(id);
 		}
 		if (kind === `${KIND}briefing`) state.briefing ??= (data as { text: string }).text;
-		if (isQuestion(entry)) state.question = entry;
+		if (kind === `${KIND}clear`) for (const id of (data as { ids: number[] }).ids) state.clears.add(id);
+		if (isQuestion(entry)) {
+			state.question = entry;
+			state.questions.push(id);
+		}
 		if (head === undefined) continue;
 		state.asked = state.question;
 		const own = kind === `${KIND}slide`;
 		if (own) {
+			const { call, clearBefore } = data as { call: string; clearBefore?: number };
 			state.slide = head;
-			state.landed.add((data as { call: string }).call);
+			state.clearBefore = clearBefore;
+			state.landed.add(call);
 			if (state.summary) state.summaries.push(state.summary);
 		}
 		state.summary = !own && isFromUser(entry) ? entry : undefined;
@@ -99,6 +109,47 @@ function honest(message: Message, { landed }: State): Message {
 	return { ...message, content: [{ type: "text", text: "[acm] This slide did not land: a newer cut came first." }, ...message.content.slice(1)] };
 }
 
+/** Where the last 4 to 7 turns of the user start. It moves only at each 4th turn: each move changes old text, which breaks the cache of the provider. */
+function recentFrom({ questions, clearBefore = 0 }: State) {
+	const turn = questions.length > 4 ? questions[1 + 4 * Math.floor((questions.length - 5) / 4)] : 0;
+	return Math.max(turn, clearBefore);
+}
+
+/** OpenAI Responses refuses a call or a text without the reasoning that came with it. The message tells its own `api`, so a new model changes no old message. */
+function withoutThinking(message: Message): Message {
+	if (message.role !== "assistant" || !message.content.some(({ type }) => type === "thinking") || message.api.endsWith("-responses")) return message;
+	const content = message.content.filter(({ type }) => type !== "thinking");
+	return { ...message, content: content.length > 0 ? content : [{ type: "text", text: "[thinking removed]" }] };
+}
+
+const CLEAR_MIN = 400;
+/** The text of a message without its calls and Roam's tag with the name of the person. */
+function saidIn({ content }: Message) {
+	const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? part.text : [])).join("\n");
+	return text.replace(/^<sender [^>]*\/>\n?/, "");
+}
+/** A message as its size, some key words and the call that reads it. Nothing, if that is not shorter. */
+function stub(message: Message, id: number, args: object | undefined, once: boolean): Message | undefined {
+	const [said, name] = [saidIn(message), nameOf(message)];
+	const given = JSON.stringify(args) ?? "";
+	const keys = [...new Set(said.slice(0, 500).match(/[\p{L}\p{N}_./-]{4,}/gu))].slice(0, 10).join(", ");
+	const parts = [
+		`${message.role === "toolResult" ? "cleared" : "compacted"}: ${name} | id ${id} | ${said.length} chars`,
+		...(given ? [`args ${given.length > 200 ? `${given.slice(0, border(given, 200))}…` : given}`] : []),
+		...(keys ? [`keys: ${keys}`] : []),
+	];
+	// The end of a command has its result or its error.
+	const tail = name === "bash" ? `[${said.split("\n").length} lines] tail:\n${said.slice(border(said, Math.max(0, said.length - 300)))}\n` : "";
+	const calls = [{ id }, { id, pattern: "plain text" }].map((call) => `acm_recall(${JSON.stringify(call)})`);
+	const text = once ? `[cleared: ${name} | id ${id} | call it again]` : `[${parts.join(" | ")}]\n${tail}Get it: ${calls.join(" or ")}`;
+	if (text.length >= said.length) return undefined;
+	if (typeof message.content === "string") return { ...message, content: [{ type: "text", text }] } as Message;
+	// Each text of an answer stays as a part: OpenAI Responses knows it by its id.
+	const first = message.content.findIndex(({ type }) => type === "text");
+	const rest = message.role === "assistant" ? [{ text: "…" }] : [];
+	return { ...message, content: message.content.flatMap((part, at): object[] => (part.type !== "text" ? [part] : (at === first ? [{ text }] : rest).map((other) => ({ ...part, ...other })))) } as Message;
+}
+
 /** What a message says. Its own thinking in a message of the user makes some models refuse. */
 export function textIn({ content }: Pick<Message, "content">) {
 	if (typeof content === "string") return content;
@@ -127,18 +178,39 @@ ${briefing ? `${briefing}\n` : ""}</acm-context>`;
 export function view(messages: readonly Message[], state: State, limits?: Limits): Row[] {
 	const live = [...state.pins].filter(([, { at, message }]) => message?.timestamp === at);
 	const pinned = new Set(live.map(([id]) => id));
-	const row = (message: Message, id?: number): Row => ({ message: honest(limits ? shorten(message, id, limits) : message, state), id, pin: id !== undefined && pinned.has(id) });
+	const carried = [...state.summaries, ...(state.asked ? [state.asked] : [])].map(({ id, model }) => [id, model[0]] as const);
+	const whole = new Set([...pinned, ...carried.map(([id]) => id)]);
+	const recent = recentFrom(state);
+	const { ephemeralTools = [], clearMinChars = CLEAR_MIN } = limits ?? {};
+	/** An old or cleared text. A pin wins, and the view needs what it carries. */
+	const gone = (message: Message, id: number, once: boolean) => {
+		if (whole.has(id) || state.clears.has(id)) return !whole.has(id);
+		if (message.role !== "toolResult") return false;
+		return once ? id < (state.question?.id ?? 0) : id < recent && saidIn(message).length >= clearMinChars;
+	};
+	const row = (message: Message, id?: number, args?: object): Row => {
+		const shown = honest(message, state);
+		if (!limits || id === undefined) return { message: shown, id, pin: id !== undefined && pinned.has(id) };
+		const now = id < recent ? withoutThinking(shown) : shown;
+		const once = message.role === "toolResult" && ephemeralTools.includes(message.toolName);
+		return { message: (gone(message, id, once) && stub(now, id, args, once)) || shorten(now, id, limits), id, pin: pinned.has(id) };
+	};
 
 	// Messages that Roam placed together have 1 time. The context is the end of the history, so their ids go from the end.
 	const seen = new Map<string, number>();
-	const rows = messages.toReversed().map((message) => {
+	const known = messages.toReversed().map((message) => {
 		const nth = (seen.get(keyOf(message)) ?? 0) + 1;
 		seen.set(keyOf(message), nth);
-		return row(message, state.ids.get(keyOf(message))?.at(-nth));
+		return state.ids.get(keyOf(message))?.at(-nth);
 	}).reverse();
+	// Forward, so that a result has the newest call before it, not a later one with the same id.
+	const args = new Map<string, object>();
+	const rows = messages.map((message, at) => {
+		if (message.role === "assistant") for (const part of message.content) if (part.type === "toolCall") args.set(part.id, part.arguments);
+		return row(message, known[at], message.role === "toolResult" ? args.get(message.toolCallId) : undefined);
+	});
 
 	const kept = new Set(rows.map(({ id }) => id));
-	const carried = [...state.summaries, ...(state.asked ? [state.asked] : [])].map(({ id, model }) => [id, model[0]] as const);
 	// A pin of a carried message comes later here, so it wins.
 	const front = new Map([...carried, ...live.map(([id, { message }]) => [id, message as Message] as const)]);
 	const away = [...front].filter(([id]) => !kept.has(id)).sort(([a], [b]) => a - b).map(([id, message]) => {

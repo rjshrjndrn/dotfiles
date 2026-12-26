@@ -11,10 +11,11 @@ import { library, tell } from "./user.ts";
 type Conversation = HookApi["conversationId"];
 
 export function acm(name: string, search: ReturnType<typeof recall>, limits?: Limits, project?: ReturnType<typeof notes>): Extension {
-	const { cacheTools, cacheMinChars, previewChars } = limits ?? (library("extensions/acm.json") as Limits);
-	const whole = Number.isInteger(cacheMinChars) && Number.isInteger(previewChars);
-	if (!Array.isArray(cacheTools) || !whole || previewChars < 0 || previewChars >= cacheMinChars)
-		throw new Error("acm.json needs the list cacheTools and the whole numbers previewChars < cacheMinChars");
+	const config = limits ?? (library("extensions/acm.json") as Limits);
+	const { cacheTools, cacheMinChars, previewChars, ephemeralTools = [], clearMinChars = 0 } = config;
+	const whole = [cacheMinChars, previewChars, clearMinChars].every(Number.isInteger);
+	if (!Array.isArray(cacheTools) || !Array.isArray(ephemeralTools) || !whole || clearMinChars < 0 || previewChars < 0 || previewChars >= cacheMinChars)
+		throw new Error("acm.json needs the list cacheTools and the whole numbers previewChars < cacheMinChars. It can have the list ephemeralTools and the whole number clearMinChars");
 	/** The state of each conversation. It comes from the entries, so a new worker makes it again. */
 	const states = new Map<Conversation, State>();
 	/** The last request of each conversation. */
@@ -90,7 +91,7 @@ export function acm(name: string, search: ReturnType<typeof recall>, limits?: Li
 				await project.freeze(api, context);
 				await stateNow(api, context);
 			}
-			const rows = view(messages, state, able ? { cacheTools, cacheMinChars, previewChars } : undefined);
+			const rows = view(messages, state, able ? config : undefined);
 			shown.set(api.conversationId, rows);
 			return { messages: rows.map(({ message }) => message) };
 		} catch (error) {

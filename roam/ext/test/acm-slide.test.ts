@@ -253,7 +253,10 @@ Files: a/b.ts (1)`);
 		const bytes = ({ messages }: { messages: Shown[] }) => messages.map((message) => JSON.stringify(message));
 		await x.say("third question");
 		const [before, later] = requestsIn(x).slice(-2);
-		assert.deepEqual(bytes(later).slice(0, before.messages.length), bytes(before), "a new question changes no older byte");
+		const mapAt = before.messages.findIndex(({ toolName }) => toolName === "acm_map");
+		assert.equal(textOf(later.messages[mapAt]), `[cleared: acm_map | id ${results.at(-1).id} | call it again]`);
+		const others = (request: { messages: Shown[] }) => bytes(request).slice(0, before.messages.length).toSpliced(mapAt, 1);
+		assert.deepEqual(others(later), others(before), "a new question changes no older byte, but the map is for 1 question");
 		wholePairs(x);
 		assert.equal(x.log(), "");
 	} finally {

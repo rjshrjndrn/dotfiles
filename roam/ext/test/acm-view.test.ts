@@ -133,3 +133,197 @@ test("mapText: line 1, then 1 row for each message", () => {
 6 | bash | [cleared: bash | id 9]`);
 	assert.match(mapText(rows.slice(0, 3)), /^Context: unknown\. Pins: 2\. Cleared: 0\. Slide: none\.\n/);
 });
+
+const QUIET: Limits = { ...LIMITS, cacheTools: [], ephemeralTools: ["acm_map"] };
+const asks = (id: number, text = `question ${id}`): Entry => ({ id, kind: "pi.harness.input", model: [user(id, text)] });
+const calls = (id: number, args: object = { path: "a.ts" }, name = "read"): Entry =>
+	entry(id, { ...answer(id, [{ type: "thinking", thinking: `THOUGHT ${id}` }, { type: "text", text: `said ${id}` }, { type: "toolCall", id: `c${id}`, name, arguments: args }]), api: "anthropic-messages" } as Message);
+const gives = (id: number, text: string, toolName = "read"): Entry => entry(id, result(id, `c${id - 1}`, text, toolName));
+const slide = (id: number, head: number, clearBefore: number): Entry => ({ id, kind: "roamtui.ext.acm.slide", head, model: [user(id, "[acm slide]")], data: { call: "s", clearBefore } });
+const compaction = (id: number, head: number, text = "<summary>"): Entry => ({ id, kind: "pi.compaction", head, model: [user(id, text)] });
+const clear = (id: number, ...ids: number[]): Entry => ({ id, kind: "roamtui.ext.acm.clear", data: { ids } });
+const LONG = "some words of the result ".repeat(40);
+/** Turns of 3 entries: the question 3n+1, the call 3n+2, the result 3n+3. */
+const turnsOf = (count: number, text = LONG) => Array.from({ length: count }, (_, n) => [asks(3 * n + 1), calls(3 * n + 2), gives(3 * n + 3, text)]).flat();
+
+/** The request that Roam makes of a history: the message of the newest cut, then the entries from its head on. */
+function requestOf(history: Entry[], limits = QUIET) {
+	const cut = history.findLast(({ head }) => head !== undefined);
+	const rest = history.filter(({ id, head }) => head === undefined && id >= (cut?.head ?? 0));
+	return view([...(cut ? [cut] : []), ...rest].flatMap(({ model }) => model ?? []), stateOf(history), limits);
+}
+const shownIn = (history: Entry[], id: number) => textOf(requestOf(history).find((row) => row.id === id)?.message ?? assert.fail(`no message ${id}`));
+const stubsIn = (history: Entry[]) => requestOf(history).filter(({ message }) => /^\[(cleared|compacted): /.test(textOf(message))).map(({ id }) => id);
+const thoughtsIn = (history: Entry[]) => requestOf(history).filter(({ message }) => JSON.stringify(message).includes("THOUGHT")).map(({ id }) => id);
+const LAST = (id: number) => `Get it: acm_recall({"id":${id}}) or acm_recall({"id":${id},"pattern":"plain text"})`;
+
+test("view: the recent window has 4 to 7 turns of the user", () => {
+	const bytes = (history: Entry[]) => requestOf(history).map((row) => JSON.stringify(row));
+	for (const [turns, old] of [[1, 0], [4, 0], [5, 1], [6, 1], [7, 1], [8, 1], [9, 5], [12, 5], [13, 9]] as const) {
+		const ids = Array.from({ length: turns }, (_, n) => 3 * n + 3);
+		assert.deepEqual(stubsIn(turnsOf(turns)), ids.slice(0, old), `${turns} turns`);
+		assert.deepEqual(thoughtsIn(turnsOf(turns)), ids.slice(old).map((id) => id - 1), `the thinking of ${turns} turns`);
+	}
+	const five = bytes(turnsOf(5));
+	for (const turns of [6, 7, 8]) assert.deepEqual(bytes(turnsOf(turns)).slice(0, five.length), five);
+	const other = [compaction(80, 1, "a summary"), { ...asks(81), kind: "roamtui.ext.shell" }, { id: 82, kind: "roamtui.ext.acm.ask", model: [user(82, "prune")] }];
+	assert.deepEqual(stubsIn([...turnsOf(4), ...other]), [], "a cut, a command and an ask are no turns");
+	const messages = turnsOf(9).flatMap(({ model }) => model ?? []);
+	assert.deepEqual(view(messages, stateOf(turnsOf(9))).map(({ message }) => message), messages, "no tool for the rest: no stub");
+});
+
+test("view: which old results become stubs", () => {
+	const old = (text: string, ...more: Entry[]) => stubsIn([...turnsOf(5, text), ...more]);
+	assert.deepEqual([old(LONG.slice(0, 399)), old(LONG.slice(0, 400))], [[], [3]]);
+	const small = { ...QUIET, clearMinChars: 900 };
+	assert.equal(textOf(requestOf(turnsOf(5, LONG.slice(0, 899)), small)[3].message), LONG.slice(0, 899));
+	assert.match(textOf(requestOf(turnsOf(5, LONG.slice(0, 900)), small)[3].message), /^\[cleared: /);
+	const keep = pin(20, { add: [{ id: 3, at: 3 }] });
+	assert.deepEqual(old(LONG, keep), []);
+	assert.deepEqual(old(LONG, clear(20, 3, 6), pin(21, { add: [{ id: 3, at: 3 }] })), [6], "a pin after a clear");
+	assert.deepEqual(old(LONG, keep, clear(21, 3)), [], "a clear after a pin");
+	assert.deepEqual(old(LONG, keep, pin(21, { del: [3] })), [3]);
+	assert.deepEqual(old(LONG, pin(20, { add: [{ id: 3, at: 99 }] })), [3], "a dead pin");
+});
+
+test("view: the text of a stub", () => {
+	const one = (args: object, text: string | object[], name: string) => {
+		const history = [asks(1), calls(2, args, name), entry(3, { ...result(3, "c2", text, name), isError: true } as Message), clear(4, 3)];
+		const { message } = requestOf(history).find(({ id }) => id === 3) ?? assert.fail();
+		assert.deepEqual({ ...message, content: 0 }, { ...history[2].model?.[0], content: 0 }, "only the content changes");
+		return message.content as { type: string; text: string }[];
+	};
+	const words = Array.from({ length: 300 }, (_, n) => `line-${n} of it`).join("\n");
+	const keys = Array.from({ length: 10 }, (_, n) => `line-${n}`).join(", ");
+	assert.deepEqual(one({ command: "make test" }, words, "bash"), [
+		{ type: "text", text: `[cleared: bash | id 3 | ${words.length} chars | args {"command":"make test"} | keys: ${keys}]\n[300 lines] tail:\n${words.slice(-300)}\n${LAST(3)}` },
+	]);
+	assert.equal(one({ path: "a" }, words, "read")[0].text, `[cleared: read | id 3 | ${words.length} chars | args {"path":"a"} | keys: ${keys}]\n${LAST(3)}`);
+	assert.equal(one({}, "\u{1f600} ".repeat(300), "read")[0].text, `[cleared: read | id 3 | 900 chars | args {}]\n${LAST(3)}`, "no word");
+	const image = { type: "image", data: "AAAA", mimeType: "image/png" };
+	const parts = one({}, [{ type: "text", text: words }, image, { type: "text", text: "<harness>\nexit 3" }], "bash");
+	assert.match(parts[0].text, /\n<harness>\nexit 3\nGet it: /);
+	assert.deepEqual(parts.slice(1), [image], "acm_recall cannot give an image back");
+	assert.ok(one({}, `\u{1f600}${"x".repeat(299)}`.padStart(2000, "y"), "bash")[0].text.isWellFormed());
+
+	const command = "0123456789".repeat(196) + "12345678";
+	assert.equal(command.length, 1968);
+	const [, args] = one({ command }, words, "read")[0].text.match(/ \| args (.*) \| keys: /) ?? assert.fail();
+	assert.equal(args, `${JSON.stringify({ command }).slice(0, 200)}…`);
+	assert.ok(one({ command: "\u{1f600}".repeat(200) }, words, "read")[0].text.isWellFormed());
+	assert.ok(one({ command: `x${"\u{1f600}".repeat(200)}` }, words, "read")[0].text.isWellFormed());
+	const small = { ...QUIET, cacheTools: ["read"], cacheMinChars: 50 };
+	assert.match(textOf(requestOf([asks(1), calls(2), gives(3, words), clear(4, 3)], small).at(-1)?.message), /^\[cleared: .*\nGet it: /, "a stub is not cut again");
+	const short = words.slice(0, 400);
+	assert.equal(one({ command: "make test" }, short, "bash")[0].text, short, "a stub that is longer");
+	assert.equal(shownIn([asks(1), entry(3, result(3, "gone", words, "read")), clear(4, 3)], 3).split(" | ")[3], `keys: ${keys}]\n${LAST(3)}`, "a result without its call");
+});
+
+test("view: the arguments in a stub are those of its own call, also if a provider uses the id again", () => {
+	const again = (id: number, args: object): Entry[] => [calls(id, args), entry(id + 1, result(id + 1, "c", LONG, "read"))].map((one) => JSON.parse(JSON.stringify(one).replaceAll(`"c${id}"`, '"c"')));
+	const first = [asks(1), ...again(2, { path: "first" }), clear(4, 3)];
+	const before = shownIn(first, 3);
+	assert.match(before, /args \{"path":"first"\}/);
+	assert.equal(shownIn([...first, ...again(5, { path: "second" })], 3), before);
+});
+
+test("view: a result of a tool of 1 use is a stub after the next question", () => {
+	const turn = [asks(1), calls(2, {}, "acm_map"), gives(3, "Context: unknown.\n".repeat(9), "acm_map"), calls(4), gives(5, "ab")];
+	assert.deepEqual(stubsIn(turn), []);
+	assert.deepEqual(stubsIn([...turn, { ...asks(6), kind: "roamtui.ext.acm.ask" }]), [], "an ask is no question");
+	assert.equal(shownIn([...turn, asks(6)], 3), "[cleared: acm_map | id 3 | call it again]");
+	assert.equal(shownIn([...turn, clear(6, 3)], 3), shownIn([...turn, clear(6, 3), asks(7)], 3), "1 form");
+	assert.deepEqual(stubsIn([...turn, pin(6, { add: [{ id: 3, at: 3 }] }), asks(7)]), [], "a pin");
+});
+
+test("view: old thinking goes, but not from a message of OpenAI Responses", () => {
+	const thinks = (id: number, api: string) => entry(id, { ...answer(id, [{ type: "thinking", thinking: `THOUGHT ${id}` }]), api } as Message);
+	const kept = ["openai-responses", "azure-openai-responses", "openai-codex-responses"];
+	const start = [asks(1), calls(2), thinks(3, "anthropic-messages"), ...kept.map((api, n) => thinks(4 + n, api))];
+	const later = [asks(11), asks(12), asks(13), asks(14)];
+	assert.deepEqual(thoughtsIn([...start, ...later.slice(1)]), [2, 3, 4, 5, 6]);
+	const rows = requestOf([...start, ...later]);
+	const by = (id: number) => rows.find((row) => row.id === id)?.message;
+	assert.deepEqual((by(2)?.content as { type: string }[]).map(({ type }) => type), ["text", "toolCall"]);
+	assert.deepEqual(by(3)?.content, [{ type: "text", text: "[thinking removed]" }]);
+	for (const [n] of kept.entries()) assert.deepEqual(by(4 + n), start[3 + n].model?.[0]);
+	assert.deepEqual(thoughtsIn([...start, ...later, pin(20, { add: [{ id: 2, at: 2 }] })]), [4, 5, 6], "a pin has no thinking");
+});
+
+test("view: the request for OpenAI Responses keeps each pair of a call and its reasoning", async (t) => {
+	t.mock.method(globalThis, "fetch", () => assert.fail("network"));
+	const token = `a.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "x" } })).toString("base64")}.c`;
+	for (const [api, provider] of [["openai-responses", "openai"], ["azure-openai-responses", "azure"], ["openai-codex-responses", "openai-codex"]] as const) {
+		const { stream } = await import(`@earendil-works/pi-ai/api/${api}`);
+		const model = { id: "made-up", name: "m", api, provider, baseUrl: "https://example.invalid", reasoning: true, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200_000, maxTokens: 1000 };
+		const content = [
+			{ type: "thinking", thinking: "THOUGHT", thinkingSignature: JSON.stringify({ type: "reasoning", id: "rs_1", summary: [], encrypted_content: "E" }) },
+			...["one", "two"].map((text) => ({ type: "text", text: `${text} ${LONG.repeat(2)}`, textSignature: JSON.stringify({ v: 1, id: `msg_${text}` }) })),
+			{ type: "toolCall", id: "call_1|fc_1", name: "read", arguments: { path: "a" } },
+		];
+		const said = { ...answer(2, content), api, provider, model: "made-up", stopReason: "toolUse" } as Message;
+		const history = [asks(1), entry(2, said), entry(3, result(3, "call_1|fc_1", "short", "read")), asks(4), asks(5), asks(6), asks(7)];
+		const sent = async (messages: Message[]) => {
+			let payload: { input: { type?: string; id?: string }[] } | undefined;
+			const onPayload = (made: object) => {
+				payload = structuredClone(made) as typeof payload;
+				throw new Error("STOP");
+			};
+			const options = { apiKey: provider === "openai-codex" ? token : "made-up", azureBaseUrl: "https://example.invalid", transport: "sse", onPayload };
+			await stream(model, { systemPrompt: "S", tools: [], messages }, options).result();
+			return payload?.input ?? assert.fail(`${api}: no payload`);
+		};
+		const [note, ...rest] = requestOf(history).map(({ message }) => message);
+		assert.match(textOf(note), /^<acm-context>/);
+		const whole = await sent(history.flatMap(({ model }) => model ?? []));
+		assert.ok(["rs_1", "msg_one", "msg_two", "fc_1"].every((id) => whole.some((item) => item.id === id)));
+		assert.deepEqual(await sent(rest), whole, api);
+
+		const compacted = requestOf([...history, clear(8, 2)]).slice(1).map(({ message }) => message);
+		assert.match(textOf(compacted[1]), /^\[compacted: assistant \| id 2 \| /);
+		const form = (items: typeof whole) => items.map(({ type, id }) => [type, id]);
+		assert.deepEqual(form(await sent(compacted)), form(whole), `${api}: a compacted message has the same items`);
+	}
+});
+
+test("view: a slide moves the window, and nothing makes a stub whole again", () => {
+	const two = turnsOf(2);
+	assert.deepEqual(stubsIn(two), []);
+	assert.deepEqual(stubsIn([...two, slide(9, 2, 4)]), [3], "2 turns");
+	assert.deepEqual(thoughtsIn([...two, slide(9, 2, 4)]), [5]);
+	const run = [asks(1), ...[2, 4, 6].flatMap((id) => [calls(id), gives(id + 1, LONG)])];
+	assert.deepEqual(stubsIn([...run, slide(8, 4, 4)]), [], "the rounds that stay in a long run");
+	assert.deepEqual(stubsIn([...turnsOf(5), slide(16, 1, 1)]), [3], "a slide does not move the window back");
+
+	// A copy of a session has the entry without its head, and its ids are those of the source.
+	const copied = { ...slide(16, 1, 99), head: undefined };
+	assert.deepEqual(stubsIn([...two, copied]), []);
+	assert.deepEqual(stubsIn([...turnsOf(5), copied]), [3], "the turns only");
+
+	const nine = turnsOf(9);
+	const old = [3, 6, 9, 12, 15];
+	assert.deepEqual(stubsIn(nine), old);
+	for (const cut of [slide(28, 7, 25), compaction(28, 7)]) {
+		const after = stubsIn([...nine, cut]);
+		assert.ok(old.slice(2).every((id) => after.includes(id)), cut.kind);
+		assert.deepEqual(stubsIn([...nine, cut, asks(29)]).slice(0, after.length), after);
+	}
+});
+
+test("view: a clear entry makes stubs of results and messages, and the calls stay", () => {
+	const text = "the words of a message ".repeat(60).trim();
+	const signed = { type: "text", text, textSignature: "SIGNED" };
+	const call = { type: "toolCall", id: "c2", name: "read", arguments: { path: "a.ts" } };
+	const thought = { type: "thinking", thinking: "THOUGHT" };
+	const said = { ...answer(2, [thought, signed, { type: "text", text: "and more" }, call]), api: "openai-responses" } as Message;
+	const person = [{ type: "text", text: '<sender kind="person" name="A"/>' }, { type: "text", text }];
+	const history = [asks(1), entry(2, said), gives(3, LONG), { ...asks(4), model: [user(4, person)] }, { ...asks(5), model: [{ role: "user", timestamp: 5, content: text } as Message] }, asks(6), clear(7, 2, 3, 4, 5)];
+	assert.deepEqual(stubsIn(history), [2, 3, 4, 5]);
+	const by = (id: number) => requestOf(history).find((row) => row.id === id)?.message.content;
+	const stub = (id: number, role: string, chars: number) => `[compacted: ${role} | id ${id} | ${chars} chars | keys: words, message]\n${LAST(id)}`;
+	assert.deepEqual(by(2), [thought, { ...signed, text: stub(2, "assistant", text.length + 9) }, { type: "text", text: "…" }, call]);
+	for (const id of [4, 5]) assert.deepEqual(by(id), [{ type: "text", text: stub(id, "user", text.length) }]);
+	assert.equal(shownIn([asks(1, "short"), asks(2), clear(3, 1)], 1), "short");
+	assert.match(mapText(requestOf(history)), /Cleared: 4\./);
+});
+

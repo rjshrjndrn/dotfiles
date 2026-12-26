@@ -208,9 +208,12 @@ test("acm: the limits are whole numbers, and a cut result is shorter than its or
 		...[null, "", "4", true, 0.5, [3], -1, 10, undefined].map((previewChars) => ({ previewChars })),
 		...[null, "10", true, 10.5, [10], undefined].map((cacheMinChars) => ({ cacheMinChars })),
 		...[null, "read", undefined].map((cacheTools) => ({ cacheTools })),
+		...[null, "read", 5].map((ephemeralTools) => ({ ephemeralTools })),
+		...[null, "400", 0.5, -1, [400]].map((clearMinChars) => ({ clearMinChars })),
 	];
 	for (const more of wrong) assert.throws(() => port({ ...limits, ...more }), /^Error: acm\.json needs/, JSON.stringify(more));
 	port({ ...limits, previewChars: 0 });
+	port({ ...limits, ephemeralTools: [], clearMinChars: 0 });
 
 	const sizes = Array.from({ length: 300 }, (_, more) => 10 + more);
 	const messages = sizes.map((size) => ({ role: "toolResult", toolName: "read", toolCallId: `${size}`, timestamp: 1, content: [{ type: "text", text: long(size) }] }));
@@ -221,6 +224,21 @@ test("acm: the limits are whole numbers, and a cut result is shorter than its or
 	const sent = rest.map((text) => text.length);
 	for (const [at, size] of sizes.entries()) assert.ok(sent[at] <= size, `${size} became ${sent[at]}`);
 	assert.ok((sent.at(-1) as number) < 200, "a large result is cut");
+});
+
+test("acm: the view gets the 2 limits for old results from acm.json", async () => {
+	const words = "a few words ".repeat(25);
+	const result = (toolName: string) => ({ role: "toolResult", toolName, toolCallId: toolName, timestamp: 1, content: [{ type: "text", text: words }] });
+	const messages = [{ role: "user", content: "1", timestamp: 1 }, result("read"), result("once"), ...[2, 3, 4, 5].map((n) => ({ role: "user", content: `${n}`, timestamp: n }))];
+	const starts = async (more: object) => {
+		const { beforeRequest } = port({ cacheTools: [], cacheMinChars: 10, previewChars: 4, ...more }).hooks?.[0].handlers as unknown as { beforeRequest: (...args: object[]) => Promise<{ messages: object[] }> };
+		const sent = await beforeRequest({ messages }, store(messages.map((message, at) => ({ id: at + 1, kind: "pi.any", model: [message] }))), {});
+		return sent.messages.map((message) => textOf(message as never)).filter((text) => text.length > 1 && !text.startsWith("<acm-context>")).map((text) => text.slice(0, 23));
+	};
+	const whole = words.slice(0, 23);
+	assert.deepEqual(await starts({}), [whole, whole]);
+	assert.deepEqual(await starts({ clearMinChars: 300 }), ["[cleared: read | id 2 |", "[cleared: once | id 3 |"]);
+	assert.deepEqual(await starts({ ephemeralTools: ["once"] }), [whole, "[cleared: once | id 3 |"]);
 });
 
 test("acm: a request stays whole if something is not as expected", async (t) => {
@@ -530,6 +548,46 @@ test("acm: the first request after a restart reads 5,000 entries in less than 1 
 		console.log(`acm with 5,000 entries: first request ${times[0].toFixed(1)} ms, the next ${times[1].toFixed(1)} ms. The goal is 300 ms.`);
 		// The full test run makes it 3 times slower. A fold that copies its ids for each entry needs 3.4 s.
 		assert.ok(times[0] > 0 && times[0] < 1000, `${times[0]} ms`);
+		assert.equal(x.log(), "");
+	} finally {
+		await x.close();
+	}
+});
+
+/** 1 command with a result of more than 1000 characters that is different in each call. */
+const LINES = callAnswer("bash", { command: "seq 1 400; echo $RANDOM$RANDOM" });
+const bytesOf = ({ messages }: { messages: object[] }) => messages.map((message) => JSON.stringify(message));
+const stubId = (message: Parameters<typeof textOf>[0]) => Number(textOf(message).match(/^\[cleared: bash \| id (\d+) \| /)?.[1] ?? 0);
+
+test("acm: old results become stubs at each 4th turn only, and acm_recall gives their text", async () => {
+	const every = Array.from({ length: 50 }, (_, n) => n + 1);
+	const x = await open([...Array.from({ length: 9 }, () => [LINES, "ok"]).flat(), callsAnswer(every.map((id) => ({ tool: "acm_recall", args: { id } }))), "end"]);
+	try {
+		const firsts: number[] = [];
+		for (let turn = 1; turn <= 9; turn++) {
+			firsts.push(x.requests().length);
+			await x.say(`turn ${turn}`);
+		}
+		const requests = x.requests();
+		assert.equal(requests.length, 18);
+		const stubs = requests.map(({ messages }) => messages.map(stubId).filter(Boolean));
+		const breaks = requests.flatMap((request, n) => {
+			const old = bytesOf(requests[n - 1] ?? { messages: [] });
+			return bytesOf(request).slice(0, old.length).join() === old.join() ? [] : [n];
+		});
+		assert.deepEqual(breaks, [firsts[4], firsts[8]], "only the steps of the window change old bytes");
+		assert.deepEqual(stubs.map(({ length }) => length), [...Array(8).fill(0), ...Array(8).fill(1), 5, 5]);
+
+		await x.say("read them");
+		const results = await x.results();
+		const answers = results.filter(({ toolName }) => toolName === "acm_recall");
+		assert.equal(answers.length, every.length);
+		const ids = stubs.at(-1) as number[];
+		for (const id of ids) {
+			const stored = textOf(results.find((result) => result.id === id));
+			assert.ok(stored.length > 1000 && stored.includes("\n200\n"));
+			assert.equal(textOf(answers[id - 1]).replace(/^.*\n/, ""), stored);
+		}
 		assert.equal(x.log(), "");
 	} finally {
 		await x.close();
