@@ -325,12 +325,9 @@ test("acm: each cut is between 2 characters, and all parts together are the orig
 	assert.equal(limit.minimum, 2, "1 could give an empty part for ever");
 });
 
-/** A script of the model that pins the first message of the user with KEEP, if a message has GO-PIN. */
-const PIN = callAnswer("codemode", {
-	code: `const map = String(await tools.acm_map({}));
-if (!/^\\d+ \\| user \\| .*GO-PIN/m.test(map)) return "no pin";
-return await tools.acm_pin({ ids: [Number(map.match(/^(\\d+) \\| user \\| .*KEEP/m)[1])], action: "pin" });`,
-});
+/** The id of the first message of the person in a new session. A script of the model cannot read it from a map. */
+const FIRST = 8;
+const PIN = callAnswer("acm_pin", { ids: [FIRST], action: "pin" });
 /** How many pins of `id` a request shows at its front, and if it has the note. */
 const front = ({ messages }: { messages: Parameters<typeof textOf>[0][] }) => {
 	const texts = messages.map(textOf);
@@ -356,10 +353,13 @@ const move = async (x: Roam, from: string, at: number) => {
 };
 
 test("acm_pin: a pin stays after a compaction, after a restart, and on its branch only", async () => {
-	const x = await open(["one", PIN, "two"], [EXT, TREE]);
+	// The script starts again on the new branch, so the pin comes after more answers than that branch gets.
+	const x = await open(["one", "two", "three", PIN, "four"], [EXT, TREE]);
 	try {
 		await x.say("KEEP this");
 		const early = (await x.history()).at(-1).id;
+		await x.say("second");
+		await x.say("third");
 		const kept = (await x.history()).find(({ model }) => JSON.stringify(model ?? "").includes("KEEP"));
 		assert.deepEqual(front(await next(x, () => x.say("GO-PIN"))), { notes: 1, pins: [] }, "the message is in the context");
 		const [pin] = await pinsIn(x);
@@ -503,6 +503,26 @@ test("acm_pin: only entries with a message on this branch; an unknown id is name
 		assert.match(textOf((await y.results())[1]), /^\[acm\] Unpinned: /);
 	} finally {
 		await y.close();
+	}
+});
+
+test("acm_map and acm_pin: only the model can call them, no script", async () => {
+	const code = `const said = [];
+for (const [name, args] of [["acm_map", {}], ["acm_pin", { ids: [${FIRST}], action: "pin" }]]) {
+	try { said.push([name, "ran", String(await tools[name](args))]); } catch (error) { said.push([name, "refused", String(error)]); }
+}
+return JSON.stringify(said);`;
+	const x = await open([callAnswer("codemode", { code }), PIN, "done"]);
+	try {
+		await x.say("start");
+		const [script, pin] = await x.results();
+		const said = returned(script) as [string, string, string][];
+		assert.deepEqual(said.map(([name, how]) => [name, how]), [["acm_map", "refused"], ["acm_pin", "refused"]], textOf(script));
+		for (const [name, , text] of said) assert.ok(text.includes(name), text);
+		assert.equal(textOf(pin), `[acm] Pinned: ${FIRST}.`, "the same call from the model");
+		assert.equal((await pinsIn(x)).length, 1);
+	} finally {
+		await x.close();
 	}
 });
 

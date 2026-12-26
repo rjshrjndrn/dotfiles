@@ -88,6 +88,8 @@ export function acm(name: string, limits?: Limits): Extension {
 		name: "acm_map",
 		description: "Show the size of the context, and 1 line for each message that you see: its id, role or tool, `pin`, and its start.",
 		direct: true,
+		// From a script, the call has the name of the script: a stub or a check of the call would miss it.
+		callers: ["model"],
 		parameters: { type: "object", properties: {} },
 		execute: async (_args: object, api: ToolExecutionApi, context: Context) => {
 			const rows = shown.get(api.conversationId);
@@ -102,6 +104,7 @@ export function acm(name: string, limits?: Limits): Extension {
 		name: "acm_pin",
 		description: "Pin messages by the ids of acm_map: you see them also after their part of the conversation leaves the context. Or unpin them.",
 		direct: true,
+		callers: ["model"],
 		// A slide in the same message comes after the pin.
 		executionMode: "sequential",
 		parameters: {
