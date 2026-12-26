@@ -269,8 +269,8 @@ export class RoamAgent {
 	}
 	/** The next message that the answer offers: only while that answer is the last entry of the branch, and nothing runs. */
 	get next() {
-		const entry = this.shut || this.state.isStreaming ? undefined : this.#views.get(this.#key)?.entries.at(-1);
-		return entry && { id: entry.id, text: nextOf(entry) };
+		if (this.shut || this.state.isStreaming) return;
+		return nextOf(this.#views.get(this.#key)?.entries.at(-1) ?? {});
 	}
 	/** Roam's answer tells nothing. The end comes from the view. */
 	cancelCompaction(task) {

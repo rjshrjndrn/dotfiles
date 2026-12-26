@@ -41,8 +41,11 @@ function answer(message) {
 	const { clean: text, next } = extractNext(message.content[at].text);
 	return { message: { ...message, content: message.content.with(at, { ...message.content[at], text }) }, next };
 }
-/** The likely next message of the user that this entry has. */
-export const nextOf = ({ model: [message] = [] }) => message && answer(cleanDeep(message)).next;
+/** The likely next message of the user that this entry has. Never a `!command`: Tab and Enter would run what the model wrote. */
+export function nextOf({ model: [message] = [] }) {
+	const next = message && answer(cleanDeep(message)).next;
+	return next?.startsWith("!") ? undefined : next;
+}
 
 /** The pi messages of one Roam entry: none for a kind without a message that pi draws. */
 export function messagesOf(entry) {

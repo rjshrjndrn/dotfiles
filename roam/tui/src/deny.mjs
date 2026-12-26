@@ -113,15 +113,11 @@ export class RoamEditor extends CustomEditor {
 	#back;
 	#held;
 	#paste;
-	#next;
-	/** The answer whose grey text ended. */
-	#passed;
 	/** `paste(path, draft)`: see images.mjs. */
 	constructor(tui, theme, keybindings, { notice, back, held, shut, typed, does, paste, next = nothing }) {
 		super(tui, theme, keybindings);
 		this.#paste = paste;
-		this.#next = next;
-		withGhost(this, () => this.#ghost(), { matchesKey, renderFakeCursor, visibleWidth, dim: (text) => `\x1b[2m${text}\x1b[22m` });
+		withGhost(this, () => (back.length > 0 ? undefined : next()), { matchesKey, renderFakeCursor, visibleWidth, dim: (text) => `\x1b[2m${text}\x1b[22m` });
 		this.#back = back;
 		this.#held = held;
 		let submit;
@@ -164,17 +160,6 @@ export class RoamEditor extends CustomEditor {
 			const read = key === "app.message.followUp" ? queue : handler;
 			set(key, { read, roam: does[key] }[KEYS[key]] ?? refusal);
 		};
-	}
-	/** The grey text. A text in the editor ends it, also when that text goes. */
-	#ghost() {
-		const { id, text } = this.#next() ?? {};
-		if (this.#back.length > 0 || this.getText() !== "") this.#passed = id ?? this.#passed;
-		return id === this.#passed ? undefined : text;
-	}
-	/** Not for Tab and Right on a grey text: `withGhost` takes them. */
-	handleInput(data) {
-		if (this.#ghost()) this.#passed = this.#next().id;
-		super.handleInput(data);
 	}
 	#names;
 	setAutocompleteProvider(provider) {

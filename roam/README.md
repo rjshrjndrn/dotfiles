@@ -20,7 +20,7 @@ The program shows your sessions and asks for a number. `--session <id>` goes to 
 ## What works
 
 - The active branch, live, with the prompts and the chat of other people and the answers of the agent.
-- Enter sends. After an answer, the editor can show your likely next message in grey ([`prediction`](ext/README.md)): Tab or Right takes it, another key removes it. In a run, Enter steers, Alt+Enter queues and Esc stops the run on Roam. `/quit` closes only the terminal.
+- Enter sends. After an answer, the editor can show your likely next message in grey ([`prediction`](ext/README.md)): Tab or Right takes it. In a run, Enter steers, Alt+Enter queues and Esc stops the run on Roam. `/quit` closes only the terminal.
 - `/resume [words]` goes to another session (1 match: at once). `/new` makes one with the model and folder of this one; from a private session it is private. The run here goes on.
 - With the [plugin](tree/README.md): `/tree` shows all branches; a select stops a run and moves the session for all clients. Then pi's question "Summarize branch?" comes: see [the summary](tree/README.md#the-summary-of-the-branch-that-you-leave).
   `/clone` copies what the model gets of this branch into a new session, `/fork` only up to a prompt. The old one stays as it is.
