@@ -20,7 +20,7 @@ export function project(t: TestContext, { env = "node:local", git = true } = {})
 	const entries: string[] = [];
 	const submit = async ({ entry }: { entry: { data: { text: string } } }) => void entries.push(entry.data.text);
 	const harness = { location: async () => "here", env: async () => ({ id: env, cwd: root }), durable: { conversation: async () => ({ submit }) } };
-	const { tools, all, freeze } = notes({ registry: (key: unknown) => ({ value: key === SessionHarness ? harness : { session: "s" } }) } as never, ((path: string) => createRequire(EXT)(join(EXT, "../../pi/.pi/agent", path))) as never);
+	const { tools, all, freeze, folder } = notes({ registry: (key: unknown) => ({ value: key === SessionHarness ? harness : { session: "s" } }) } as never, ((path: string) => createRequire(EXT)(join(EXT, "../../pi/.pi/agent", path))) as never);
 	const file = join(root, ".pi/memory.db");
 	const sql = (text: string, ...values: (string | number)[]) => {
 		const db = new DatabaseSync(file);
@@ -33,6 +33,7 @@ export function project(t: TestContext, { env = "node:local", git = true } = {})
 	const use = async (name: string, args: object) => textOf({ content: (await (tools as unknown as Tool[]).find((tool) => tool.name === name)!.execute(args, { conversationId: 1 }, {})).output });
 	return {
 		...{ root, file, sql, use, all, entries },
+		folder: () => folder({ conversationId: 1 } as never, {} as never),
 		freeze: () => freeze({ conversationId: 1 } as never, {} as never),
 		/** Saves a note as the model does, and makes it `days` old. Gives its id. */
 		add: async (note: string, { days = 0, ...more }: { days?: number; files?: string[]; ttlDays?: number } = {}) => {

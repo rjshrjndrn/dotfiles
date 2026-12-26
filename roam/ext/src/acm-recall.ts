@@ -1,8 +1,11 @@
 // acm_recall: finds or reads the text of this branch, also what a slide or a compaction took out of the request, and
-// the text of the other sessions of this Roam and of the project notes.
-import { readdirSync, statSync } from "node:fs";
+// the text of the other sessions of this Roam, of pi's own old sessions and of the project notes.
+import { spawn } from "node:child_process";
+import { createReadStream, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import type { Context } from "@earendil-works/pi-roam/v1";
 import type { HookApi, ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
@@ -20,6 +23,8 @@ const [HITS, PLACES, NOTES] = [5, 3, 3];
 /** The most characters of 1 note in a list, so that a very long word leaves room for the last line. */
 const NOTE = 2000;
 const SESSIONS = 50;
+/** The time limit of the search in pi's files. */
+const PI_MS = 3000;
 
 const plain = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -100,6 +105,28 @@ function* otherSessions(dir: string | undefined, where: string, value: string | 
 	}
 }
 
+/** pi's files for a folder, the newest first. The name of the folder is a rule of pi's session manager. */
+function piFiles(cwd: string | undefined) {
+	const folder = join(homedir(), ".pi/agent/sessions", `--${cwd?.slice(1).replace(/[/:]/g, "-")}--`);
+	const names = cwd && statSync(folder, { throwIfNoEntry: false }) ? readdirSync(folder).filter((name) => name.endsWith(".jsonl")) : [];
+	const files = names.map((name) => ({ name, stat: statSync(join(folder, name), { throwIfNoEntry: false }) })).filter(({ stat }) => stat?.isFile());
+	return { folder, files: files.map(({ name, stat }) => ({ name, at: Number(stat?.mtimeMs) })).sort((a, b) => b.at - a.at) };
+}
+
+/** The lines of a stream. `readline` also cuts at U+2028, and JSON can have that character. */
+async function* linesOf(input: Readable) {
+	let rest = "";
+	for await (const part of input.setEncoding("utf8")) {
+		const [end, ...next] = part.split("\n");
+		rest += end;
+		for (const line of next) {
+			yield rest;
+			rest = line;
+		}
+	}
+	if (rest) yield rest;
+}
+
 /** Finds too much, never too little: JSON writes some characters in another way, and LIKE knows no case of `\u00c9`. */
 const like = (word: string) => `%${word.replace(/[^!#-[\]-~]/gu, "%")}%`;
 
@@ -113,7 +140,55 @@ function ago(ms: number) {
  * `clean`: the text without secrets. It must come before each cut: `sec` does not know a part of a value.
  * `dir`: the folder of this session.
  */
-export function recall(clean: (text: string) => string, dir: () => string | undefined, { scoreHit } = library("acm-lib/session-search.ts") as typeof Search, notesOf?: ReturnType<typeof notes>["all"]) {
+export function recall(clean: (text: string) => string, dir: () => string | undefined, { scoreHit, parseJsonlLine } = library("acm-lib/session-search.ts") as typeof Search, notesOf?: ReturnType<typeof notes>["all"], cwdOf?: ReturnType<typeof notes>["folder"], ms = PI_MS) {
+	/** A line of a pi file as an entry. It has only text: no thinking, call or image. */
+	function piEntry(line: string, id: number, at: number): Entry {
+		const { role = "", toolName, content, ts = "" } = parseJsonlLine(line) ?? {};
+		const model = ["user", "assistant", "toolResult"].includes(role) ? [{ role, toolName, content: [{ type: "text", text: content }], timestamp: Date.parse(ts) || at }] : [];
+		return { id, kind: "pi.harness.input", model: model as never };
+	}
+
+	/** Gives each line with a word of `query` to `rate`. The answer: why it did not read all files. */
+	async function searchPi(query: string, api: ToolExecutionApi, context: Context, rate: (entry: Entry, place: string, session: string) => void) {
+		const limit = AbortSignal.timeout(ms);
+		const signal = AbortSignal.any([limit, context.abortSignal ?? []].flat());
+		let [last, total] = [0, 0];
+		try {
+			const { folder, files } = piFiles(await cwdOf?.(api, context));
+			total = files.length;
+			if (total === 0) return "";
+			const words = query.trim().split(/\s+/).flatMap((word) => ["-e", JSON.stringify(word).slice(1, -1)]);
+			// 1 thread keeps the order of the files.
+			const rg = spawn("rg", ["--no-config", "--json", "-j1", "-F", "-i", ...words, "--", ...files.map(({ name }) => name)], { cwd: folder, stdio: ["ignore", "pipe", "pipe"], signal, killSignal: "SIGKILL" });
+			let said = "";
+			rg.stderr.on("data", (part) => (said += part));
+			const ended = new Promise<void>((resolve, reject) => rg.on("error", reject).on("close", (code) => (code === 0 || code === 1 ? resolve() : reject(new Error(said.split("\n")[0] || "rg was stopped")))));
+			const read = async () => {
+				for await (const line of linesOf(rg.stdout)) {
+					if (signal.aborted) return;
+					const { type, data } = JSON.parse(line);
+					if (type !== "match") continue;
+					last = files.findIndex(({ name }) => name === data.path.text);
+					rate(piEntry(data.lines.text, data.line_number, files[last].at), `pi ${files[last].name}`, `pi:${files[last].name}`);
+				}
+			};
+			await Promise.all([ended, read()]);
+		} catch (error) {
+			if (!limit.aborted) return `\nOld pi files: not readable (${(error as Error).message}).`;
+		}
+		return limit.aborted ? `\nOld pi files: stopped after ${PI_MS / 1000} s, at least the newest ${last} of ${total} read. Use rarer words.` : "";
+	}
+
+	/** 1 line of a pi file. The name comes from the model, so it must be a name of the list. */
+	async function readPi(name: string, id: number, api: ToolExecutionApi, context: Context): Promise<Session | undefined> {
+		const { folder, files } = piFiles(await cwdOf?.(api, context));
+		const file = files.find((file) => file.name === name);
+		if (!file) return;
+		let at = 0;
+		for await (const line of linesOf(createReadStream(join(folder, name)))) if (++at === id) return { name, entries: [{ ...piEntry(line, id, file.at), sub: 0 }] };
+		return { name, entries: [] };
+	}
+
 	/** The project notes. `reason`: why this place has none. `fault`: an error. */
 	async function project(api: ToolExecutionApi, context: Context): Promise<{ list: { id: string; files: string; text: string; at: number }[]; reason?: string; fault?: string }> {
 		try {
@@ -169,6 +244,7 @@ export function recall(clean: (text: string) => string, dir: () => string | unde
 				rate(entry, `session ${name}${kin}`, name);
 			}
 		}
+		fault += await searchPi(query, api, context, rate);
 		const { list, fault: unread } = await project(api, context);
 		if (unread) fault += `\n${unread}`;
 		const rated = list.map((note) => ({ ...note, score: scoreHit(query, note.text, "user", "", note.at, now) })).filter(({ score }) => score > 0);
@@ -185,7 +261,7 @@ export function recall(clean: (text: string) => string, dir: () => string | unde
 		const answer = top.length === 0 ? none : `[acm recall] ${count(matches)} in ${found.size} session${found.size === 1 ? "" : "s"}, top ${top.length}:\n${rows.join("")}`.trimEnd();
 		const noteRows = best.map(({ id, files, text, at }) => row(`note ${id}`, files, text, at)).map((text) => `\n${text.slice(0, border(text, NOTE)).trimEnd()}`);
 		if (best.length > 0) fault += `\nProject notes, ${count(rated.length)}, top ${best.length}:${noteRows.join("")}`;
-		const reads = [top.find(({ session }) => !session), top.find(({ session }) => session)].flatMap((hit) => (hit ? [{ session: hit.session, id: hit.id }] : []));
+		const reads = [/^$/, /^(?!$|pi:)/, /^pi:/].map((kind) => top.find(({ session = "" }) => kind.test(session))).flatMap((hit) => (hit ? [{ session: hit.session, id: hit.id }] : []));
 		const reading = [...reads, ...best.slice(0, 1).map(({ id }) => ({ note: id }))].map((args) => `acm_recall(${JSON.stringify(args)})`);
 		const last = `${fault}${reading.length > 0 ? `\nRead: ${reading.join(" | ")}` : ""}`;
 		return answer.slice(0, border(answer, PAGE - last.length)) + last;
@@ -194,7 +270,7 @@ export function recall(clean: (text: string) => string, dir: () => string | unde
 	return defineTool({
 		name: "acm_recall",
 		description:
-			"Find old text of this conversation, also what is no longer in your context, of older sessions and of all project notes. Give `query`: key words, not a sentence. " +
+			"Find old text of this conversation, also what is no longer in your context, of older sessions (also those of pi) and of all project notes. Give `query`: key words, not a sentence. " +
 			"Or read 1 entry by its `id` (and its `session`, if the answer names one), or 1 project note by `note`: give `pattern` (plain text) for the places that have it, or `offset` and `limit` (characters).",
 		direct: true,
 		// In the result of a script, the next search would find this answer.
@@ -227,8 +303,9 @@ export function recall(clean: (text: string) => string, dir: () => string | unde
 				return found ? show(found.text) : say(reason ?? fault ?? `No note ${note}. A deleted note is gone.`, true);
 			}
 			if (id === undefined) return query ? say(await search(query, api, context)) : say("Give `query` or `id`.", true);
-			const [old] = session === undefined ? [] : otherSessions(dir(), "e.id = ?", id, session);
-			if (session !== undefined && !old) return say("This session is not on this Roam now.", true);
+			const pi = session?.startsWith("pi:") ? session.slice(3) : undefined;
+			const [old] = pi !== undefined ? [await readPi(pi, id, api, context)] : session === undefined ? [] : otherSessions(dir(), "e.id = ?", id, session);
+			if (session !== undefined && !old) return say(pi === undefined ? "This session is not on this Roam now." : "This pi session is not in the pi files of this folder.", true);
 			if (old?.fault) return say(old.fault, true);
 			const model = (old ? old.entries[0] : await entryOf(id, api, context))?.model;
 			if (!model?.length) return say(`This ${old ? "session" : "branch"} has no entry ${id} with a message.`, true);

@@ -27,7 +27,7 @@ export default defineFacet((host) => {
 			intent: (name) => intent(name, () => plugins.value.values()),
 			todo,
 			"skill-filter": skillFilter,
-			acm: (name) => acm(name, recall(withoutSecrets, () => runtime.value?.dir, undefined, project.all), undefined, project),
+			acm: (name) => acm(name, recall(withoutSecrets, () => runtime.value?.dir, undefined, project.all, project.folder), undefined, project),
 			sec,
 			lsp: (name) => lsp(name, self, withoutSecrets),
 			"web-fetch": (name) => webFetch(name, self.registry(MachineFetches), cleanStart),

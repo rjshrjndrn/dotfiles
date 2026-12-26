@@ -12,17 +12,26 @@ type Api = Pick<HookApi, "conversationId">;
 type Args = { note: string; files?: string[]; ttlDays?: number; query?: string; ids?: string[]; confirm?: boolean; apply?: boolean; maxAgeDays?: number };
 const OPEN_MS = 1000;
 const LISTED = 20;
+const LOCAL = "node:local";
 
 export function notes(self: Pick<StoreSelf, "registry">, load = library) {
 	const harness = self.registry(SessionHarness);
 	const runtime = self.registry(WorkerRuntime);
 
+	async function envOf(api: Api, context: Context) {
+		const location = await harness.value?.location(conversationKey(api.conversationId), context);
+		return location && (await harness.value?.env(location, context));
+	}
+	/** The folder of a conversation, if it is on this machine. */
+	async function folder(api: Api, context: Context) {
+		const env = await envOf(api, context);
+		return env?.id === LOCAL ? env.cwd : undefined;
+	}
 	/** The notes of the folder of a conversation, or the reason that there are none. */
 	async function store(api: Api, context: Context) {
-		const location = await harness.value?.location(conversationKey(api.conversationId), context);
-		const env = location && (await harness.value?.env(location, context));
+		const env = await envOf(api, context);
 		if (!env) return "this conversation has no folder";
-		if (env.id !== "node:local") return "the folder is on another machine";
+		if (env.id !== LOCAL) return "the folder is on another machine";
 		const { detectRepoRootUncached, detectWorktreeRoot } = load("acm-lib/git-root.ts") as typeof Git;
 		const gitRoot = detectRepoRootUncached(env.cwd);
 		if (!gitRoot) return "the folder is not in a git repository";
@@ -106,5 +115,5 @@ export function notes(self: Pick<StoreSelf, "registry">, load = library) {
 			tell("acm", error);
 		}
 	}
-	return { tools, freeze, all };
+	return { tools, freeze, all, folder };
 }

@@ -1,6 +1,6 @@
 // acm_recall: finds old text of this branch by key words, and reads 1 entry of it.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -24,15 +24,16 @@ const entry = (id: number, role: string, content: string | Part[], more: object 
 	({ id, kind, model: [{ role, content, timestamp: Date.now() - HOUR, ...more }] });
 const result = (id: number, toolName: string, content: string, toolCallId = "c1", more: object = {}) => entry(id, "toolResult", [text(content)], { toolName, toolCallId, ...more });
 
+type Pi = { cwd?: string; ms?: number; signal?: AbortSignal };
 /** The answer of the tool for a branch with these entries, 2 on each page. */
-async function ask(entries: { id: number }[], args: Args, clean = (text: string) => text, dir?: string, notes?: Parameters<typeof recall>[3]) {
-	const { execute } = recall(clean, () => dir, search, notes) as unknown as { execute: (...args: object[]) => Promise<{ output: Part[]; isError?: boolean }> };
+async function ask(entries: { id: number }[], args: Args, clean = (text: string) => text, dir?: string, notes?: Parameters<typeof recall>[3], { cwd, ms, signal }: Pi = {}) {
+	const { execute } = recall(clean, () => dir, search, notes, async () => cwd, ms) as unknown as { execute: (...args: object[]) => Promise<{ output: Part[]; isError?: boolean }> };
 	const scanEntries = async ({ minEntryId = 0, maxEntryId = Infinity, order }: { minEntryId?: number; maxEntryId?: number; order?: string }, _limit: number, from = 0) => {
 		const found = entries.filter(({ id }) => id >= minEntryId && id <= maxEntryId);
 		if (order !== "ascending") found.reverse();
 		return { items: found.slice(from, from + 2), next: from + 2 < found.length ? from + 2 : undefined };
 	};
-	return textOf({ content: (await execute(args, { conversationId: 1, commit: (work: (tx: object) => unknown) => work({ scanEntries }) }, {})).output });
+	return textOf({ content: (await execute(args, { conversationId: 1, commit: (work: (tx: object) => unknown) => work({ scanEntries }) }, { abortSignal: signal })).output });
 }
 
 test("acm_recall: the order is the order of scoreHit, and the answer has the form of the spec", async () => {
@@ -628,4 +629,189 @@ test("acm_recall: the time for 200 notes", async (t) => {
 	t.diagnostic(`without notes ${without.toFixed(1)} ms, with 200 notes ${more.toFixed(1)} ms`);
 	// Alone it is 10 ms, and the limit is 50 ms. The full test run on 4 cores makes it 10 times slower.
 	assert.ok(more - without < 500, `${more - without} ms more`);
+});
+
+const DAY = 24 * HOUR;
+const CWD = "/work/my.app";
+/** A line of a pi file, `days` old. */
+const said = (role: string, content: string | Part[], days = 0, more: object = {}) =>
+	({ type: "message", id: "a1", parentId: null, timestamp: new Date(Date.now() - days * DAY).toISOString(), message: { role, content, ...more } });
+const read = (content: string, days = 0, toolName = "read") => said("toolResult", [text(content)], days, { toolName });
+/** Asks a branch that has `entries` and the pi files of `CWD`. */
+const withPi = (args: Args, entries: { id: number }[] = [], more: Pi = {}, clean = same) => ask(entries, args, clean, undefined, undefined, { cwd: CWD, ...more });
+
+/** A temporary home with pi's files for a folder: the first one is the newest. */
+function piFiles(t: TestContext, files: Record<string, object[]>, cwd = CWD, home = mkdtempSync(join(tmpdir(), "acm-pi-"))) {
+	const { HOME, PATH } = process.env;
+	t.after(() => {
+		Object.assign(process.env, { HOME, PATH });
+		rmSync(home, { recursive: true, force: true });
+	});
+	process.env.HOME = home;
+	const folder = join(home, ".pi/agent/sessions", `--${cwd.slice(1).replaceAll("/", "-")}--`);
+	mkdirSync(folder, { recursive: true });
+	for (const [at, [name, lines]] of Object.entries(files).entries()) {
+		writeFileSync(join(folder, name), lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+		const time = Date.now() / 1000 - at * 60;
+		utimesSync(join(folder, name), time, time);
+	}
+	return { home, folder };
+}
+
+/** Puts a script in place of `rg`. `path`: the folders after it. */
+function otherRg(home: string, script: string, path = "") {
+	writeFileSync(join(home, "rg"), `#!/bin/sh\n${script}\n`);
+	chmodSync(join(home, "rg"), 0o755);
+	process.env.PATH = `${home}:${path}`;
+}
+
+/** An `rg` that gives `output` and does not end. */
+function slowRg(home: string, output: object[] = []) {
+	writeFileSync(join(home, "output"), output.map((line) => `${JSON.stringify(line)}\n`).join(""));
+	otherRg(home, `echo $$ >${home}/new\nmv ${home}/new ${home}/pid\ncat ${home}/output\nexec sleep 60`, process.env.PATH);
+	const pid = () => existsSync(join(home, "pid")) && readFileSync(join(home, "pid"), "utf8").trim();
+	return { started: () => until("the start of rg", pid), dead: () => until("the end of rg", () => pid() && !existsSync(`/proc/${pid()}`), 2000) };
+}
+
+test("acm_recall: a word deep in an old pi session, and the text around it", async (t) => {
+	const deep = `${"x ".repeat(2500)}A Heron has port 8080.\nThe end.`;
+	// Some readers also end a line at the character in line 3.
+	piFiles(t, { "a.jsonl": [{ type: "session", version: 3, cwd: CWD }, said("user", "Hello."), said("user", "one\u2028two"), read(deep, 40)] });
+	const place = `4802: ${deep.slice(4802, 5022)}`;
+	assert.equal(await withPi({ query: "heron" }), `[acm recall] 1 match in 1 session, top 1:\n#1 pi a.jsonl | id 4 | read | 40 d ago\n   ${place}\nRead: acm_recall({"session":"pi:a.jsonl","id":4})`);
+	assert.equal(await withPi({ session: "pi:a.jsonl", id: 4, pattern: "Heron" }), place);
+	assert.equal(await withPi({ session: "pi:a.jsonl", id: 4, offset: 5000, limit: 7 }), `[characters 5000 to 5007 of ${deep.length}]\nA Heron`);
+	assert.equal(await withPi({ session: "pi:a.jsonl", id: 3 }), "[characters 0 to 7 of 7]\none\u2028two");
+});
+
+test("acm_recall: in a pi file, no hit in thinking, calls, images, other roles and the tools of acm", async (t) => {
+	const hidden = said("assistant", [{ type: "thinking", thinking: "heron" }, call("bash", { command: "heron" }), text("Done.")]);
+	piFiles(t, { "a.jsonl": [hidden, said("user", [{ type: "image", data: "heron", mimeType: "heron" }, text("See.")]), read("a heron", 0, "acm_recall"), said("custom", "a heron"), { type: "compaction", summary: "a heron" }] });
+	assert.equal(await withPi({ query: "heron" }), nothing);
+	assert.equal(await withPi({ session: "pi:a.jsonl", id: 1 }), "[characters 0 to 5 of 5]\nDone.");
+	for (const id of [5, 9]) assert.equal(await withPi({ session: "pi:a.jsonl", id }), `This session has no entry ${id} with a message.`);
+});
+
+test("acm_recall: each word is only text for the search in pi files", async (t) => {
+	const { home } = piFiles(t, {});
+	const made = join(home, "made");
+	const words = ["open(file", 'say("x")', "a\\b", "-e", "--files", "$(touch", "`touch", "ÄRGER", ".*"];
+	piFiles(t, { "a.jsonl": words.map((word) => said("user", `The ${word.toLowerCase()} here.`)) }, CWD, home);
+	for (const [at, word] of words.entries()) {
+		const answer = await withPi({ query: word });
+		assert.ok(answer.includes(` pi a.jsonl | id ${at + 1} | user | 0 min ago\n`), `${word}: ${answer}`);
+	}
+	await withPi({ query: `$(touch ${made}) \`touch ${made}\`` });
+	assert.equal(existsSync(made), false);
+});
+
+test("acm_recall: a hidden value in a pi file is out before each cut", async (t) => {
+	const clean = (text: string) => text.replaceAll(VALUE, "[sec:K]");
+	// The text around the word starts and ends in a value.
+	piFiles(t, { "a.jsonl": [read(`${VALUE}${"x".repeat(190)} heron ${"y".repeat(190)}${VALUE}`)] });
+	const entry = { session: "pi:a.jsonl", id: 1 };
+	for (const args of [{ query: "heron" }, entry, { ...entry, pattern: "heron" }, { ...entry, limit: 10 }]) {
+		const answer = await withPi(args, [], {}, clean);
+		assert.match(answer, /sec:K/);
+		for (const part of [VALUE.slice(0, 8), VALUE.slice(-8)]) assert.ok(!answer.includes(part), answer);
+	}
+});
+
+test("acm_recall: a word in the oldest of 60 pi files; a line without a time has the time of its file", async (t) => {
+	const { timestamp: _, ...old } = said("user", "a heron");
+	const files = Array.from({ length: 59 }, (_, at) => [`${at}.jsonl`, [said("user", "Nothing.")]]);
+	const { folder } = piFiles(t, { ...Object.fromEntries(files), "old.jsonl": [old] });
+	const time = Date.now() / 1000 - 9.5 * 86_400;
+	utimesSync(join(folder, "old.jsonl"), time, time);
+	assert.equal(await withPi({ query: "heron" }), '[acm recall] 1 match in 1 session, top 1:\n#1 pi old.jsonl | id 1 | user | 9 d ago\n   0: a heron\nRead: acm_recall({"session":"pi:old.jsonl","id":1})');
+});
+
+test("acm_recall: after the time limit the answer says so, the hits stay, and rg is dead", async (t) => {
+	const heron = said("user", "a heron");
+	const { home } = piFiles(t, { "1.jsonl": [], "2.jsonl": [], "3.jsonl": [heron], "4.jsonl": [] });
+	const line = (newest: number) => `\nOld pi files: stopped after 3 s, at least the newest ${newest} of 4 read. Use rarer words.\nRead: `;
+	const own = [result(1, "bash", "one heron")];
+	assert.ok((await withPi({ query: "heron" }, own, { ms: 0 })).includes(`   0: one heron${line(0)}`));
+
+	const path = { text: "3.jsonl" };
+	const rg = slowRg(home, [{ type: "begin", data: { path } }, { type: "match", data: { path, line_number: 1, lines: { text: `${JSON.stringify(heron)}\n` } } }]);
+	const answer = await withPi({ query: "heron" }, own, { ms: 1000 });
+	await rg.dead();
+	assert.match(answer, /^\[acm recall\] 2 matches in 2 sessions, top 2:\n#1 pi 3.jsonl \| id 1 /);
+	assert.ok(answer.includes(line(2)), answer);
+});
+
+test("acm_recall: a stop by the person ends rg", async (t) => {
+	const { home } = piFiles(t, { "a.jsonl": [said("user", "a heron")] });
+	const rg = slowRg(home);
+	const stop = new AbortController();
+	const answer = withPi({ query: "heron" }, [], { ms: 60_000, signal: stop.signal });
+	await rg.started();
+	stop.abort();
+	// First this: the answer also comes when rg ends alone.
+	await rg.dead();
+	await answer;
+});
+
+test("acm_recall: without pi files there is no line; an error of rg gives 1 line, and the other hits stay", async (t) => {
+	const query = (cwd?: string) => withPi({ query: "heron" }, [result(1, "bash", "one heron")], { cwd });
+	const own = await query(undefined);
+	const { home, folder } = piFiles(t, {});
+	mkdirSync(join(folder, "sub.jsonl"));
+	writeFileSync(join(folder, "sub.jsonl/b.jsonl"), JSON.stringify(said("user", "a heron")));
+	assert.equal(await query(CWD), own);
+	assert.equal(await query("/no/folder"), own);
+	const here = project(t);
+	assert.equal(await here.folder(), here.root);
+	assert.equal(await project(t, { env: "ssh:other" }).folder(), undefined);
+
+	piFiles(t, { "a.jsonl": [said("user", "a heron")] }, CWD, home);
+	const fault = (why: string) => own.replace("\nRead:", `\nOld pi files: not readable (${why}).\nRead:`);
+	otherRg(home, "echo 'rg: a.jsonl: broken' >&2\nexit 2");
+	assert.equal(await query(CWD), fault("rg: a.jsonl: broken"));
+	otherRg(home, "kill -9 $$");
+	assert.equal(await query(CWD), fault("rg was stopped"));
+	process.env.PATH = "/nowhere";
+	assert.equal(await query(CWD), fault("spawn rg ENOENT"));
+});
+
+test("acm_recall: only the name of a file in pi's folder opens a pi session", async (t) => {
+	const { folder } = piFiles(t, { "a.jsonl": [said("user", "a heron")], "b.txt": [said("user", "a heron")] });
+	writeFileSync(join(folder, "../x.jsonl"), JSON.stringify(said("user", "a heron")));
+	const none = "This pi session is not in the pi files of this folder.";
+	for (const name of ["../x.jsonl", "b.txt", "c.jsonl", ""]) assert.equal(await withPi({ session: `pi:${name}`, id: 1 }), none);
+	assert.equal(await withPi({ session: "pi:a.jsonl", id: 1 }, [], { cwd: undefined }), none);
+});
+
+test("acm_recall: this session is before a pi session of 60 days, and each kind has its own read", async (t) => {
+	piFiles(t, { "a.jsonl": [read("a heron", 60)] });
+	const { add, all } = project(t);
+	const id = await add("The heron.");
+	const dir = sessions(t, { own: { rows: [] }, other: { rows: [result(7, "bash", "a heron")] } });
+	const answer = await ask([result(1, "bash", "a heron")], { query: "heron" }, same, join(dir, "own"), all, { cwd: CWD });
+	assert.match(answer, /^\[acm recall\] 3 matches in 3 sessions, top 3:\n#1 this session \| id 1 \| bash [^#]*#2 session other \| id 7 [^#]*#3 pi a.jsonl \| id 1 \| read \| 60 d ago\n/);
+	assert.ok(answer.endsWith(`Read: acm_recall({"id":1}) | acm_recall({"session":"other","id":7}) | acm_recall({"session":"pi:a.jsonl","id":1}) | acm_recall({"note":"${id}"})`), answer);
+});
+
+test("acm_recall: the tool in the worker finds a pi session of its folder, without a known secret", async (t) => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "acm-pi.folder-")));
+	t.after(() => rmSync(root, { recursive: true }));
+	const { home } = piFiles(t, { "a.jsonl": [said("user", `a zebra ${VALUE}`)] }, root);
+	// The worker gets the home of this process.
+	assert.equal(process.env.HOME, home);
+	const x = await open([callAnswer("acm_recall", { query: "zebra" }), "end"]);
+	const { machine } = await x.link.folder();
+	const id = await x.roam.make("In a folder", { input: { model: x.roam.model, location: { kind: "folder", location: { machine, folder: root } } } });
+	const session = await x.on(id);
+	const secrets = await secretsOf({ ...x.roam, session: id });
+	try {
+		await secrets.put("K", VALUE);
+		await session.say("look");
+		const [answer] = await answers(session);
+		assert.match(answer, /\n#\d pi a\.jsonl \| id 1 \| user \| 0 min ago\n {3}0: a zebra \[sec:K\]\n/);
+		assert.equal(x.log(), "");
+	} finally {
+		secrets.close();
+		await x.close();
+	}
 });
