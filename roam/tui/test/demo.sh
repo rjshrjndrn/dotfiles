@@ -51,7 +51,7 @@ stop() { tm kill-server 2>/dev/null; [ -z "$server" ] || { kill "$server" 2>/dev
 trap stop EXIT
 trap 'exit 1' INT TERM
 
-# serve [tree]: a new server, with or without the tree plugin
+# serve [tree | ext]: a new server, without or with 1 plugin
 serve() {
 	rm -f "$CONN"
 	"${node[@]}" fixture.ts "$@" & server=$!
@@ -111,7 +111,7 @@ state=$(peer state)
 key '/settings' Enter; refused /settings "Not in pi-roam yet: /settings"
 key '/clone' Enter; refused /clone "This server has no fork."
 key '/skill:nope' Enter; refused "/skill: with an unknown name" 'Roam has no skill "nope".'; key C-u
-key '!ls /' Enter; refused '!command' "Not in pi-roam yet: !command"
+key '!ls /' Enter; refused '!command without its part' "Not run: Start pi-roam-tui with --extension"; key C-u
 has "Session name set"; [ $? = 1 ]; result $? "no false success line"
 key '/tree' Enter; see "tree drawn" "Session Tree"
 key Up Up Enter; refused "tree select without the plugin" "This Roam server has no tree plugin."
@@ -340,6 +340,25 @@ key 'not sent yet'; until_ok typed 'not sent yet'
 peer move; see "move by another client: the program ends" "EXIT 1"
 see "move by another client: it says why" "Another client moved the session. Start again."
 see "move by another client: the draft is in the print" "$PRINT"
+tm_end
+kill "$server"; wait "$server" 2>/dev/null; server=
+
+echo "== the command of the README: the terminal with all its parts"
+serve ext
+# As it is there, but for the address. Node 26 is already here.
+sed -n '/^mise x node@26 -- node tui/,/^```/p' ../../README.md | sed '/^```/d; s/^mise x node@26 -- //; s|wss://<server>/chord|"$URL"|' >"$work/readme"
+for part in ../../ext/terminal/*.ts; do grep -q '^export default' "$part" || continue; grep -qF "ext/terminal/${part##*/}" "$work/readme"; result $? "the README has the part ${part##*/}"; done
+until_ok tm new-session -d -s demo -x 110 -y 50 "sh -c 'set -a; . \"$CONN\"; TMPDIR=\"$work/tmp\"; cd ../..; . \"$work/readme\"'; echo EXIT \$?; exec cat"
+see "the list of sessions" "1"; key 1 Enter; see "its screen" "faux-1"
+key '/tod'; see "omp.ts is there" "→ todo"; key Escape; gone "its list closes" "→ todo"; key C-u; gone "the editor is empty again" "/tod"
+key '/cc' Enter; see "cc.ts is there" "No secrets."
+key '!echo HELLO-$((6*7)); pwd' Enter; see "!command runs" "HELLO-42"
+peer wait "HELLO-42"; result $? "its output is in the session"
+key '!echo START-$((6*7)); sleep 60' Enter; see "the output comes live" "START-42"
+key Escape; see "Esc stops the command" "(cancelled)"
+key 'what did I run?' Enter; see "the model answers" "ONE: the first answer."
+key '!!echo HIDDEN-$((6*7))' Enter; see "!!command runs" "HIDDEN-42"
+key '/quit' Enter; see "quit" "EXIT 0"; see "no model call" "local model calls = 0"
 tm_end
 kill "$server"; wait "$server" 2>/dev/null; server=
 

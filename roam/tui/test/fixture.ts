@@ -1,5 +1,5 @@
 // Roam's real server (test build, its own temp data) with a faux model and one session. No network.
-// As a program, for demo.sh: `fixture.ts [tree]` starts it without or with the tree plugin, writes the address and the tokens to the file CONN (mode 0600) and ends on SIGTERM.
+// As a program, for demo.sh: `fixture.ts [tree | ext]` starts it without or with 1 plugin, writes the address and the tokens to the file CONN (mode 0600) and ends on SIGTERM.
 // The terminal gets the address of a proxy: SIGUSR2 takes its network away and gives it back; after SIGHUP, its token is wrong;
 // after SIGALRM, the answers of the server do not come, until the next cut.
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -92,7 +92,7 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 export const requestsOf = ({ requests }: { requests: string }) => readFileSync(requests, "utf8").trim().split("\n");
 
 if (import.meta.main) {
-	const plugins = process.argv.includes("tree") ? [TREE] : [];
+	const plugins = process.argv.includes("tree") ? [TREE] : process.argv.includes("ext") ? [fileURLToPath(new URL("../../ext/", import.meta.url))] : [];
 	const script = [
 		...["ONE: the **first** answer.", "TWO: the second answer.", "THREE: the third answer.", slowTool],
 		...["FIVE: an answer after the stop.", slowTool, "SEVEN: the last answer.\n<next>run the tests</next>"],

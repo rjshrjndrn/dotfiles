@@ -13,21 +13,21 @@ You need [mise](https://mise.jdx.dev); it gets Node 26 for this folder only. A s
 ```
 make install
 export PI_ROAM_TOKEN=<your Roam token>
-mise x node@26 -- node tui/bin/pi-roam-tui.mjs --url wss://<server>/chord
+mise x node@26 -- node tui/bin/pi-roam-tui.mjs --url wss://<server>/chord \
+  --extension ext/terminal/omp.ts --extension ext/terminal/cc.ts --extension ext/terminal/shell.ts
 ```
-The program shows your sessions and asks for a number. `--session <id>` goes to it at once; the exit prints the id.
+The 3 parts need the plugin [ext](ext/README.md) on the server. The program shows your sessions and asks for a number. `--session <id>` goes to it at once; the exit prints the id.
 
 ## What works
 
 - The active branch, live, with the prompts and the chat of other people and the answers of the agent.
 - Enter sends. After an answer, the editor can show your likely next message in grey ([`prediction`](ext/README.md)): Tab or Right takes it. In a run, Enter steers, Alt+Enter queues and Esc stops the run on Roam. `/quit` closes only the terminal.
+- [`!command`](ext/README.md) runs a command where the agent works, not on this machine, and the model sees the output. `!!command`: the model does not. Esc stops it.
 - `/resume [words]` goes to another session (1 match: at once). `/new` makes one with the model and folder of this one; from a private session it is private. The run here goes on.
-- With the [plugin](tree/README.md): `/tree` shows all branches; a select stops a run and moves the session for all clients. Then pi's question "Summarize branch?" comes: see [the summary](tree/README.md#the-summary-of-the-branch-that-you-leave).
-  `/clone` copies what the model gets of this branch into a new session, `/fork` only up to a prompt. The old one stays as it is.
+- With the [plugin](tree/README.md): `/tree` shows all branches; a select stops a run and moves the session for all clients. Then pi's question "Summarize branch?" comes: see [the summary](tree/README.md#the-summary-of-the-branch-that-you-leave). `/clone` copies what the model gets of this branch into a new session, `/fork` only up to a prompt. The old one stays as it is.
 - A second plugin, [tla-gate](tla-gate/README.md): an agent can edit guarded code only after its TLA+ spec passes. It works without this terminal too.
 - The footer is live, but its folder is not real. `--pi-dir ~/.pi/agent` takes your keys and `hideThinkingBlock` from your own pi, and nothing else. `/model [words]` (Ctrl+L), `/thinking`, Shift+Tab, `/name` and `/compact` change the session for all people. With a removed model, use `/model` before `/new`, `/fork` or `/clone`.
-- `--extension <file>`, also more than 1 time, runs an extension of pi here. Tested: `footer.ts` and `tmux-attention.ts` of this repo. Another one is your risk: it can start programs and use the network. A model call through pi is blocked and counted.
-  pi-roam keeps its own editor, so `footer.ts` can miss the folder, branch, session name, tok/s and `@` search. tmux gets "running" and "done" for the runs of all people, and keeps its last state in a lost connection and after `kill -9`. pi's `tla-gate.ts` blocks nothing here: the tools run on Roam.
+- `--extension <file>`, also more than 1 time, runs an extension of pi here. Tested: `footer.ts` and `tmux-attention.ts` of this repo. Another one is your risk: it can start programs and use the network. A model call through pi is blocked and counted. pi-roam keeps its own editor, so `footer.ts` can miss the folder, branch, session name, tok/s and `@` search. tmux gets "running" and "done" for the runs of all people, and keeps its last state in a lost connection and after `kill -9`. pi's `tla-gate.ts` blocks nothing here: the tools run on Roam.
   A text that an extension sends goes to Roam as your prompt, but not while the session changes or without a connection. Its own messages, entries and pictures do not go.
 - `/` lists the commands. `@` lists the files and skills of the agent, never files of this machine: the model gets the text of a name that you select. A name that you type or change is plain words. `/skill:name` sends a skill. Other actions show "Not in pi-roam yet", or the right that you do not have. Send chat messages on the web page.
 - Ctrl+V pastes an image (max 20 MB, 4 in a message). It goes to Roam at once, and the text gets `@image 1`. Enter before Roam has it: a notice; the next Enter sends the text without it. The clipboard is of the machine that runs this program, so over ssh it is not yours.
