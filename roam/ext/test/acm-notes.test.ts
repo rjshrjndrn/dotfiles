@@ -12,17 +12,19 @@ import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
 // biome-ignore-start lint/suspicious/noExplicitAny: Roam's values as plain data
 type Client = Pick<Awaited<ReturnType<typeof open>>, "say" | "results">;
 type Args = Record<string, unknown>;
+const BRIEFING = "roamtui.ext.acm.briefing";
 const LIB = "pi/.pi/agent/acm-lib";
 
 // Until slice 1 is merged: a port that shows the notes as `view` will do.
 const SHOW = `import { GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
-import { BRIEFING, notes } from "./acm-notes.ts";
+import { notes } from "./acm-notes.ts";
+import { KIND } from "./acm-view.ts";
 export function show(name: string, self: any) {
 	const { tools, freeze } = notes(self);
 	const beforeRequest = async ({ messages }: any, api: any, context: any) => {
 		const found: any[] = [];
 		for (let page = await api.entries({}, 100, undefined, context); ; page = await api.entries({}, 100, page.next, context)) {
-			found.push(...page.items.filter(({ kind }: any) => kind === BRIEFING));
+			found.push(...page.items.filter(({ kind }: any) => kind === \`\${KIND}briefing\`));
 			if (page.next === undefined) break;
 		}
 		const text = found.sort((a, b) => a.id - b.id)[0]?.data.text ?? (await freeze(api, context));
@@ -43,7 +45,7 @@ function plugin(t: TestContext, change = (source: string) => source) {
 		return before !== after;
 	};
 	writeFileSync(join(copy.plugin, "src/show.ts"), SHOW);
-	assert.ok(put("worker.ts", (text) => `import { show } from "./src/show.ts";\n${text.replace("\t\t\tsec,\n", '\t\t\t"acm-notes": (name) => show(name, self) as never,\n\t\t\tsec,\n')}`));
+	assert.ok(put("worker.ts", (text) => `import { show } from "./src/show.ts";\n${text.replace("acm(name),", "show(name, self) as never,")}`));
 	if (existsSync(join(copy.plugin, "src/acm-notes.ts"))) put("src/acm-notes.ts", change);
 	return copy.plugin;
 }
@@ -185,6 +187,35 @@ test("acm notes: the garbage is counted first, and then deleted", async (t) => {
 	assert.doesNotMatch(await briefing(), /Goes/);
 });
 
+test("acm notes: the garbage never has a note without ttlDays", async (t) => {
+	const root = repo(t);
+	const gone = join(root, "gone");
+	mkdirSync(gone);
+	const words = Array.from({ length: 20 }, (_, at) => `w${at}`).join(" ");
+	writeFileSync(join(root, "a.c"), ""); // it is on the main branch, so only its event can go
+	const bridge = new ProjectMemoryBridge({});
+	bridge.setWorktreeRoot(gone);
+	await bridge.onSessionStart({ sessionId: "a dead session", cwd: gone, gitRoot: root });
+	await bridge.saveUserNote("Of the dead session.");
+	await bridge.saveUserNote("Its time is over.", [], 0);
+	const edited = { toolName: "edit", toolCallId: "call-1", input: { path: join(gone, "a.c") }, isError: false };
+	await bridge.onTurnEnd({ turnIndex: 1, message: "I edit a.c.", toolResults: [edited] });
+	assert.equal((await bridge.queryByFile("a.c")).length, 1);
+	await bridge.onSessionShutdown();
+	rmSync(gone, { recursive: true });
+	await pi(root, async (bridge) => {
+		await bridge.saveUserNote(`${words} port 8080`);
+		await bridge.saveUserNote(`${words} port 9090`);
+	});
+	const x = await start(t);
+	const { answer } = await x.call(await x.session(root), "acm_collect_garbage", { apply: true });
+	assert.match(answer, /stale sessions 1, .*duplicates 0, expired notes 1,/);
+	const [note] = (await x.call(await x.session(root), "acm_forget", { query: "x" })).notes;
+	for (const kept of [/Of the dead session\./, /port 8080/, /port 9090/]) assert.match(note, kept);
+	assert.doesNotMatch(note, /time is over/);
+	assert.deepEqual(await pi(root, (bridge) => bridge.queryByFile("a.c")), []);
+});
+
 test("acm notes: without a git repo or on another machine there are none, with the reason", async (t) => {
 	const tools: [string, Args][] = [["acm_save_memory", { note: "x" }], ["acm_forget", { query: "x" }], ["acm_collect_garbage", {}]];
 	const outside = realpathSync(mkdtempSync(join(tmpdir(), "acm-notes-none-")));
@@ -225,7 +256,7 @@ const late = plugin("roamtui.late");
 export default defineFacet((host) => contribute(host, late.id("late"), (self) => {
 	const harness = self.registry(SessionHarness);
 	const beforeRequest = async (_request: unknown, api: any, context: any) => {
-		const entry = { kind: "roamtui.ext.acm.briefing", data: { text: "A second one." } };
+		const entry = { kind: "${BRIEFING}", data: { text: "A second one." } };
 		await (await (harness.value as any).durable.conversation(api.conversationId, context)).submit({ type: "write", entry }, context);
 		return undefined;
 	};
@@ -236,7 +267,7 @@ export default defineFacet((host) => contribute(host, late.id("late"), (self) =>
 	const x = await start(t, { plugins: [plugin(t), join(late, "late/")] });
 	const a = await x.session(root);
 	const { notes } = await x.call(a, "acm_forget", { query: "x" });
-	const kinds = (await a.history()).map(({ kind, data }) => (kind === "roamtui.ext.acm.briefing" ? data.text : kind));
+	const kinds = (await a.history()).map(({ kind, data }) => (kind === BRIEFING ? data.text : kind));
 	assert.deepEqual(kinds.filter((kind) => /oldest|second/.test(kind)).map((text) => /oldest|second/.exec(text)?.[0]), ["oldest", "second", "second"]);
 	for (const note of notes) assert.match(note, /The oldest/);
 });

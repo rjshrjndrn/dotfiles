@@ -5,12 +5,11 @@ import { type HookApi, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import type * as Git from "../../../pi/.pi/agent/acm-lib/git-root.ts";
 import type * as Memory from "../../../pi/.pi/agent/acm-lib/project-memory-bridge.ts";
-import { extPlugin } from "../plugin.ts";
+import { KIND } from "./acm-view.ts";
 import { library, tell } from "./user.ts";
 
 type Api = Pick<HookApi, "conversationId">;
 type Args = { note: string; files?: string[]; ttlDays?: number; query?: string; ids?: string[]; confirm?: boolean; apply?: boolean; maxAgeDays?: number };
-export const BRIEFING = `${extPlugin.id("acm")}.briefing`;
 const OPEN_MS = 1000;
 const LISTED = 20;
 
@@ -92,7 +91,7 @@ export function notes(self: Pick<StoreSelf, "registry">) {
 	/** Writes the notes of now as an entry, so that a later note does not change the requests of this conversation. */
 	async function freeze(api: Api, context: Context) {
 		const text = await use(api, context, (found) => found.formatSessionBriefing(), () => "").catch((error) => (tell("acm", error), ""));
-		await (await harness.value?.durable.conversation(api.conversationId, context))?.submit({ type: "write", entry: { kind: BRIEFING, data: { text } } }, context);
+		await (await harness.value?.durable.conversation(api.conversationId, context))?.submit({ type: "write", entry: { kind: `${KIND}briefing`, data: { text } } }, context);
 		return text;
 	}
 	return { tools, freeze };
