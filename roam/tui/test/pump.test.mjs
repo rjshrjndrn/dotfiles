@@ -32,9 +32,8 @@ test("pump: a prompt and its answer", () => {
 	]);
 	assert.equal(pump.running, false);
 });
+const chat = (id) => ({ id, kind: "pi.sessions.chat", data: { author: { kind: "person", person: "p", name: "Ann" }, said: "hi", mentions: [], sentAt: 1 } });
 test("pump: a chat message starts no run, and does not end one", () => {
-	const data = { author: { kind: "person", person: "p", name: "Ann" }, said: "hi", mentions: [], sentAt: 1 };
-	const chat = (id) => ({ id, kind: "pi.sessions.chat", data });
 	const pump = new Pump([]);
 	assert.deepEqual(words(pump.read(view([chat(1)]))), ["roam_chat custom"]);
 	assert.equal(pump.running, false);
@@ -57,6 +56,16 @@ test("pump: a !command of a person starts no run", () => {
 	const pump = new Pump([]);
 	assert.deepEqual(words(pump.read(view([shell(1)]))), ["roam_chat bashExecution"]);
 	assert.equal(pump.running, false);
+});
+test("pump: a chat message, a !command and the summary of a branch in 1 view: no run starts, and none ends", () => {
+	const summary = (id) => ({ id, kind: "roamtui.tree.summary", data: { id: "q", summary: "S" }, model: user(id, "for the model").model });
+	const all = ["roam_chat custom", "roam_chat bashExecution", "roam_chat branchSummary"];
+	const pump = new Pump([]);
+	const first = [chat(1), shell(2), summary(3)];
+	assert.deepEqual([words(pump.read(view(first))), pump.running], [all, false]);
+	pump.read(view([...first, user(4, "q")], RUN));
+	const next = [...first, user(4, "q"), chat(5), shell(6), summary(7)];
+	assert.deepEqual([words(pump.read(view(next, RUN))), pump.running], [all, true]);
 });
 test("pump: a !command that waits in the queue is not the summary of a compaction", () => {
 	const pump = new Pump([]);

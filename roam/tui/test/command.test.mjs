@@ -198,6 +198,26 @@ test("Esc just after the end of a !command does not cancel the summary of a bran
 	s.editor.onEscape();
 	await until("the end", () => s.count(CANCELLED) === 1);
 });
+test("a summary of a branch and a !command of another terminal: 1 row each, live and after a new attach", async (t) => {
+	const s = await tree(t, () => "Summarize", { plugins: [TREE, EXT], files: { "a.txt": "a" } });
+	const context = () => s.sessionManager.buildSessionContext().messages.map(({ role }) => role);
+	await until("the summary", () => context().includes("branchSummary"));
+	const link = await attach(s.roam);
+	const other = await openTerminal(link, [], [PART]);
+	t.after(async () => (link.close(), await other.close()));
+	const command = "echo X";
+	const { operations } = await other.session.extensionRunner.emitUserBash({ type: "user_bash", command, excludeFromContext: false, cwd: "" });
+	await other.session.executeBash(command, undefined, { operations });
+	await until("the command", () => context().includes("bashExecution"));
+	const rows = s.events.filter(({ type }) => ["message_start", "agent_start"].includes(type)).map(({ type, message }) => message?.customType ?? type);
+	assert.deepEqual(rows, ["branch", "command"]);
+	const all = ["user", "assistant", "branchSummary", "bashExecution"];
+	assert.deepEqual([context(), s.session.isStreaming], [all, false]);
+	s.proxy.cut();
+	await s.again();
+	assert.deepEqual(context(), all);
+	assert.deepEqual(s.session.messages.map(({ role }) => role), all);
+});
 test("a !command during the call for a summary: its entry is a new message, so no summary comes", async (t) => {
 	const s = await tree(t, () => "Summarize", { ms: 4000, plugins: [TREE, EXT], files: { "a.txt": "a" } });
 	const { operations } = await s.session.extensionRunner.emitUserBash({ type: "user_bash", command: "echo X", excludeFromContext: false, cwd: "" });
