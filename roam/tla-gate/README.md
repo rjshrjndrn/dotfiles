@@ -71,7 +71,8 @@ A glob skips them: `src/**` does not guard `src/.b.ts` or `src/.x/a.ts`. Write t
 - a person: an upload on the web page, a terminal pane, a move of the session to another folder during an edit
 - another session, a pi or an editor on the same folder
 - a spec file that is a link, a hard link to guarded code, and a folder link to outside of the repo
-- a new git repo, or a valid `.git` file, in a guarded folder: the search for the config stops there
+- a new git repo, or a valid `.git` file, in a guarded folder: the search for the config stops there, so the code below it
+  is free. An agent can write such a file
 
 After a `kill -9` of a worker, its model check can stay. `pkill everystate` ends all checks of the machine.
 
