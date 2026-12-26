@@ -63,17 +63,17 @@ export function notes(self: Pick<StoreSelf, "registry">) {
 		),
 		tool(
 			"acm_forget",
-			"Delete entries of the project notes: by `ids`, or each entry with 1 of the words in `query`. Without `confirm` it only lists them.",
+			"Delete entries of the project notes, by `ids` with `confirm`. A `query` only lists the entries that have 1 of its words, with their ids.",
 			{ properties: { query: { type: "string" }, ids: { type: "array", items: { type: "string" } }, confirm: { type: "boolean" } } },
 			async (store, { query, ids, confirm }) => {
 				if (!query && !ids?.length) return "Give a query or ids.";
+				if (confirm && ids?.length) return `Deleted: ${await store.deleteEvents(ids)} of ${ids.length}.`;
 				const matches = ids?.length ? [] : await store.searchProjectMemory(query as string);
-				const lines = matches.map(({ id, eventType, summary, keyTerms }) => ({ id, line: `${id} | ${eventType} | ${(summary || keyTerms).slice(0, 80)}` }));
-				const found = ids?.length ? ids.map((id) => ({ id, line: id })) : lines;
+				const lines = matches.map(({ id, eventType, summary, keyTerms }) => `${id} | ${eventType} | ${(summary || keyTerms).slice(0, 80)}`);
+				const found = ids?.length ? ids : lines;
 				if (found.length === 0) return "No match.";
-				if (confirm) return `Deleted: ${await store.deleteEvents(found.map(({ id }) => id))} of ${found.length}.`;
 				const more = found.length > LISTED ? [`and ${found.length - LISTED} more`] : [];
-				return [`Nothing is deleted yet. With confirm: true, these ${found.length} go:`, ...found.slice(0, LISTED).map(({ line }) => `- ${line}`), ...more].join("\n");
+				return [`Nothing is deleted. Delete with ids and confirm: true. These ${found.length} match:`, ...found.slice(0, LISTED).map((line) => `- ${line}`), ...more].join("\n");
 			},
 		),
 		tool(

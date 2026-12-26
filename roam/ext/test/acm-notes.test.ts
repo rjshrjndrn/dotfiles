@@ -146,7 +146,7 @@ test("acm notes: a session that starts without notes stays without them", async 
 	assert.equal(new Set([...notes, ...(await x.call(a, "acm_forget", { query: "8080" })).notes]).size, 1);
 });
 
-test("acm notes: forget lists first, and then deletes", async (t) => {
+test("acm notes: forget lists for a query, and deletes only ids", async (t) => {
 	const root = repo(t);
 	await pi(root, async (bridge) => {
 		for (const note of ["Alpha is old.", "Beta is new.", "Gamma"]) {
@@ -157,19 +157,19 @@ test("acm notes: forget lists first, and then deletes", async (t) => {
 	const x = await start(t);
 	const a = await x.session(root);
 	const listed = (await x.call(a, "acm_forget", { query: "alpha beta" })).answer;
-	const [, beta, alpha] = /^\[acm\] Nothing is deleted yet\. With confirm: true, these 2 go:\n- (\S+) \| user_note \| Beta is new\.\n- (\S+) \| user_note \| Alpha is old\.\s*$/.exec(listed) ?? assert.fail(listed);
-	assert.match((await x.call(a, "acm_forget", { ids: [alpha] })).answer, new RegExp(`these 1 go:\n- ${alpha}\\s*$`));
+	const [, beta, alpha] = /^\[acm\] Nothing is deleted\. Delete with ids and confirm: true\. These 2 match:\n- (\S+) \| user_note \| Beta is new\.\n- (\S+) \| user_note \| Alpha is old\.\s*$/.exec(listed) ?? assert.fail(listed);
+	assert.equal((await x.call(a, "acm_forget", { query: "alpha beta", confirm: true })).answer, listed);
+	assert.match((await x.call(a, "acm_forget", { ids: [alpha] })).answer, new RegExp(`These 1 match:\n- ${alpha}\\s*$`));
 	const all = async () => (await pi(root, (bridge) => bridge.searchProjectMemory("a"))).map(({ summary }) => summary).sort();
 	assert.deepEqual(await all(), ["Alpha is old.", "Beta is new.", "Gamma"]);
 	assert.equal((await x.call(a, "acm_forget", { ids: [alpha, "no-such-id"], confirm: true })).answer.trim(), "[acm] Deleted: 1 of 2.");
-	assert.equal((await x.call(a, "acm_forget", { query: "beta", confirm: true })).answer.trim(), "[acm] Deleted: 1 of 1.");
+	assert.equal((await x.call(a, "acm_forget", { query: "gamma", ids: [beta], confirm: true })).answer.trim(), "[acm] Deleted: 1 of 1.");
 	assert.deepEqual(await all(), ["Gamma"]);
 	assert.equal((await x.call(a, "acm_forget", { query: "beta", confirm: true })).answer.trim(), "[acm] No match.");
 	assert.equal((await x.call(a, "acm_forget", { confirm: true })).answer.trim(), "[acm] Give a query or ids.");
 	const [note] = (await x.call(await x.session(root), "acm_forget", { query: "beta" })).notes;
 	assert.match(note, /Gamma/);
 	assert.doesNotMatch(note, /Alpha|Beta/);
-	assert.ok(beta);
 });
 
 test("acm notes: the garbage is counted first, and then deleted", async (t) => {
