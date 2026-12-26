@@ -22,6 +22,8 @@ export class BranchSummary {
 	#screen;
 	#next = Promise.withResolvers();
 	#call;
+	/** The box of the last own prompt, until a summary comes: its text is there for the next question. */
+	#own;
 	#user;
 	constructor({ ui, notice }) {
 		this.#user = { ui, notice };
@@ -38,18 +40,25 @@ export class BranchSummary {
 	/** The end comes from the call itself. */
 	cancel = () => this.#screen.link.summary.cancel({ id: this.#call.id });
 
-	/** `question`: the `id` of the move, its branch `to`, and the entry `at` its end. `text`: an own prompt that Roam refused. */
-	async ask(question, text) {
+	/** `question`: the `id` of the move, its branch `to`, and the entry `at` its end. `box`: that of an own prompt that Roam refused. */
+	async ask(question, box) {
 		this.asked = this.#screen.agent;
-		const words = await this.#answer(question, text && this.#box(text));
-		this.asked = undefined;
+		let words;
+		try {
+			words = await this.#answer(question, box);
+		} catch (error) {
+			this.#user.notice(none(error.message));
+		} finally {
+			this.asked = undefined;
+		}
 		if (words === undefined) return;
 		const call = (this.#call = { ...question, session: this.#screen.link.session });
 		this.#user.notice(GOES);
 		const { done, why, refused } = await this.#end(call, words);
 		if (this.#call === call) this.#call = undefined;
-		if (!done) this.#user.notice(why);
-		if (refused && words) await this.ask(question, words);
+		if (done) this.#own = undefined;
+		else this.#user.notice(why);
+		if (refused && words) await this.ask(question, this.#own);
 	}
 	/**
 	 * What pi asks, in its words. The own prompt, "" without one, or undefined for no summary. A new attach closes pi's
@@ -69,8 +78,10 @@ export class BranchSummary {
 			if (!why && words !== undefined) return words;
 			const said = await (why ? next : Promise.race([next, box ? box() : this.#user.ui().select("Summarize branch?", [NO, YES, OWN])]));
 			if (said === AGAIN) continue;
-			if (box ? said === undefined : said === OWN) box = box ? undefined : this.#box();
-			else if (box || said === YES) words = box ? said : "";
+			if (box && said === undefined) box = this.#own = undefined;
+			else if (box) this.#own = this.#box((words = said));
+			else if (said === OWN) box = this.#own ??= this.#box();
+			else if (said === YES) words = "";
 			else return;
 		}
 	}

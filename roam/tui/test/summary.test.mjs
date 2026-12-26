@@ -64,9 +64,9 @@ test("no and Esc: no call and no notice", async (t) => {
 });
 test("an own prompt; Esc in it goes back to the question", async (t) => {
 	const s = await open(t);
-	const texts = [undefined, "only the names"];
+	const texts = [(box) => void box.handleInput("not this"), () => "only the names"];
 	s.answer = "Summarize with custom prompt";
-	s.user.write = () => texts.shift();
+	s.user.write = (box) => texts.shift()(box);
 	await s.go();
 	await s.comes();
 	const box = { title: "Custom summarization instructions" };
@@ -178,6 +178,56 @@ async function again(s, answer) {
 	s.answer = answer;
 	await s.go();
 }
+/** The next question: its text box has the text of the one before. */
+async function boxAgain(s, more, whole) {
+	s.user.write = () => more;
+	await again(s, "Summarize with custom prompt");
+	await s.comes();
+	assert.ok(s.roam.summaries().at(-1).text.endsWith(`Additional focus: ${whole}`));
+	// A summary came, so the text is gone.
+	await again(s, "Summarize with custom prompt");
+	await s.calls(2);
+	assert.ok(s.roam.summaries()[1].text.endsWith(`Additional focus: ${more}`));
+}
+for (const [when, write] of [
+	["typed", (box) => void box.handleInput("only ") ?? never()],
+	["sent in the cut", (_box, sent) => sent.promise],
+])
+	test(`Roam stopped the session in the cut: an own prompt, ${when}, is in the next box`, async (t) => {
+		const s = await open(t, { alone: true });
+		const sent = Promise.withResolvers();
+		s.answer = "Summarize with custom prompt";
+		s.user.write = (box) => write(box, sent);
+		await s.go();
+		await until("the box", () => s.lists.length === 2);
+		await cut(s, async () => {
+			sent.resolve("only ");
+			await pause(1500);
+		});
+		await until("the notice", () => s.count(FORGOT) === 1);
+		await boxAgain(s, "names", when === "typed" ? "only names" : "onlynames");
+	});
+test("no call was made: the own prompt is in the next box", async (t) => {
+	const s = await open(t);
+	const { start } = s.live.link.summary;
+	s.live.link.summary.start = async () => Promise.reject(new Error("lost"));
+	s.answer = "Summarize with custom prompt";
+	s.user.write = () => "only";
+	await s.go();
+	await until("the notice", () => s.notices.length === 2);
+	s.live.link.summary.start = start;
+	await boxAgain(s, "names", "onlynames");
+});
+test("an error in the question: 1 notice, and the session can change again", async (t) => {
+	const s = await open(t);
+	s.user.choose = () => {
+		throw new Error("no screen");
+	};
+	await s.go();
+	await until("the notice", () => s.count(none("no screen")) === 1);
+	await s.enter("/new");
+	assert.notEqual(s.at(), s.roam.session);
+});
 for (const [answer, calls] of [["Summarize", 1], ["No summary", 0]])
 	test(`"${answer}" in the cut counts: no second question`, async (t) => {
 		const s = await open(t);

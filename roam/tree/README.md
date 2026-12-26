@@ -19,6 +19,7 @@ the call with the model and the key of the branch that you go to.
 - **After a lost connection,** a question without an answer comes again. It does not come if another client moved the
   session, if the server has no plugin now, or if Roam does not know the question: a notice tells it. Roam forgets it 5
   minutes after the last client left, or at a restart. Then go back to that branch in `/tree`, and select again.
+- **Your own prompt** is in the next text box until a summary comes. Esc in the box deletes it.
 - **Esc** cancels the call, if no run is active. At the last moment, Esc can be too late, and the summary comes.
 - **A long branch:** only its newest part goes to the model, as much as the model can take.
 - **No size limit:** a very long summary goes to the model as it is, as in pi.
