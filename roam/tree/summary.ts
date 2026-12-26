@@ -162,8 +162,7 @@ export class Summaries {
 		const now = this.#now;
 		if (now?.question.id !== id) return UNKNOWN;
 		Object.assign(now, { instructions });
-		now.end ??= this.#run(now.question, durable, context);
-		return now.end;
+		return (now.end ??= this.#run(now.question, durable, context));
 	}
 	async #run({ id, to }: Question, durable: Harness, context: Context): Promise<End> {
 		// In the background, the call is no run: a send does not wait for it, and a Stop does not end it.

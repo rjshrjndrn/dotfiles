@@ -90,10 +90,9 @@ export function actions({ link, agent, notice, ui, later, unconfirmed, go, befor
 	/** Esc: true if it was for a compaction or a summary. */
 	const interrupt = () => {
 		const task = agent.compaction;
-		const isSummary = task === undefined && !agent.state.isStreaming && summary.open;
-		if (isSummary) void cancelSummary();
-		else if (task !== undefined) void cancel(task);
-		return isSummary || task !== undefined;
+		const does = task !== undefined ? cancel : !agent.state.isStreaming && summary.open && cancelSummary;
+		if (does) void does(task);
+		return Boolean(does);
 	};
 	const rename = configure("rename this session", (words) => agent.orFail(link.rename(line(words))), () => link.mayRename());
 	/** For a call that goes to another session. The run here goes on. */

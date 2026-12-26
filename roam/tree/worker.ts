@@ -56,10 +56,8 @@ export default defineFacet((host) => {
 	contribute(host, treePlugin.id("summaries"), (self) => {
 		self.contribute(HarnessPlugins, [summaries.extension]);
 		// After a new load of the plugin, the calls of the old one add nothing.
-		self.open(
-			async () => summaries,
-			() => void summaries.moved(undefined),
-		);
+		const close = () => void summaries.moved(undefined);
+		self.open(async () => summaries, close);
 	});
 	host.serve(Branches, (_params, self) => {
 		const harness = self.registry(SessionHarness);
@@ -154,10 +152,7 @@ export default defineFacet((host) => {
 				// Not with `ctx` for the call: the end of the caller's link must not end it.
 				start: async (question, ctx) => summaries.start(question, await durable(ctx), BACKGROUND_CONTEXT),
 				ended: async ({ id, to, at }, ctx) => summaries.ended({ id, to: conversationId(to), at: at as never }, await durable(ctx), ctx),
-				cancel: async ({ id }) => {
-					summaries.cancel(id);
-					return null;
-				},
+				cancel: async ({ id }) => summaries.cancel(id),
 			};
 		},
 		{ admit: admitBySessionAccess(Summary) },
