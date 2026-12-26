@@ -2,7 +2,8 @@
 import net from "node:net";
 
 export async function startProxy(url) {
-	const { port, hostname } = new URL(url);
+	let { port, hostname } = new URL(url);
+	let token;
 	const pairs = new Set();
 	const proxy = {
 		/** Bytes to the server and from it pass. If not, they are lost, and so is a close: a frozen network. */
@@ -15,6 +16,11 @@ export async function startProxy(url) {
 		login: false,
 		/** The number of connections that got through to the server. */
 		opened: 0,
+		/** The server is there now, with another token. */
+		moved(to) {
+			({ port, hostname } = new URL(to.url));
+			token = to.token;
+		},
 		cut() {
 			for (const end of pairs) end.destroy();
 			pairs.clear();
@@ -40,6 +46,7 @@ export async function startProxy(url) {
 				return client.end(`HTTP/1.1 ${answer}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
 			}
 			head = head.replace(/^Host: .*$/im, `Host: ${hostname}:${port}`);
+			if (token) head = head.replace(/Bearer \S+/, `Bearer ${token}`);
 			if (proxy.expired) head = head.replace(/Bearer \S+/, "Bearer expired");
 			roam.write(Buffer.from(head, "latin1"));
 		});

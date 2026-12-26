@@ -45,7 +45,7 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	summary({});
 	/** The calls for a branch summary until now: `{ pid, model, cacheRetention, reasoning, system, text }`. */
 	const summaries = () => (existsSync(`${answers}.calls`) ? readFileSync(`${answers}.calls`, "utf8").trim().split("\n").map((call) => JSON.parse(call)) : []);
-	const server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER, ...plugins], ...(idleMs && { idleMs }) }, context);
+	let server = await testServer({ plugins: [slowplug, TEST_MODEL_PROVIDER, ...plugins], ...(idleMs && { idleMs }) }, context);
 	const owner = await machineOwner(server, context);
 	const { pi, model, session } = await server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -94,7 +94,12 @@ export async function startRoam(script?: Parameters<typeof testModelProvider>[1]
 	/** Puts the changed code of a plugin in the server and in each worker that runs. */
 	const apply = () => server.apply(context);
 	const close = () => server.close(context).then(() => rmSync(folder, { recursive: true }));
-	return { url, dataDir: server.dataDir, token: server.token(owner), tokenOf, blind, make, remove, guest, page, pi, model, session, requests, summary, summaries, asServer, apply, close };
+	/** Stops the server and starts it again on the same data. It gives the new address and token of the owner. */
+	const restart = async () => {
+		server = await server.restart(context);
+		return { url: `ws://127.0.0.1:${server.port}/chord`, token: server.token(owner) };
+	};
+	return { url, restart, dataDir: server.dataDir, token: server.token(owner), tokenOf, blind, make, remove, guest, page, pi, model, session, requests, summary, summaries, asServer, apply, close };
 }
 
 /** The messages of each model request as JSON, one text for each request. */
