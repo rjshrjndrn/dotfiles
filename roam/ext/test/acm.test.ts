@@ -484,6 +484,13 @@ test("acm_pin: only entries with a message on this branch; an unknown id is name
 	}
 });
 
+test("acm: the direct tools are for the model only", () => {
+	const tools = port({ cacheTools: [], cacheMinChars: 10, previewChars: 4 }).tools as unknown as { name: string; direct?: boolean; callers?: string[]; description: string }[];
+	const direct = tools.filter((tool) => tool.direct);
+	assert.deepEqual(direct.map(({ name, callers }) => [name, callers]).sort(), ["acm_map", "acm_pin", "acm_recall", "acm_slide"].map((name) => [name, ["model"]]));
+	assert.ok(tools.find(({ name }) => name === "acm_slide")?.description.endsWith("Keeps the rounds that are in both windows: the last 30 minutes and the last 10 questions of the user. Smaller numbers remove more."));
+});
+
 test("acm_map and acm_pin: only the model can call them, no script", async () => {
 	const code = `const said = [];
 for (const [name, args] of [["acm_map", {}], ["acm_pin", { ids: [${FIRST}], action: "pin" }]]) {

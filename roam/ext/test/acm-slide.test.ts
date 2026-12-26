@@ -164,6 +164,10 @@ test("view: a request that has no slide entry for a requested slide tells it", (
 	assert.equal(last(REQUESTED, [slide(4, 2, "other")]), DROPPED);
 	assert.equal(last(REQUESTED, [], "read"), REQUESTED);
 	for (const text of ["[acm] Slide refused. Call acm_map first.", "[acm] Nothing to slide with these numbers."]) assert.equal(last(text), text);
+	const harness = { type: "text", text: "<harness>\nexit 3\n</harness>" };
+	const two = result(3, 0, "c2-0", "", "acm_slide").model?.[0] as Message;
+	const shown = view([{ ...two, content: [{ type: "text", text: REQUESTED }, harness] } as Message], fold([]))[0].message;
+	assert.deepEqual(shown.content, [{ type: "text", text: DROPPED }, harness], "the text of Roam stays");
 });
 
 /**

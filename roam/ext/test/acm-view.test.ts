@@ -168,6 +168,11 @@ test("view: each message has the id of its own entry", () => {
 	assert.deepEqual(ids([user(1, "q"), result(1, "x", "Tool result unavailable")]), [20, undefined], "a result that Roam made for the request");
 });
 
+test("view: 2 results of 1 call id have the id of their own time", () => {
+	const [first, second] = [result(1, "c", "one"), result(2, "c", "two")];
+	assert.deepEqual([first, second].map((one) => view([one], stateOf([entry(3, first), entry(4, second)]))[0].id), [3, 4]);
+});
+
 test("view: the note, the pins in id order, then the rest; a pin shows 1 time", () => {
 	const history = [
 		...[entry(2, user(2, "first")), entry(4, user(4, "second")), entry(6, user(6, "third")), entry(8, user(8, "last"))],
