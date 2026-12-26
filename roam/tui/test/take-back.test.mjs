@@ -312,33 +312,46 @@ test("a warned text that another client took from Roam's list: the warning stays
 	assert.deepEqual([backs, ended], [["one"], []]);
 });
 
-test("Alt+Up on a frozen link, a new attach, then Esc: the text comes 1 time, and the agent gets it 1 time", async (t) => {
-	const s = await open(t, [["one"]]);
-	s.proxy.up = false; // the call never gets to Roam
-	void s.up();
-	await new Promise((r) => setTimeout(r, 100));
-	s.proxy.cut();
-	await s.again();
-	await until("the run on the new screen", () => s.session.isStreaming);
-	await until("the end of the call", () => s.count(UNKNOWN(1)) === 1);
-	const { take } = s.main();
-	let taken;
-	s.main().take = (item) => (taken = take(item));
-	await s.session.abort();
-	await until("the late list", () => s.count(STILL("one")) === 1);
-	assert.equal(await taken, true);
-	await new Promise(setImmediate);
-	let left;
-	await s.peer.branch(s.peer.main()).onReturned((items) => (left = items.length));
-	await until("no text on Roam", () => left === 0);
-	assert.deepEqual([s.typed(), s.count(DOUBT)], ["one\n\ndraft", 1]);
-	assert.deepEqual(s.notices.filter((text) => text.startsWith("Roam holds")), []);
-	await s.up();
-	assert.deepEqual([s.typed(), s.count(NONE)], ["one\n\ndraft", 1]);
-	s.type("");
-	await s.enter("one\n\ndraft"); // no doubt any more: the first Enter sends it
-	assert.deepEqual([await s.onRoam(), s.typed()], [["slow", "one\n\ndraft"], ""], s.notices.join("\n"));
-});
+for (const late of ["onReturned", "onView"])
+	test(`Alt+Up on a frozen link, a new attach, then Esc, and ${late} is late: the text comes 1 time, and the agent gets it 1 time`, async (t) => {
+		let news = 0;
+		const opened = (link) => {
+			news = 0;
+			const { branch } = link;
+			link.branch = (key) => {
+				const own = branch(key);
+				if (own.tested) return own;
+				const listen = own[late];
+				return Object.assign(own, { tested: true, [late]: (on) => listen((list) => setTimeout(() => (news++, on(list)), 300)) });
+			};
+		};
+		const s = await open(t, [["one"]], { opened });
+		s.proxy.up = false; // the call never gets to Roam
+		void s.up();
+		await new Promise((r) => setTimeout(r, 100));
+		s.proxy.cut();
+		await s.again();
+		await until("the run on the new screen", () => s.session.isStreaming);
+		await until("the end of the call", () => s.count(UNKNOWN(1)) === 1);
+		await until("the first list", () => news > 0);
+		const { take } = s.main();
+		let taken;
+		s.main().take = (item) => (taken = take(item));
+		await s.session.abort();
+		const HOLDS = "Roam holds 1 withdrawn messages. Alt+Up takes them back.";
+		const isWarned = late === "onReturned"; // for a moment, no list of Roam has the text
+		await until("the late news", () => s.count(isWarned ? STILL("one") : HOLDS) === 1);
+		if (isWarned) assert.deepEqual([s.typed(), await taken], ["one\n\ndraft", true]);
+		let left;
+		await s.peer.branch(s.peer.main()).onReturned((items) => (left = items.length));
+		if (isWarned) await until("no text on Roam", () => left === 0);
+		await s.up();
+		await until("no text on Roam", () => left === 0);
+		assert.deepEqual([s.typed(), s.count(DOUBT), s.count(HOLDS)], ["one\n\ndraft", isWarned ? 1 : 0, isWarned ? 0 : 1]);
+		s.type("");
+		await s.enter("one\n\ndraft"); // no doubt any more: the first Enter sends it
+		assert.deepEqual([await s.onRoam(), s.typed()], [["slow", "one\n\ndraft"], ""], s.notices.join("\n"));
+	});
 
 test("the doubt of a text that he sent already does not end the warning of the next one", async (t) => {
 	const lists = [];
@@ -379,9 +392,11 @@ test("1 answer comes and 1 is lost with the connection: the new screen tells bot
 	const s = await open(t, [["one"], ["two"]]);
 	const { withdraw } = s.main();
 	const [first] = s.queue();
-	s.main().withdraw = (item) => (item === first.id ? withdraw(item) : new Promise(() => {}));
+	let answer;
+	s.main().withdraw = (item) => (item === first.id ? (answer = withdraw(item)) : new Promise(() => {}));
 	const taking = s.up();
-	await until("the first", () => s.inbox() === 1);
+	await until("the call", () => answer);
+	assert.equal(await answer, "withdrawn");
 	s.proxy.cut();
 	await taking;
 	await s.again();
