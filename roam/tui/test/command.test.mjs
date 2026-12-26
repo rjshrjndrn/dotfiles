@@ -90,6 +90,13 @@ test("!command: 1 at a time, on the branch after a move, and not after the end o
 	await assert.rejects(run("four"));
 	assert.equal(ran.length, 2);
 });
+test("!command: the live text has no control codes, also from a Roam that sends them", async (t) => {
+	const s = await open(t, []);
+	const seen = [];
+	const exec = async (_command, _cwd, { onData }) => (onData("a\x1b]0;t\x07b"), { output: "ab", exitCode: 0 });
+	await s.session.executeBash("x", (text) => seen.push(text), { operations: { id: "x", exec } });
+	assert.deepEqual(seen, ["ab"]);
+});
 test("!command: without a run, an Esc just after its end is a usual Esc", async (t) => {
 	const s = await open(t, []);
 	await s.session.executeBash("x", undefined, { operations: { id: "x", exec: async () => ({ output: "", exitCode: 0 }) } });
