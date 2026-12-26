@@ -75,11 +75,6 @@ bun = "latest"
 ###############
 "npm:@earendil-works/pi-coding-agent" = "latest"
 "npm:@fission-ai/openspec" = "latest"
-# Web UI for pi over tailnet, see pipane/
-# Pinned: reviewed 0.1.20, low download count. Review before bump.
-# xlsx ships only from cdn.sheetjs.com (official), not npm.
-# node-datachannel needs its install script for the native binary.
-"npm:pipane" = { version = "0.1.20", allow_low_downloads = true, allow_exotic_deps = ["xlsx"], allow_builds = ["node-datachannel"] }
 
 # Transparent LLM context compression proxy
 # "pipx:headroom-ai" = { version = "latest", extras = "all" }
