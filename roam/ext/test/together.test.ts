@@ -12,6 +12,7 @@ import { TREE } from "../../tui/test/fixture.ts";
 import { open as openLive } from "../../tui/test/live.mjs";
 import { fork, select } from "../../tui/test/terminal.mjs";
 import { repo } from "../../tla-gate/test/kit.ts";
+import { forward } from "./forward.ts";
 import { copyOfExt, EXT, open, SPAWN, textOf, until } from "./open.ts";
 import { PROVE, secretsOf, sha } from "./secrets.ts";
 
@@ -112,6 +113,52 @@ test("together: 2 sessions with other secrets at the same time", async (t) => {
 	assert.deepEqual((await second.names()).map(({ name }) => name).sort(), ["K", "ONLYSECOND"]);
 	const requests = x.requests().map((request) => JSON.stringify(request));
 	assert.ok(requests.length >= 8 && !requests.some((request) => request.includes("ONLYFIRST") && request.includes("ONLYSECOND")));
+	storeIsClean(x.roam);
+});
+
+test("together: a pin, a slide, a recall and a note, with the gate and a secret", async (t) => {
+	const { root, read } = repo(t);
+	const note = "Magpies nest in the north tower";
+	const x = await open(
+		[
+			"one",
+			callAnswer("bash", { command: `echo "MARMALADE $SEC_K"` }),
+			// Entry 11 is the first message of the person: the secret has an entry before it.
+			callAnswer("acm_pin", { ids: [11], action: "pin" }),
+			callAnswer("acm_slide", { keepMinutes: 0 }),
+			callAnswer("acm_recall", { query: "MARMALADE" }),
+			callAnswer("codemode", { code: `return String(await tools.acm_save_memory({ note: "${note}" }))` }),
+			callAnswer("edit", { path: join(root, "src/a.ts"), edits: [{ oldText: "old", newText: "new" }] }),
+			...Array(9).fill("the end"),
+		],
+		[...ALL, forward(t)],
+	);
+	const { machine } = await x.link.folder();
+	const make = async (name: string) => x.on(await x.roam.make(name, { input: { model: x.roam.model, location: { kind: "folder", location: { machine, folder: root } } } }));
+	const a = await make("A");
+	const secrets = await secretsOf({ ...x.roam, session: a.link.session });
+	t.after(async () => {
+		secrets.close();
+		await x.close();
+	});
+	await secrets.put("K", V);
+	await a.say("KEEP this");
+	await a.say("THE QUESTION");
+	const results = Object.fromEntries((await a.results()).map((result) => [result.toolName, result]));
+	const last = x.requests().at(-1)?.messages.map(textOf) ?? [];
+	assert.equal(last.filter((text) => /^\[pinned:11 user\]\n[^]*KEEP this$/.test(text)).length, 1, "the pin");
+	assert.equal(last.filter((text) => text.startsWith("[acm slide]")).length, 1, "the slide");
+	assert.ok(!last.some((text) => text.startsWith("MARMALADE")), "the old result left");
+	assert.match(textOf(results.acm_recall), /this session \| id \d+ \| bash [^]*MARMALADE \[sec:K\]/);
+	assert.match(textOf(results.codemode), /\[acm\] Saved/);
+	assert.match(textOf(results.edit), /Run tlc_check/);
+	assert.equal(read("src/a.ts"), "old");
+	const b = await make("B");
+	await b.say("a new session");
+	const first = x.requests().at(-1)?.messages.map(textOf) ?? [];
+	assert.ok(first.some((text) => text.includes("a new session")) && first.some((text) => text.includes("<acm-context>") && text.includes(note)), "the note is in the first request of the next session");
+	assert.equal(x.log(), "");
+	isClean("the history", JSON.stringify(await a.history()));
 	storeIsClean(x.roam);
 });
 
