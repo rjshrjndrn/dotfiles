@@ -60,6 +60,7 @@ const ROWS: Row[] = [
 	{ name: "off, and no tokens", history: start, percent: 0, usage: 0 },
 	{ name: "100 percent, below", history: start, percent: 100, usage: 999 },
 	{ name: "100 percent", history: start, percent: 100, usage: 1000, key: 1 },
+	{ name: "an answer without a count of its tokens", history: start, usage: Number.NaN },
 	{ name: "no entries", history: [] },
 	{ name: "no question", history: [compaction(1, 1), answer(2)] },
 	...ASKS.map(([name, entry]) => ({ name: `after ${name}`, history: [...start, entry(3), answer(4)] })),
