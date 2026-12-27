@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1125" width="900" height="1125" role="img" aria-labelledby="t d" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+<title id="t">acm_recall with an id or a note: the whole text</title>
+<desc id="d">How acm_recall reads 1 message or 1 note, page by page, and its errors.</desc>
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#4f5d75"/></marker><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#bf4520"/></marker><marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#2e5aa8"/></marker></defs>
+<rect x=".5" y=".5" width="899" height="1124" rx="8" fill="#f5f5f5" stroke="#c9cedb"/>
+<text x="28" y="40" font-size="20" font-weight="700" fill="#2d3142">acm_recall with an id or a note: the whole text</text>
+<text x="28" y="70" font-size="12" font-weight="700" fill="#bf4520">PROBLEM</text>
+<text x="120" y="70" font-size="12.5" fill="#2d3142" xml:space="preserve">A stub or a hit shows only a part of a text.</text>
+<text x="28" y="94" font-size="12" font-weight="700" fill="#bf4520">GOAL</text>
+<text x="120" y="94" font-size="12.5" fill="#2d3142" xml:space="preserve">The model reads the part that it needs, and only that.</text>
+<text x="28" y="118" font-size="12" font-weight="700" fill="#bf4520">PARTS</text>
+<text x="120" y="118" font-size="12.5" fill="#2d3142" xml:space="preserve">The same 4 sources as in the search.</text>
+<text x="28" y="142" font-size="12" font-weight="700" fill="#bf4520">STEPS</text>
+<text x="120" y="142" font-size="12.5" fill="#2d3142" xml:space="preserve">1. The call names what to read. note wins over id, and id wins over query.</text>
+<text x="120" y="159" font-size="12.5" fill="#2d3142" xml:space="preserve">2. acm gets the message or the note from its source.</text>
+<text x="120" y="176" font-size="12.5" fill="#2d3142" xml:space="preserve">3. sec hides the values that it knows.</text>
+<text x="120" y="193" font-size="12.5" fill="#2d3142" xml:space="preserve">4. With a pattern, the answer has the places. Without it, 1 part of the text.</text>
+<path d="M256,305 L192,305" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M644,305 L708,305" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M296,339 L296,371 Q296,379 288,379 L134,379 Q126,379 126,387 L126,427" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M406,339 L406,387 Q406,395 398,395 L350,395 Q342,395 342,403 L342,427" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M494,339 L494,387 Q494,395 502,395 L550,395 Q558,395 558,403 L558,427" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M604,339 L604,371 Q604,379 612,379 L766,379 Q774,379 774,387 L774,427" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M48,487 L48,731" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M146,487 L146,539" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M264,487 L264,731" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M362,487 L362,539" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M480,487 L480,731" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M578,487 L578,539" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M696,487 L696,731" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M794,487 L794,539" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M242,791 L242,847" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M658,791 L658,847" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M72,891 L20,891 Q12,891 12,883 L12,251 Q12,243 20,243 L308,243 Q316,243 316,251 L316,271" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M828,897 L878,897 Q886,897 886,889 L886,251 Q886,243 878,243 L592,243 Q584,243 584,251 L584,271" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<text x="154" y="514.9" font-size="12" fill="#5a6580">not there</text>
+<text x="370" y="514.9" font-size="12" fill="#5a6580">not there</text>
+<text x="586" y="514.9" font-size="12" fill="#5a6580">not there</text>
+<text x="802" y="514.9" font-size="12" fill="#5a6580">not there</text>
+<text x="250" y="823.5" font-size="12" fill="#5a6580">yes</text>
+<text x="666" y="823.5" font-size="12" fill="#5a6580">no</text>
+<text x="65.18" y="233" font-size="12" fill="#5a6580">again, with another pattern</text>
+<text x="636.18" y="233" font-size="12" fill="#5a6580">again, with the next offset</text>
+<rect x="256" y="271" width="388" height="68" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="624" y="292" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="268" y="309" font-size="13.5" font-weight="700" fill="#2d3142">1 What does the call name?</text>
+<rect x="28" y="271" width="164" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="292" font-size="13.5" font-weight="700" fill="#2d3142">Only a query</text>
+<text x="40" y="309" font-size="12.5" fill="#2d3142">The search:</text>
+<text x="40" y="326" font-size="12.5" fill="#2d3142">previous picture</text>
+<rect x="708" y="271" width="164" height="68" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="720" y="292" font-size="13.5" font-weight="700" fill="#2d3142">Nothing</text>
+<text x="720" y="309" font-size="12.5" fill="#2d3142">"Give `query` or</text>
+<text x="720" y="326" font-size="12.5" fill="#2d3142">`id`."</text>
+<rect x="28" y="427" width="196" height="60" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="452.5" font-size="13.5" font-weight="700" fill="#2d3142">2 A project note</text>
+<text x="40" y="469.5" font-size="12.5" fill="#2d3142">note: "A"</text>
+<rect x="68" y="539" width="156" height="136" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="80" y="568.5" font-size="13.5" font-weight="700" fill="#2d3142">Error</text>
+<text x="80" y="585.5" font-size="12.5" fill="#2d3142">"No note A. A</text>
+<text x="80" y="602.5" font-size="12.5" fill="#2d3142">deleted note is</text>
+<text x="80" y="619.5" font-size="12.5" fill="#2d3142">gone.", or why</text>
+<text x="80" y="636.5" font-size="12.5" fill="#2d3142">there are no</text>
+<text x="80" y="653.5" font-size="12.5" fill="#2d3142">notes</text>
+<rect x="244" y="427" width="196" height="60" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="256" y="452.5" font-size="13.5" font-weight="700" fill="#2d3142">2 This branch</text>
+<text x="256" y="469.5" font-size="12.5" fill="#2d3142">id: N</text>
+<rect x="284" y="539" width="156" height="136" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="296" y="585.5" font-size="13.5" font-weight="700" fill="#2d3142">Error</text>
+<text x="296" y="602.5" font-size="12.5" fill="#2d3142">"This branch has</text>
+<text x="296" y="619.5" font-size="12.5" fill="#2d3142">no entry N with a</text>
+<text x="296" y="636.5" font-size="12.5" fill="#2d3142">message."</text>
+<rect x="460" y="427" width="196" height="60" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="472" y="452.5" font-size="13.5" font-weight="700" fill="#2d3142">2 A Roam session</text>
+<text x="472" y="469.5" font-size="12.5" fill="#2d3142">id: N, session: "S"</text>
+<rect x="500" y="539" width="156" height="136" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="512" y="577" font-size="13.5" font-weight="700" fill="#2d3142">Error</text>
+<text x="512" y="594" font-size="12.5" fill="#2d3142">"not on this Roam</text>
+<text x="512" y="611" font-size="12.5" fill="#2d3142">now", "has no</text>
+<text x="512" y="628" font-size="12.5" fill="#2d3142">entry N", or "not</text>
+<text x="512" y="645" font-size="12.5" fill="#2d3142">readable"</text>
+<rect x="676" y="427" width="196" height="60" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="688" y="452.5" font-size="13.5" font-weight="700" fill="#2d3142">2 An old pi file</text>
+<text x="688" y="469.5" font-size="12.5" fill="#2d3142">id: N, session: "pi:F"</text>
+<rect x="716" y="539" width="156" height="136" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="728" y="577" font-size="13.5" font-weight="700" fill="#2d3142">Error</text>
+<text x="728" y="594" font-size="12.5" fill="#2d3142">"not in the pi</text>
+<text x="728" y="611" font-size="12.5" fill="#2d3142">files of this</text>
+<text x="728" y="628" font-size="12.5" fill="#2d3142">folder", or "has</text>
+<text x="728" y="645" font-size="12.5" fill="#2d3142">no entry N"</text>
+<rect x="28" y="731" width="844" height="60" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="852" y="752" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="756.5" font-size="13.5" font-weight="700" fill="#2d3142">3 Does the call have a pattern?</text>
+<text x="40" y="773.5" font-size="12.5" fill="#2d3142">sec has made [sec:NAME] of each value that it knows.</text>
+<rect x="72" y="847" width="340" height="88" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="84" y="869.5" font-size="13.5" font-weight="700" fill="#2d3142">4 The places</text>
+<text x="84" y="886.5" font-size="12.5" fill="#2d3142">Each place with the text around it. If it</text>
+<text x="84" y="903.5" font-size="12.5" fill="#2d3142">is too much: "[more: use a longer text]".</text>
+<text x="84" y="920.5" font-size="12.5" fill="#2d3142">If there is none, the answer says so.</text>
+<rect x="488" y="847" width="340" height="100" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="500" y="875.5" font-size="13.5" font-weight="700" fill="#2d3142">4 1 part of the text</text>
+<text x="500" y="892.5" font-size="12.5" fill="#2d3142">The first line is "[characters 0 to 8900</text>
+<text x="500" y="909.5" font-size="12.5" fill="#2d3142">of 24000]". The next call gives offset:</text>
+<text x="500" y="926.5" font-size="12.5" fill="#2d3142">8900.</text>
+<line x1="28" y1="969" x2="872" y2="969" stroke="#4f5d75" stroke-opacity=".35"/>
+<text x="28" y="991" font-size="12" font-weight="700" fill="#bf4520">GLOSSARY</text>
+<text x="28" y="1013" font-size="12.5" font-weight="700" fill="#2d3142">N</text>
+<text x="101.375" y="1013" font-size="12.5" fill="#2d3142">The number of the entry. In a pi file, it is the number of the line.</text>
+<text x="28" y="1033" font-size="12.5" font-weight="700" fill="#2d3142">S, F, A</text>
+<text x="101.375" y="1033" font-size="12.5" fill="#2d3142">The name of a session, the name of a pi file, the id of a note. The hits have them.</text>
+<text x="28" y="1053" font-size="12.5" font-weight="700" fill="#2d3142">pattern</text>
+<text x="101.375" y="1053" font-size="12.5" fill="#2d3142">Plain text, not a regular expression. Capital letters count.</text>
+<text x="28" y="1073" font-size="12.5" font-weight="700" fill="#2d3142">offset</text>
+<text x="101.375" y="1073" font-size="12.5" fill="#2d3142">The character where the part starts. limit is its length: 8900 at most.</text>
+<rect x="28" y="1090" width="22" height="14" rx="3" fill="#ffffff" stroke="#2d3142"/><text x="58" y="1101" font-size="12" fill="#5a6580">a step</text>
+<rect x="129" y="1090" width="22" height="14" rx="3" fill="#e9ecf2" stroke="#4f5d75"/><text x="159" y="1101" font-size="12" fill="#5a6580">a question</text>
+<rect x="260" y="1090" width="22" height="14" rx="3" fill="#fbeee9" stroke="#bf4520"/><text x="290" y="1101" font-size="12" fill="#5a6580">a result</text>
+</svg>
