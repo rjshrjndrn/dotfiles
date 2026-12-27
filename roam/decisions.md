@@ -30,7 +30,7 @@ Only choices that you can feel, or may want to reverse. [README.md](README.md) t
 | `!command` output after a Stop is only on your screen until the next prompt | The model gets it with that prompt | Ask |
 | A message that starts with `!` gets `message: ` before it when it comes back | Enter must not run it by accident | Ask |
 | Grey text never starts with `!` or `/` | Tab and Enter would run a command that the model wrote | Ask |
-| After a new attach, Up gives only the texts of a person | Else Up gives the ask of `acm`, and Enter sends it | Ask |
+| Up gives only the texts of a person | Else, after a new attach, Up gives the ask of `acm`, and Enter sends it | Ask |
 
 ## Choices for the agent
 
@@ -56,9 +56,11 @@ To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam
 | Choice | Why | Reverse |
 |---|---|---|
 | It asks at 40 % of the window, as in pi | The model keeps what it needs, before Roam's own compaction | `autoPrunePercent` in `acm.json`; `0` = no ask |
-| A second ask for the same question comes only after a slide that went below 40 % | A slide that does not help must not start a loop | Ask |
+| A second ask for the same question comes only after a cut that went below 40 %: a slide, or a compaction of Roam | A long run needs more than 1 ask, but a cut that does not help must not start a loop | Ask |
+| An answer without a count of its tokens brings no ask | Else each question would bring one | Ask |
 | `/acm-prune` is a message, not a command | It works on both screens without new code there | Ask |
-| Before the slide, the model must call `acm_map` and pin something. A failed `acm_map` does not count | Else the old part leaves before the model looked at it. A failed `acm_map` gives no numbers to pin | Ask |
+| Before the slide, the model must call `acm_map` and pin something. A failed `acm_map` does not count. All 3 calls can be in 1 answer | Else the old part leaves without a pin. pi has the same rule for 1 answer | Ask |
+| A pinned result of 10,000 characters or more shows its first 1000, as in pi | The line after it tells the model how to read the rest | Ask |
 | `acm_slide` says "requested", not "done" | Roam puts the slide into the session later, or drops it | Ask |
 | If 30 minutes and 10 questions remove nothing, the result gives a number that does, if there is one | In a short run, pi gives up here | Ask |
 | Your newest questions stay after a cut, up to 5. pi does not do this | Without them, the model can lose its task | Ask |
@@ -67,6 +69,7 @@ To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam
 | Old thinking stays for a model of OpenAI Responses | The provider refuses a call without its thinking | Ask |
 | `acm_recall` reads the sessions each time, without an index | An index is a second copy of your secrets. 20,000 entries need 0.1 s | Ask |
 | `acm_recall` searches each session of this Roam | You decided this. `bash` on that machine can read the files too | Ask |
+| With more than 50 other sessions, the answer of `acm_recall` tells how many it searched | Else "No match" looks like "we never decided that" | Ask |
 | `acm_recall` can show an old secret that this session does not know | The screens show that entry too | Ask |
 | Each old pi file of the folder, for 3 s at most | A limit of 50 files would hide the older ones | Ask |
 | Notes are in pi's own file, only on the server's machine | Your notes are there on day 1, and pi sees the new ones | Ask |
@@ -75,6 +78,7 @@ To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam
 | `acm_forget` deletes only by `ids`; a `query` only lists | 1 equal word is a match, so a query could delete too much | Ask |
 | A `/fork` copy gets the pins and the questions as text | A copy has new numbers, so a pin would show another entry | Ask |
 | 4 of the 8 tools are direct, the others work from a script | A direct tool costs tokens in each request | Ask |
+| `keepMessages`, `acm_collect_garbage` and the file `acm-prune.md` stay | They have tests, and pi has the first 2 | Delete them |
 | After a fault, the request has no pins, stubs or notes, and the model must tell you | The run goes on, and you know why the model forgot something | Ask |
 
 **6 of your pi files changed,** and the tests of the last 3. pi works as before, with 2 repairs.
@@ -157,8 +161,13 @@ These are absent. Ask if you want one:
 - **Faults:** a server crash during a copy, a terminal that closes during a summary.
 - **Your tmux:** your real `pi-tmux.sh` with `tmux-attention.ts`.
 
-- **2 tests that failed 1 time under load,** without a known reason. In `acm.test.ts`, "5,000 entries" had `hold 9: not
-  bound yet` directly after the kill of a worker. In `demo.sh`, double Esc and the list of prompts failed.
+- **A harmful web page:** a pin of it can imitate a `[user]` part, so the model can read it as your text. This is also
+  true in a `/fork` copy.
+- **3 tests that failed 1 time,** without a known reason, the first 2 under load:
+  - `acm.test.ts`, "5,000 entries": `hold 9: not bound yet` directly after the kill of a worker.
+  - `demo.sh`: double Esc and the list of prompts.
+  - `cancel.test.mjs`, "Esc cancels the compaction of another client": its time limit of 60 s. It passed in 3 other full
+    runs.
 
 ## Open questions
 
