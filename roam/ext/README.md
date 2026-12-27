@@ -8,7 +8,7 @@ A plugin for Pi Roam with the pi extensions of this repository. Each port is 1 l
 | `todo` | A step list for each conversation, above the input of the terminal | The web page shows it only as a call. The list goes away when its last task closes. A round with `todo` runs its calls one after the other |
 | `compact-row` | 1 row for each call, in the terminal only | Nothing found |
 | `skill-filter` | A short skill list in the prompt; the agent finds the others with `skill_search` | Nothing |
-| `acm` | A large result costs 1000 characters in each request; `acm_recall` reads the rest and finds old text of this and of older sessions | Pins, notes, the clear at 40 % |
+| `acm` | A small context: stubs, pins, a prune at 40 %, project notes, and `acm_recall` for all old text ([more](#acm)) | [The list](../decisions.md#acm-left-out-and-new-names) |
 | `sec` | `/cc NAME` gives a secret to `bash` as `$SEC_NAME`; the model and all screens see `[sec:NAME]` | The value, at each stop of the worker |
 | `!command` | A command of yours runs where the agent works; the model sees its output, but not with `!!` | Colours, a program that asks for input, the file with the whole output |
 | `lsp` | After an edit, the errors and warnings of the edited file | The other 10 servers, errors in other files, the `lsp_*` tools |
@@ -40,19 +40,132 @@ plugin. The next request has the list.
 
 ## `acm`
 
-- The limits are in `pi/.pi/agent/extensions/acm.json`: `cacheTools`, `cacheMinChars` and `previewChars`.
-- A limit that is no whole number, or a preview that is not less than `cacheMinChars`, turns the port off.
-- The store and the screen keep the whole result. Only the request to the model is short.
-- These stay whole: an image, a result with 2 or more texts, and a result of `codemode`.
-- `acm_recall` finds and reads the present branch of its own conversation, also after a compaction. It also searches the
-  branches that you left, the subagents, and the 50 newest other sessions of this Roam.
+It keeps the context of the model small, as in pi. Old results become stubs, and the model prunes at 40 % of its window.
+Your screens and the store of Roam keep the whole text, and the model can find it again.
+
+### Use
+
+You do nothing for the stubs, the notes or the ask at 40 %. The rest you say in plain words: "pin this decision",
+"remember for this project that the tests need port 5000", "find what we decided about the retry limit".
+
+To prune now, send `/acm-prune`:
+
+- **Terminal:** type it in full, then Enter. `/acm` and Enter send the text `/acm` to the model.
+- **Web page:** press Send, or Enter 2 times. To see it in the list of `/`, make this link on each machine where an agent
+  works:
+
+```sh
+mkdir -p ~/.config/pi/prompts && ln -s <path>/roam/ext/prompts/acm-prune.md ~/.config/pi/prompts/
+```
+
+### The 8 tools
+
+The model calls the first 4 directly. It calls the others from a script (`codemode`), so they cost no tokens in each
+request.
+
+| Tool | It does |
+|---|---|
+| `acm_recall` | Finds old text by key words, or reads 1 message or 1 note |
+| `acm_map` | Shows the size of the context, and each message with its number |
+| `acm_pin` | Pins messages, so that they stay after a slide, or unpins them |
+| `acm_slide` | Takes the old part of the session out of the context |
+| `acm_clear` | Makes stubs of large results now. With `messages: true`, also of old messages |
+| `acm_save_memory` | Saves a project note, for pi too. `ttlDays` gives it an end |
+| `acm_forget` | Lists entries of the project notes for a `query`. Deletes them by `ids`, with `confirm: true` |
+| `acm_collect_garbage` | Counts old data in the file of the notes. Deletes it with `apply: true` |
+
+### One request
+
+![Flow of 1 request in 5 steps. acm reads the new entries, adds the project notes 1 time, and looks at each message. In front it puts its note, the pins and the carried texts. After a fault, the model gets the messages of Roam and 1 line about the fault.](../docs/acm-request.svg)
+
+![Decision for 1 message in 8 questions. A cleared or old result becomes a stub if the stub is shorter. A pin never becomes a stub. A very large result shows its first 1000 characters. All other messages stay whole.](../docs/acm-message.svg)
+
+### The prune
+
+![When acm asks. An answer in the main conversation reaches 40 % of the window, and no ask is there for it: the ask comes at the end of the round. The picture also has a Stop, an ignored ask, a fault, /acm-prune and the second ask.](../docs/acm-ask.svg)
+
+![The prune: acm_map, acm_pin, acm_slide. The picture also has a refused slide, a slide that removes nothing, a Stop before the slide is there, and a slide that Roam drops. The run goes on after each of them.](../docs/acm-slide.svg)
+
+### `acm_recall`
+
+![Search with a query. acm reads this branch, the Roam sessions, the old pi sessions and the project notes, then takes the best 5 messages and 3 notes. The answer has a line for each source that was not readable.](../docs/acm-recall-search.svg)
+
+![Read by id or note. The text comes from 1 of the 4 sources, without the known secrets. A pattern gives the places that have it, and an offset gives the next part. Each source has its own error.](../docs/acm-recall-read.svg)
+
+### Numbers that you can change
+
+They are in `pi/.pi/agent/extensions/acm.json`. pi reads the same file. After a change, run `pi-roam restart`. With a wrong
+value, `acm` does not start, and the log of the worker has the reason.
+
+| Name | Now | Meaning |
+|---|---|---|
+| `autoPrunePercent` | 40 | The part of the window at which `acm` asks. `0`: no automatic ask |
+| `cacheTools` | `web_fetch`, `bash`, `read` | The tools with a short view of a very large result |
+| `cacheMinChars` | 10000 | A result of this length or more is very large |
+| `previewChars` | 1000 | The length of its start in the request. It must be less than `cacheMinChars` |
+| `clearMinChars` | 400, not in the file | An old result that is shorter stays whole |
+| `ephemeralTools` | `acm_map` | Tools whose old results become 1 line without key words |
+
+### On your screens
+
+| | Terminal | Web page |
+|---|---|---|
+| The ask | Your own message, 19 rows, not folded, as in pi | From "Someone", folded |
+| The note of a slide | Your own message | From "Someone" |
+| A pin, a clear, the saved notes | Nothing | An empty gap of 16 pixels |
+| `acm_map` | 1 row for each message, not folded | A call |
+
+- In the terminal, `/fork` and `/tree` list each ask and each slide note as a message of yours. If you select a slide note
+  in `/fork`, its text goes to the editor. Do not send it.
+- After a new attach, Up gives only the texts of a person, also those from the web page. `/acm-prune` is one of them: Up and
+  Enter start a prune again.
+
+### Limits
+
+**What can get lost or become visible**
+
 - **A person who may write in 1 session can ask the agent about each session of this Roam.** No port checks the person.
-- `acm_recall` hides the secrets that this worker knows. A value that only another session knows can show, if it was
-  printed there before `/cc`.
-- The files of the sessions are private to Roam. If a new Roam changes them, the answer has the line "Older sessions: not
-  readable", and the search in this conversation still works.
-- After a compaction, the model has only the summary. It finds the ids of the old results with `acm_recall`.
+- **`acm_recall` hides only the secrets that this session knows now.** It can show an old secret from another session or
+  from a pi file. After a stop of the worker, it can also show a secret of this session, until you give the value again.
+- `bash` and `read` give 2000 lines or 50 KB at most, if you did not change this in Roam. Roam does not store the rest,
+  so `acm_recall` cannot find it.
+- A session that you removed is gone, also for `acm_recall`.
+- After a cut, only your newest 5 questions stay, with 8000 characters together. The newest one always stays. Pin an
+  older or longer one that is important.
+- The files of the sessions are private to Roam. A new Roam can change them. Then only the search in the present branch and
+  in the other 2 sources works.
+
+**Context and cost**
+
+- A pin costs its tokens in each request. Images of pins and of carried questions are in each request too.
 - Roam counts a new result at its full size. Thus 1 turn with many large results can still start a compaction.
+- In a long run after 1 question, old results stay whole until a slide.
+- These never show only their start: a result with an image or with 2 or more texts, and a result of `codemode`.
+- `acm_clear` with `ids` also counts a text that stays whole because it is shorter than its stub.
+- If `/tree` refuses after a Stop, send a message first. A slide waits for its place, also after a restart.
+
+**`acm_recall`**
+
+- If a text has a hidden secret, the `offset` in its stub can skip some characters. A `pattern` finds them.
+- pi has 1 folder for the sessions of `/a/b-c` and `/a/b/c`, so the hits of both come. It does not read another
+  `sessionDir` of pi.
+- It does not search the list of tool events that pi keeps in the file of the notes.
+
+**A copy with `/fork`**
+
+- The pins and the carried texts that the copy needs are 1 message of yours. Each part starts with a line such as
+  `[user]`. The name of the person is not in it.
+- Cleared results are whole again.
+- The numbers of the entries are new. If the model uses a number from its own older text, it gets another entry.
+
+**Project notes**
+
+- They work only for a folder on the machine of the Roam server, in a git repository. They are in pi's own file,
+  `.pi/memory.db`.
+- A session keeps the notes of its start. A new note shows in the next session, and `acm_recall` finds it at once.
+- An expired note stays until a garbage collection.
+- While another program locks the file, each request of a session without its notes, and each search, can wait some
+  seconds.
 
 ## `sec`
 
@@ -279,4 +392,4 @@ Roam does not tell it: the plugin is not in `pi-roam plugin list`. Your sessions
 folder.
 
 **After a removal,** old sessions work. Their old calls keep the field `i`, and old results of `todo`, `skill_search`
-and `acm_recall` stay. The model gets large results whole again.
+and `acm_recall` stay. A slide stays too, but its pins do not show. The model gets the results in its context whole again.
