@@ -230,7 +230,7 @@ test("/model on a server without a model, and for a person who does not see its 
 	const bare = await startRoam();
 	t.after(() => bare.close());
 	for (const server of [bare, { ...roam, token: await roam.blind() }]) {
-		const guest = await attach({ ...server, limit: 5000 });
+		const guest = await attach(server);
 		t.after(() => guest.close());
 		const other = await openTerminal(guest);
 		t.after(() => other.close());
