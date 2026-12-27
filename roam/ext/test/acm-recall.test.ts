@@ -257,6 +257,28 @@ test("acm_recall: the newest 50 other sessions only", async (t) => {
 	assert.match(await ask([], { query: "zebra" }, undefined, join(dir, "own")), /\nOlder sessions: not readable \(file is not a database\)\.\n/);
 });
 
+test("acm_recall: a search tells how many older sessions it did not read", async (t) => {
+	const names = Array.from({ length: 52 }, (_, at) => `s${at}`);
+	const dir = sessions(t, { own: { rows: [entry(1, "user", "mine")], at: 999 }, ...Object.fromEntries(names.map((name, at) => [name, { rows: [entry(1, "user", at < 50 ? "zebra" : "okapi")], at: at + 1 }])) });
+	mkdirSync(join(dir, "empty"));
+	const read = (args: Args) => ask([], args, undefined, join(dir, "own"));
+	const older = async (query: string) => (await read({ query })).split("\n").filter((line) => line.startsWith("Older sessions: "));
+	const line = "Older sessions: the newest 50 of 52 searched.";
+	assert.equal(await read({ query: "okapi" }), `[acm recall] No match in the 0 entries of this session and in 50 other sessions. Try other words.\n${line}`);
+	assert.deepEqual(await older("zebra"), [line]);
+	assert.equal(await read({ session: "s51", id: 1 }), "[characters 0 to 5 of 5]\nokapi", "a read has no line");
+	for (const name of ["s0", "s49"]) {
+		const [whole, { atime, mtime }] = [readFileSync(store(dir, name)), statSync(store(dir, name))];
+		writeFileSync(store(dir, name), "no store");
+		utimesSync(store(dir, name), atime, mtime);
+		assert.deepEqual(await older("zebra"), ["Older sessions: not readable (file is not a database).", line], name);
+		writeFileSync(store(dir, name), whole);
+		utimesSync(store(dir, name), atime, mtime);
+	}
+	for (const name of ["s50", "s51"]) rmSync(join(dir, name), { recursive: true });
+	assert.deepEqual(await older("zebra"), [], "50 of 50");
+});
+
 test("acm_recall: another format of a file gives 1 line, and the own hits stay", async (t) => {
 	const dir = sessions(t, { own: { rows: [] }, a: { rows: [entry(1, "user", "zebra")] }, b: { rows: [entry(2, "user", "zebra")] } });
 	const db = new DatabaseSync(store(dir, "a"));

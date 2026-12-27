@@ -61,11 +61,11 @@ export async function entryOf(id: number, api: ToolExecutionApi, context: Contex
 }
 
 type Entry = { id: number; kind: string; model?: readonly Message[] };
-type Session = { name: string; entries: (Entry & { sub: number })[]; fault?: string };
+type Session = { name: string; entries: (Entry & { sub: number })[]; fault?: string; limit?: string };
 
 /**
  * All that is private to Roam: the files and the tables of its sessions. This session (its folder is `dir`) comes first,
- * then the newest ones. `sub`: not 0 for an entry of a subagent.
+ * then the newest ones. `sub`: not 0 for an entry of a subagent. `limit`: only in the last one, if there are more.
  */
 function* otherSessions(dir: string | undefined, where: string, value: string | number, only?: string): Generator<Session> {
 	if (!dir) return;
@@ -96,13 +96,15 @@ function* otherSessions(dir: string | undefined, where: string, value: string | 
 	const names = readdirSync(dirname(dir)).filter((name) => only === undefined || name === only);
 	const all = names.map((name) => ({ name, file: join(dirname(dir), name, "store.sqlite") })).map((one) => ({ ...one, at: times(one.file) }));
 	const age = ({ name, at }: (typeof all)[number]) => (name === basename(dir) ? Number.POSITIVE_INFINITY : Math.max(...at));
-	for (const { name, file } of all.filter(({ at }) => at[0]).sort((a, b) => age(b) - age(a)).slice(0, SESSIONS + 1)) {
+	const stored = all.filter(({ at }) => at[0]).sort((a, b) => age(b) - age(a));
+	for (const { name, file } of stored.slice(0, SESSIONS + 1)) {
 		try {
 			yield { name, entries: load(file) };
 		} catch (error) {
 			yield { name, entries: [], fault: `Older sessions: not readable (${(error as Error).message}).` };
 		}
 	}
+	if (stored.length > SESSIONS + 1) yield { name: basename(dir), entries: [], limit: `\nOlder sessions: the newest ${SESSIONS} of ${stored.length - 1} searched.` };
 }
 
 /** pi's files for a folder, the newest first. The name of the folder is a rule of pi's session manager. */
@@ -235,9 +237,10 @@ export function recall(clean: (text: string) => string, dir: () => string | unde
 			cursor = page.next;
 		} while (cursor);
 		const patterns = JSON.stringify(query.trim().split(/\s+/).map(like));
-		for (const { name, entries, fault: why } of otherSessions(dir(), "EXISTS (SELECT 1 FROM json_each(?) WHERE e.record LIKE value)", patterns)) {
+		for (const { name, entries, fault: why, limit = "" } of otherSessions(dir(), "EXISTS (SELECT 1 FROM json_each(?) WHERE e.record LIKE value)", patterns)) {
 			if (why) fault = `\n${why}`;
 			else if (name !== own) others++;
+			fault += limit;
 			for (const entry of entries) {
 				if (name === own && seen.has(entry.id)) continue;
 				const kin = entry.sub ? ", other conversation" : name === own ? ", other branch" : "";
