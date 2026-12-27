@@ -112,4 +112,5 @@ pi-roam yet". Chat messages show here, but you send them on the web page.
 - **An image goes as a path, in words,** if pi needs more than 2 s to write it. Over ssh, the clipboard is not yours.
 - **An extension of pi** in the terminal can start programs and use the network. Its model calls through pi are blocked.
 
-Tests: `make test`, `make demo` (tmux), `make page` (Firefox), `make model` (TLA+).
+Tests: `make test`, `make demo` (tmux), `make page` (Firefox and tmux), `make install-check`, `make model` (TLA+). After an
+update of pi, run `make demo`: for the history of Up, the terminal replaces an internal method of pi (`addMessageToChat`).
