@@ -4,12 +4,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { callsAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { callAnswer, callsAnswer } from "@earendil-works/pi-roam/v1/testing";
 import { TREE } from "../../tui/test/fixture.ts";
-import { copyOfExt, open, textOf, until } from "./open.ts";
+import { copyOfExt, EXT, open, textOf, until } from "./open.ts";
 import { PROVE, secretsOf, sha } from "./secrets.ts";
 
 const PORTS = { intent: undefined, todo: "todo", "skill-filter": "skill_search", acm: "acm_recall", sec: undefined, lsp: undefined, "web-fetch": undefined, prediction: undefined };
+const GATE = fileURLToPath(new URL("../../tla-gate/", import.meta.url));
 const LSP_SERVER = fileURLToPath(new URL("./lsp-server.mjs", import.meta.url));
 const CUT = 300; // The characters of 1 message of lsp.
 type Port = keyof typeof PORTS;
@@ -80,3 +81,17 @@ test("all ports together, alone and with the tree plugin", async (t) => {
 	await works(t, [TREE]);
 });
 for (const port of Object.keys(PORTS) as Port[]) test(`all ports without ${port}: its line is deleted`, (t) => works(t, [], [port]));
+
+test("the tools of acm: 4 are in each request, and a script finds the other 4", async () => {
+	const x = await open([callAnswer("codemode", { code: "return JSON.stringify(Object.keys(tools))" }), "one"], [EXT, TREE, GATE]);
+	try {
+		await x.say("start");
+		const ofAcm = (names: string[]) => names.filter((name) => name.startsWith("acm_")).sort();
+		assert.deepEqual(ofAcm(x.requests()[0].tools.map(({ name }) => name)), ["acm_map", "acm_pin", "acm_recall", "acm_slide"]);
+		const inScript = textOf((await x.results())[0]);
+		assert.deepEqual(ofAcm(JSON.parse(inScript.slice(inScript.indexOf("["), inScript.lastIndexOf("]") + 1))), ["acm_clear", "acm_collect_garbage", "acm_forget", "acm_save_memory"]);
+		assert.equal(x.log(), "");
+	} finally {
+		await x.close();
+	}
+});
