@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1470" width="900" height="1470" role="img" aria-labelledby="t d" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+<title id="t">One message: whole, short or a stub</title>
+<desc id="d">How acm decides for each message of a request if the model sees it whole, as its start, or as a stub.</desc>
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#4f5d75"/></marker><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#bf4520"/></marker><marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#2e5aa8"/></marker></defs>
+<rect x=".5" y=".5" width="899" height="1469" rx="8" fill="#f5f5f5" stroke="#c9cedb"/>
+<text x="28" y="40" font-size="20" font-weight="700" fill="#2d3142">One message: whole, short or a stub</text>
+<text x="28" y="70" font-size="12" font-weight="700" fill="#bf4520">PROBLEM</text>
+<text x="120" y="70" font-size="12.5" fill="#2d3142" xml:space="preserve">1 large result, or many old ones, cost tokens in each request.</text>
+<text x="28" y="94" font-size="12" font-weight="700" fill="#bf4520">GOAL</text>
+<text x="120" y="94" font-size="12.5" fill="#2d3142" xml:space="preserve">The model has what it needs now. 1 call gives it the rest.</text>
+<text x="28" y="118" font-size="12" font-weight="700" fill="#bf4520">PARTS</text>
+<text x="120" y="118" font-size="12.5" fill="#2d3142" xml:space="preserve">1 message, its entry in the store, your pins and clears, the numbers of acm.json.</text>
+<text x="28" y="142" font-size="12" font-weight="700" fill="#bf4520">STEPS</text>
+<text x="120" y="142" font-size="12.5" fill="#2d3142" xml:space="preserve">1 to 3. acm changes 2 kinds of text, and removes old thinking.</text>
+<text x="120" y="159" font-size="12.5" fill="#2d3142" xml:space="preserve">4. A pin or a carried text cannot become a stub.</text>
+<text x="120" y="176" font-size="12.5" fill="#2d3142" xml:space="preserve">5 to 7. A cleared or an old result becomes a stub, if the stub is shorter.</text>
+<text x="120" y="193" font-size="12.5" fill="#2d3142" xml:space="preserve">8. A very large result shows only its start. This is true for a pin too.</text>
+<path d="M214,267 L214,303" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M400,339 L500,339" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M214,375 L214,415" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M560,379 L560,425 Q560,433 552,433 L400,433" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M400,461 L878,461 Q886,461 886,469 L886,1203 Q886,1211 878,1211 L840,1211" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M214,479 L214,519" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M400,545 L500,545" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M214,591 L214,631" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M560,575 L560,647 Q560,655 552,655 L400,655" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M28,655 L20,655 Q12,655 12,663 L12,1063 Q12,1071 20,1071 L28,1071" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M214,679 L214,719" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M400,743 L500,743" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M400,835 L500,835" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M400,939 L500,939" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M214,767 L214,807" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M214,863 L214,903" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M214,975 L214,1031" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M650,847 L716,847" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M575,975 L575,1045 Q575,1053 567,1053 L400,1053" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M214,1111 L214,1167" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M400,1089 L662,1089 Q670,1089 670,1097 L670,1167" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<text x="439.02" y="329" font-size="12" fill="#5a6580">yes</text>
+<text x="222" y="399.5" font-size="12" fill="#5a6580">no</text>
+<text x="489.88" y="480" font-size="12" fill="#5a6580">no</text>
+<text x="222" y="503.5" font-size="12" fill="#5a6580">yes</text>
+<text x="439.02" y="535" font-size="12" fill="#5a6580">yes</text>
+<text x="222" y="615.5" font-size="12" fill="#5a6580">no</text>
+<text x="20" y="703.18" font-size="12" fill="#5a6580">yes</text>
+<text x="222" y="703.5" font-size="12" fill="#5a6580">no</text>
+<text x="439.02" y="733" font-size="12" fill="#5a6580">yes</text>
+<text x="439.02" y="825" font-size="12" fill="#5a6580">yes</text>
+<text x="439.02" y="929" font-size="12" fill="#5a6580">yes</text>
+<text x="222" y="791.5" font-size="12" fill="#5a6580">no</text>
+<text x="222" y="887.5" font-size="12" fill="#5a6580">no</text>
+<text x="222" y="1007.5" font-size="12" fill="#5a6580">no</text>
+<text x="672.02" y="837" font-size="12" fill="#5a6580">yes</text>
+<text x="480.18" y="1043" font-size="12" fill="#5a6580">no</text>
+<text x="222" y="1143.5" font-size="12" fill="#5a6580">yes</text>
+<text x="527.68" y="1079" font-size="12" fill="#5a6580">no</text>
+<rect x="28" y="231" width="372" height="36" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="253" font-size="13.5" font-weight="700" fill="#2d3142">A message of the list</text>
+<rect x="28" y="303" width="372" height="72" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="380" y="324" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="326" font-size="13.5" font-weight="700" fill="#2d3142">1 Does acm change its text?</text>
+<text x="40" y="343" font-size="12.5" fill="#2d3142">/acm-prune of a person, or an acm_slide that</text>
+<text x="40" y="360" font-size="12.5" fill="#2d3142">did not land</text>
+<rect x="500" y="291" width="372" height="88" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="512" y="313.5" font-size="13.5" font-weight="700" fill="#2d3142">acm changes the text</text>
+<text x="512" y="330.5" font-size="12.5" fill="#2d3142">/acm-prune becomes the ASK. The slide says:</text>
+<text x="512" y="347.5" font-size="12.5" fill="#2d3142">"This slide did not land: a newer cut came</text>
+<text x="512" y="364.5" font-size="12.5" fill="#2d3142">first."</text>
+<rect x="28" y="415" width="372" height="64" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="380" y="436" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="451" font-size="13.5" font-weight="700" fill="#2d3142">2 Does it have an entry?</text>
+<rect x="28" y="519" width="372" height="72" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="380" y="540" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="542" font-size="13.5" font-weight="700" fill="#2d3142">3 Is it an old answer with thinking?</text>
+<text x="40" y="559" font-size="12.5" fill="#2d3142">Older than the recent turns, and not from</text>
+<text x="40" y="576" font-size="12.5" fill="#2d3142">OpenAI Responses</text>
+<rect x="500" y="515" width="340" height="60" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="512" y="540.5" font-size="13.5" font-weight="700" fill="#2d3142">acm removes the thinking</text>
+<text x="512" y="557.5" font-size="12.5" fill="#2d3142">The text and the calls stay.</text>
+<rect x="28" y="631" width="372" height="48" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="380" y="652" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="659" font-size="13.5" font-weight="700" fill="#2d3142">4 Is it pinned or carried?</text>
+<rect x="28" y="719" width="372" height="48" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="380" y="740" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="747" font-size="13.5" font-weight="700" fill="#2d3142">5 Did acm_clear take it?</text>
+<rect x="28" y="807" width="372" height="56" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="380" y="828" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="830.5" font-size="13.5" font-weight="700" fill="#2d3142">6 Is it an old acm_map result?</text>
+<text x="40" y="847.5" font-size="12.5" fill="#2d3142">Older than your newest question</text>
+<rect x="28" y="903" width="372" height="72" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="380" y="924" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="926" font-size="13.5" font-weight="700" fill="#2d3142">7 Is it another old result?</text>
+<text x="40" y="943" font-size="12.5" fill="#2d3142">Older than the recent turns, 400 characters</text>
+<text x="40" y="960" font-size="12.5" fill="#2d3142">or more</text>
+<rect x="500" y="719" width="150" height="256" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="630" y="740" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="512" y="842" font-size="13.5" font-weight="700" fill="#2d3142">Is the stub</text>
+<text x="512" y="860" font-size="13.5" font-weight="700" fill="#2d3142">shorter?</text>
+<rect x="716" y="751" width="156" height="192" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="728" y="783" font-size="13.5" font-weight="700" fill="#2d3142">A stub</text>
+<text x="728" y="800" font-size="12.5" fill="#2d3142">A result:</text>
+<text x="728" y="817" font-size="12.5" fill="#2d3142">"[cleared: bash |</text>
+<text x="728" y="834" font-size="12.5" fill="#2d3142">id N | …]" and</text>
+<text x="728" y="851" font-size="12.5" fill="#2d3142">the call. An old</text>
+<text x="728" y="868" font-size="12.5" fill="#2d3142">message:</text>
+<text x="728" y="885" font-size="12.5" fill="#2d3142">"[compacted: …".</text>
+<text x="728" y="902" font-size="12.5" fill="#2d3142">An acm_map: "call</text>
+<text x="728" y="919" font-size="12.5" fill="#2d3142">it again".</text>
+<rect x="28" y="1031" width="372" height="80" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="380" y="1052" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="1058" font-size="13.5" font-weight="700" fill="#2d3142">8 Is it a very large result?</text>
+<text x="40" y="1075" font-size="12.5" fill="#2d3142">bash, read or web_fetch, 1 text, 10,000</text>
+<text x="40" y="1092" font-size="12.5" fill="#2d3142">characters or more</text>
+<rect x="28" y="1167" width="372" height="88" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="40" y="1189.5" font-size="13.5" font-weight="700" fill="#2d3142">Its start</text>
+<text x="40" y="1206.5" font-size="12.5" fill="#2d3142">The first 1000 characters, and 2 calls:</text>
+<text x="40" y="1223.5" font-size="12.5" fill="#2d3142">acm_recall with id and offset, or with id and</text>
+<text x="40" y="1240.5" font-size="12.5" fill="#2d3142">pattern</text>
+<rect x="500" y="1167" width="340" height="88" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="512" y="1206.5" font-size="13.5" font-weight="700" fill="#2d3142">Whole</text>
+<text x="512" y="1223.5" font-size="12.5" fill="#2d3142">The model sees all of it.</text>
+<line x1="28" y1="1277" x2="872" y2="1277" stroke="#4f5d75" stroke-opacity=".35"/>
+<text x="28" y="1299" font-size="12" font-weight="700" fill="#bf4520">GLOSSARY</text>
+<text x="28" y="1321" font-size="12.5" font-weight="700" fill="#2d3142">turn</text>
+<text x="139.5" y="1321" font-size="12.5" fill="#2d3142">1 question of yours, with all that follows it until your next question.</text>
+<text x="28" y="1341" font-size="12.5" font-weight="700" fill="#2d3142">recent turns</text>
+<text x="139.5" y="1341" font-size="12.5" fill="#2d3142">The last 4 to 7. The border moves at each 4th question, so the cache of the provider stays good.</text>
+<text x="139.5" y="1358" font-size="12.5" fill="#2d3142">After a slide, the newest question is the border.</text>
+<text x="28" y="1378" font-size="12.5" font-weight="700" fill="#2d3142">ASK</text>
+<text x="139.5" y="1378" font-size="12.5" fill="#2d3142">The text that asks the model to prune: acm_map, acm_pin, acm_slide.</text>
+<text x="28" y="1398" font-size="12.5" font-weight="700" fill="#2d3142">thinking</text>
+<text x="139.5" y="1398" font-size="12.5" fill="#2d3142">The notes that a model writes for itself before an answer.</text>
+<text x="28" y="1418" font-size="12.5" font-weight="700" fill="#2d3142">N</text>
+<text x="139.5" y="1418" font-size="12.5" fill="#2d3142">The number of the entry. acm_map shows it.</text>
+<rect x="28" y="1435" width="22" height="14" rx="3" fill="#ffffff" stroke="#2d3142"/><text x="58" y="1446" font-size="12" fill="#5a6580">a step</text>
+<rect x="129" y="1435" width="22" height="14" rx="3" fill="#e9ecf2" stroke="#4f5d75"/><text x="159" y="1446" font-size="12" fill="#5a6580">a question</text>
+<rect x="260" y="1435" width="22" height="14" rx="3" fill="#fbeee9" stroke="#bf4520"/><text x="290" y="1446" font-size="12" fill="#5a6580">a result</text>
+</svg>

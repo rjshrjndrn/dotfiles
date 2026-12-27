@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1349" width="900" height="1349" role="img" aria-labelledby="t d" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+<title id="t">One request: what the model sees</title>
+<desc id="d">Flow of one request through acm, from the store of Roam to the model.</desc>
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#4f5d75"/></marker><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#bf4520"/></marker><marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#2e5aa8"/></marker></defs>
+<rect x=".5" y=".5" width="899" height="1348" rx="8" fill="#f5f5f5" stroke="#c9cedb"/>
+<text x="28" y="40" font-size="20" font-weight="700" fill="#2d3142">One request: what the model sees</text>
+<text x="28" y="70" font-size="12" font-weight="700" fill="#bf4520">PROBLEM</text>
+<text x="120" y="70" font-size="12.5" fill="#2d3142" xml:space="preserve">Old text fills the context, and each request sends it again.</text>
+<text x="28" y="94" font-size="12" font-weight="700" fill="#bf4520">GOAL</text>
+<text x="120" y="94" font-size="12.5" fill="#2d3142" xml:space="preserve">The model gets a short request. The store and your screens keep the whole text.</text>
+<text x="28" y="118" font-size="12" font-weight="700" fill="#bf4520">PARTS</text>
+<text x="120" y="118" font-size="12.5" fill="#2d3142" xml:space="preserve">Roam (store and list of messages), acm, the project notes, the model.</text>
+<text x="28" y="142" font-size="12" font-weight="700" fill="#bf4520">STEPS</text>
+<text x="120" y="142" font-size="12.5" fill="#2d3142" xml:space="preserve">1. acm reads the messages since the newest cut, and the new entries.</text>
+<text x="120" y="159" font-size="12.5" fill="#2d3142" xml:space="preserve">2. It looks if the agent has the tool acm_recall.</text>
+<text x="120" y="176" font-size="12.5" fill="#2d3142" xml:space="preserve">3. The first time, it saves the project notes of this moment in the session.</text>
+<text x="120" y="193" font-size="12.5" fill="#2d3142" xml:space="preserve">4. It makes each message whole, short or a stub (next picture).</text>
+<text x="120" y="210" font-size="12.5" fill="#2d3142" xml:space="preserve">5. It puts its own note, the pins and the carried texts in front.</text>
+<path d="M158,300 L158,352" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M158,420 L158,480" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M288,386 L476,386" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M288,510 L396,510" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M158,540 L158,600" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M288,630 L396,630" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M158,660 L158,824" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M424,656 L424,824" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M606,656 L606,716" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M606,784 L606,824" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M382,876 L382,920" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M736,400 L796,400" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M736,512 L796,512" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M736,1010 L796,1010" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M834,352 L834,282 Q834,274 826,274 L508,274" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<text x="166" y="330.5" font-size="12" fill="#5a6580">before each request</text>
+<text x="312.46" y="376" font-size="12" fill="#5a6580">a fault, also later</text>
+<text x="334.68" y="500" font-size="12" fill="#5a6580">no</text>
+<text x="166" y="574.5" font-size="12" fill="#5a6580">yes</text>
+<text x="334.68" y="620" font-size="12" fill="#5a6580">no</text>
+<text x="166" y="746.5" font-size="12" fill="#5a6580">yes</text>
+<text x="379.4" y="744.5" font-size="12" fill="#5a6580">saved</text>
+<text x="614" y="690.5" font-size="12" fill="#5a6580">error</text>
+<text x="625.08" y="264" font-size="12" fill="#5a6580">the answer, whole</text>
+<rect x="28" y="248" width="480" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="269.5" font-size="13.5" font-weight="700" fill="#2d3142">Roam: the store of the session</text>
+<text x="40" y="286.5" font-size="12.5" fill="#2d3142">Each entry, whole. No cut and no stub changes it.</text>
+<rect x="796" y="352" width="76" height="748" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="808" y="721" font-size="13.5" font-weight="700" fill="#2d3142">The</text>
+<text x="808" y="739" font-size="13.5" font-weight="700" fill="#2d3142">model</text>
+<rect x="28" y="352" width="260" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="373" font-size="13.5" font-weight="700" fill="#2d3142">1 acm reads</text>
+<text x="40" y="390" font-size="12.5" fill="#2d3142">The messages since the newest</text>
+<text x="40" y="407" font-size="12.5" fill="#2d3142">cut, and the new entries</text>
+<rect x="476" y="348" width="260" height="104" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="488" y="370" font-size="13.5" font-weight="700" fill="#2d3142">The request after a fault</text>
+<text x="488" y="387" font-size="12.5" fill="#2d3142">Roam's messages as they are,</text>
+<text x="488" y="404" font-size="12.5" fill="#2d3142">and 1 line in front: "[acm]</text>
+<text x="488" y="421" font-size="12.5" fill="#2d3142">Fault: …". No pins, stubs or</text>
+<text x="488" y="438" font-size="12.5" fill="#2d3142">notes.</text>
+<rect x="28" y="480" width="260" height="60" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="268" y="501" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="505" font-size="13.5" font-weight="700" fill="#2d3142">2 Does the agent have</text>
+<text x="40" y="523" font-size="13.5" font-weight="700" fill="#2d3142">acm_recall?</text>
+<rect x="396" y="468" width="340" height="88" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="408" y="490.5" font-size="13.5" font-weight="700" fill="#2d3142">The request without recall</text>
+<text x="408" y="507.5" font-size="12.5" fill="#2d3142">Pins and carried texts in front. Each</text>
+<text x="408" y="524.5" font-size="12.5" fill="#2d3142">other text stays whole, because nothing</text>
+<text x="408" y="541.5" font-size="12.5" fill="#2d3142">can read the rest.</text>
+<rect x="28" y="600" width="260" height="60" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="268" y="621" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="40" y="625" font-size="13.5" font-weight="700" fill="#2d3142">3 Does the session have</text>
+<text x="40" y="643" font-size="13.5" font-weight="700" fill="#2d3142">its notes?</text>
+<rect x="396" y="588" width="340" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="408" y="609" font-size="13.5" font-weight="700" fill="#2d3142">acm writes them as 1 entry</text>
+<text x="408" y="626" font-size="12.5" fill="#2d3142">The newest 10 notes, as pi shows them. No</text>
+<text x="408" y="643" font-size="12.5" fill="#2d3142">notes here: an empty entry.</text>
+<rect x="476" y="716" width="260" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="488" y="737" font-size="13.5" font-weight="700" fill="#2d3142">The notes are not readable</text>
+<text x="488" y="754" font-size="12.5" fill="#2d3142">This request has none. The</text>
+<text x="488" y="771" font-size="12.5" fill="#2d3142">next request tries again.</text>
+<rect x="28" y="824" width="708" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="845.5" font-size="13.5" font-weight="700" fill="#2d3142">4 acm looks at each message</text>
+<text x="40" y="862.5" font-size="12.5" fill="#2d3142">Whole, short or a stub: see the next picture.</text>
+<rect x="28" y="920" width="708" height="180" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="40" y="941" font-size="13.5" font-weight="700" fill="#2d3142">5 The normal request, in this order</text>
+<rect x="40" y="960" width="165" height="126" rx="4" fill="#ffffff" stroke="#4f5d75" stroke-opacity=".6"/><text x="50" y="980" font-size="12" font-weight="700" fill="#bf4520">First</text>
+<text x="50" y="998" font-size="12" fill="#2d3142">The system text of</text>
+<text x="50" y="1014" font-size="12" fill="#2d3142">Roam</text>
+<rect x="213" y="960" width="165" height="126" rx="4" fill="#ffffff" stroke="#4f5d75" stroke-opacity=".6"/><text x="223" y="980" font-size="12" font-weight="700" fill="#bf4520">Then</text>
+<text x="223" y="998" font-size="12" fill="#2d3142">acm's note: what acm</text>
+<text x="223" y="1014" font-size="12" fill="#2d3142">does, how to use</text>
+<text x="223" y="1030" font-size="12" fill="#2d3142">acm_recall; and the</text>
+<text x="223" y="1046" font-size="12" fill="#2d3142">project notes</text>
+<rect x="386" y="960" width="165" height="126" rx="4" fill="#ffffff" stroke="#4f5d75" stroke-opacity=".6"/><text x="396" y="980" font-size="12" font-weight="700" fill="#bf4520">Then</text>
+<text x="396" y="998" font-size="12" fill="#2d3142">From before the cut,</text>
+<text x="396" y="1014" font-size="12" fill="#2d3142">by number: pins as</text>
+<text x="396" y="1030" font-size="12" fill="#2d3142">[pinned:N …],</text>
+<text x="396" y="1046" font-size="12" fill="#2d3142">carried texts as</text>
+<text x="396" y="1062" font-size="12" fill="#2d3142">[carried:N …]</text>
+<rect x="559" y="960" width="165" height="126" rx="4" fill="#ffffff" stroke="#4f5d75" stroke-opacity=".6"/><text x="569" y="980" font-size="12" font-weight="700" fill="#bf4520">Last</text>
+<text x="569" y="998" font-size="12" fill="#2d3142">The messages since</text>
+<text x="569" y="1014" font-size="12" fill="#2d3142">the newest cut:</text>
+<text x="569" y="1030" font-size="12" fill="#2d3142">whole, short or a</text>
+<text x="569" y="1046" font-size="12" fill="#2d3142">stub</text>
+<line x1="28" y1="1122" x2="872" y2="1122" stroke="#4f5d75" stroke-opacity=".35"/>
+<text x="28" y="1144" font-size="12" font-weight="700" fill="#bf4520">GLOSSARY</text>
+<text x="28" y="1166" font-size="12.5" font-weight="700" fill="#2d3142">cut</text>
+<text x="139.5" y="1166" font-size="12.5" fill="#2d3142">A place in the session. The model does not see the messages before it. A slide or a compaction</text>
+<text x="139.5" y="1183" font-size="12.5" fill="#2d3142">makes it.</text>
+<text x="28" y="1203" font-size="12.5" font-weight="700" fill="#2d3142">pin</text>
+<text x="139.5" y="1203" font-size="12.5" fill="#2d3142">A message that acm_pin protects. It stays after a slide.</text>
+<text x="28" y="1223" font-size="12.5" font-weight="700" fill="#2d3142">carried text</text>
+<text x="139.5" y="1223" font-size="12.5" fill="#2d3142">Your newest questions before the cut (5 at most, 8000 characters together, the newest one</text>
+<text x="139.5" y="1240" font-size="12.5" fill="#2d3142">always), and the newest 2 summaries of Roam that a slide replaced.</text>
+<text x="28" y="1260" font-size="12.5" font-weight="700" fill="#2d3142">stub</text>
+<text x="139.5" y="1260" font-size="12.5" fill="#2d3142">1 or 2 lines in place of a text: its size, some key words and the call that reads it. A stub of</text>
+<text x="139.5" y="1277" font-size="12.5" fill="#2d3142">bash has the end of the output too.</text>
+<text x="28" y="1297" font-size="12.5" font-weight="700" fill="#2d3142">N</text>
+<text x="139.5" y="1297" font-size="12.5" fill="#2d3142">The number of the entry. acm_map shows it.</text>
+<rect x="28" y="1314" width="22" height="14" rx="3" fill="#ffffff" stroke="#2d3142"/><text x="58" y="1325" font-size="12" fill="#5a6580">a step</text>
+<rect x="129" y="1314" width="22" height="14" rx="3" fill="#e9ecf2" stroke="#4f5d75"/><text x="159" y="1325" font-size="12" fill="#5a6580">a question</text>
+<rect x="260" y="1314" width="22" height="14" rx="3" fill="#fbeee9" stroke="#bf4520"/><text x="290" y="1325" font-size="12" fill="#5a6580">a result</text>
+</svg>
