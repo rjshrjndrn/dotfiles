@@ -25,7 +25,8 @@ The rows and the list are in the terminal: `pi-roam-tui --extension <path>/roam/
 - The list is the last good `todo` result of the present branch. It follows a move, a copy and a stop of the worker.
 - `/todo` hides or shows the list, and `/todo expand` shows all its tasks. A subagent has its own
   list, which no screen shows.
-- After a compaction, the model does not see the list. The next `todo` call gives it again, for example `view`.
+- After a compaction, the model does not see the list. With `acm`, an old list of 400 characters or more is a stub for it.
+  The next `todo` call gives the list again, for example `view`.
 
 ## `skill-filter`
 
@@ -88,7 +89,7 @@ request.
 
 ### `acm_recall`
 
-![Search with a query. acm reads this branch, the Roam sessions, the old pi sessions and the project notes, then takes the best 5 messages and 3 notes. The answer has a line for each source that was not readable.](../docs/acm-recall-search.svg)
+![Search with a query. acm reads this branch, the Roam sessions, the old pi sessions and the project notes, then takes the best 5 messages and 3 notes. The answer has a line for each source that was not readable or not read to its end.](../docs/acm-recall-search.svg)
 
 ![Read by id or note. The text comes from 1 of the 4 sources, without the known secrets. A pattern gives the places that have it, and an offset gives the next part. Each source has its own error.](../docs/acm-recall-read.svg)
 
@@ -117,8 +118,8 @@ value, `acm` does not start, and the log of the worker has the reason.
 
 - In the terminal, `/fork` and `/tree` list each ask and each slide note as a message of yours. If you select a slide note
   in `/fork`, its text goes to the editor. Do not send it.
-- After a new attach, Up gives only the texts of a person, also those from the web page. `/acm-prune` is one of them: Up and
-  Enter start a prune again.
+- After a start, a new attach or a `/tree`, Up gives only the texts of a person, also those from the web page.
+  `/acm-prune` is one of them: Up and Enter start a prune again.
 
 ### Limits
 
@@ -138,6 +139,12 @@ value, `acm` does not start, and the log of the worker has the reason.
 **Context and cost**
 
 - A pin costs its tokens in each request. Images of pins and of carried questions are in each request too.
+- A pinned result of 10,000 characters or more shows its first 1000 and the line to read the rest, as in pi.
+- After a compaction that went below 40 %, an ask can come again in the same run.
+- If a compaction or a handoff comes while an ask waits, the ask comes after it, in a small context. The next ask then
+  needs a new cut or a new question.
+- If the model slides in the same answer that reaches 40 %, 1 ask comes that is not necessary.
+- The model can call `acm_map`, `acm_pin` and `acm_slide` in 1 answer, as in pi. Then it pins before it sees the map.
 - Roam counts a new result at its full size. Thus 1 turn with many large results can still start a compaction.
 - In a long run after 1 question, old results stay whole until a slide.
 - These never show only their start: a result with an image or with 2 or more texts, and a result of `codemode`.
@@ -146,6 +153,8 @@ value, `acm` does not start, and the log of the worker has the reason.
 
 **`acm_recall`**
 
+- It searches this session and the newest 50 others. If there are more, the answer says `Older sessions: the newest 50 of
+  <N> searched.` The model can still read an older one by its name and a number.
 - If a text has a hidden secret, the `offset` in its stub can skip some characters. A `pattern` finds them.
 - pi has 1 folder for the sessions of `/a/b-c` and `/a/b/c`, so the hits of both come. It does not read another
   `sessionDir` of pi.
