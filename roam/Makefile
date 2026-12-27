@@ -20,8 +20,8 @@ test: ## Run all tests (test server and faux model, no network)
 demo: ## Run the terminal in a private tmux and check the screen, also that of acm
 	@$(CLEAN) bash -c "bash tui/test/demo.sh && bash tui/test/acm.sh"
 
-page: ## Check that Roam's web page follows a move (needs Firefox)
-	@$(CLEAN) $(TEST) tui/test/page.mjs
+page: ## Check Roam's web page: it follows a move, and it shows acm (needs Firefox and tmux)
+	@$(CLEAN) $(TEST) tui/test/page.mjs tui/test/acm-page.mjs
 
 model: ## Check the models (model/check.sh all: also the large ones)
 	@tla-gate/model/check.sh && ext/model/check.sh && tree/model/check.sh && model/check.sh

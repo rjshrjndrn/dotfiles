@@ -20,16 +20,17 @@ const bash = (command: string) => callAnswer("bash", { command });
 /** Entry 8 is the first message of the person. */
 const PRUNE = [callAnswer("acm_map", {}), callAnswer("acm_pin", { ids: [8], action: "pin" }), callAnswer("acm_slide", { keepMinutes: 0 })];
 const CLEAR = callAnswer("codemode", { code: "return String(await tools.acm_clear({}))" });
-const SCRIPT = [
+const scriptOf = (prunes: string[]) => [
 	...["ONE: a blue door.", LARGE, bash("echo WORK"), ...PRUNE, "TWO: 2000 lines."],
 	...[bash("seq 1 300"), CLEAR, "THREE: cleared."],
-	...[...PRUNE, "FOUR: pruned."],
+	...prunes.flatMap((answer) => [...PRUNE, answer]),
 	...[callAnswer("handoff", { text: "THE NOTE: paint the door" }), "FIVE: from the note."],
 	...[callAnswer("acm_slide", { keepMinutes: 0 }), "SIX: after the slide."],
 	...Array(20).fill("SEVEN: the next answer."),
 ];
 
-export async function serve(t: Pick<TestContext, "after">) {
+/** `prunes`: the last answer of each prune by hand. */
+export async function serve(t: Pick<TestContext, "after">, prunes = ["FOUR: pruned."]) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "acm-screen-")));
 	t.after(() => rmSync(root, { recursive: true }));
 	execFileSync("git", ["init", "-q", root]);
@@ -39,7 +40,7 @@ export async function serve(t: Pick<TestContext, "after">) {
 	await notes.onSessionStart({ sessionId: "a session of pi", cwd: root, gitRoot: root });
 	await notes.saveUserNote("The door is oak");
 	await notes.onSessionShutdown();
-	const x = await open(SCRIPT, [EXT, TREE, GATE, forward(t as TestContext, 16)]);
+	const x = await open(scriptOf(prunes), [EXT, TREE, GATE, forward(t as TestContext, 16)]);
 	t.after(() => x.close());
 	const { machine } = await x.link.folder();
 	const session = await x.roam.make("Demo", { input: { model: x.roam.model, location: { kind: "folder", location: { machine, folder: root } } } });

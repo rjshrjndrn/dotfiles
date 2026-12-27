@@ -47,6 +47,7 @@ export async function openFirefox() {
 		/** Types a text and Enter in the element that has the focus. */
 		type: (words) => keys(`${words}\uE007`),
 		keys,
+		size: (width, height) => command("browsingContext.setViewport", { context, viewport: { width, height } }),
 		close: async () => {
 			socket.close();
 			const ended = once(firefox, "exit");
