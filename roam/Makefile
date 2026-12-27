@@ -4,10 +4,10 @@ NODE := mise x node@26 --
 CLEAN := home=$$(mktemp -d) && trap 'rm -rf "$$home"' EXIT && $(NODE) env HOME="$$home" PI_CODING_AGENT_DIR="$$home/agent"
 TEST := node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000
 
-.PHONY: help install test demo page model
+.PHONY: help install test demo page install-check model
 
 help: ## Show the commands
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-10s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-14s %s\n", $$1, $$2}'
 
 install: ## Install the exact packages, and the language servers for the tests
 	$(NODE) npm ci --no-audit --no-fund
@@ -22,6 +22,9 @@ demo: ## Run the terminal in a private tmux and check the screen, also that of a
 
 page: ## Check Roam's web page: it follows a move, and it shows acm (needs Firefox and tmux)
 	@$(CLEAN) $(TEST) tui/test/page.mjs tui/test/acm-page.mjs
+
+install-check: ## Install the 3 plugins with the real pi-roam in a new home, with its own server
+	@$(CLEAN) bash tui/test/install.sh
 
 model: ## Check the models (model/check.sh all: also the large ones)
 	@tla-gate/model/check.sh && ext/model/check.sh && tree/model/check.sh && model/check.sh
