@@ -56,6 +56,8 @@ const does = {
 	inbox: () => inbox.length === Number(arg),
 	returned: () => until("returned", () => returned.length === Number(arg)),
 	users: async () => console.log(said((await link.history()).flatMap(messagesOf)).join("|")) ?? true,
+	/** The kinds of the entries of a plugin, without the part that all have, and the number of each. */
+	kinds: async () => console.log(Object.entries(Object.groupBy(await link.history(), ({ kind }) => kind.replace(/^roamtui\.ext\./, ""))).filter(([kind]) => kind.startsWith(arg)).map(([kind, all]) => `${kind} ${all.length}`).sort().join(", ")) ?? true,
 	/** All that a refused action could change. */
 	state: async () => console.log(JSON.stringify([await link.newest(), inbox.map((i) => i.id), returned])) ?? true,
 };

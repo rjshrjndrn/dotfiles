@@ -17,8 +17,8 @@ install: ## Install the exact packages, and the language servers for the tests
 test: ## Run all tests (test server and faux model, no network)
 	@$(CLEAN) $(TEST) "ext/test/*.test.ts" "tree/test/*.test.ts" "tla-gate/test/*.test.ts" "tui/test/*.test.mjs"
 
-demo: ## Run the terminal in a private tmux and check the screen
-	@$(CLEAN) bash tui/test/demo.sh
+demo: ## Run the terminal in a private tmux and check the screen, also that of acm
+	@$(CLEAN) bash -c "bash tui/test/demo.sh && bash tui/test/acm.sh"
 
 page: ## Check that Roam's web page follows a move (needs Firefox)
 	@$(CLEAN) $(TEST) tui/test/page.mjs
