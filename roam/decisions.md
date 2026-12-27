@@ -163,11 +163,9 @@ These are absent. Ask if you want one:
 
 - **A harmful web page:** a pin of it can imitate a `[user]` part, so the model can read it as your text. This is also
   true in a `/fork` copy.
-- **3 tests that failed 1 time,** without a known reason, the first 2 under load:
+- **2 tests that failed 1 time,** without a known reason, under load:
   - `acm.test.ts`, "5,000 entries": `hold 9: not bound yet` directly after the kill of a worker.
   - `demo.sh`: double Esc and the list of prompts.
-  - `cancel.test.mjs`, "Esc cancels the compaction of another client": its time limit of 60 s. It passed in 3 other full
-    runs.
 
 ## Open questions
 
