@@ -91,6 +91,7 @@ the terminal; a run on Roam goes on.
 | `/new`, `/resume [words]` | Makes a session with this model and folder, or goes to another one |
 | `/model`, `/thinking`, `/name`, `/compact` | Changes the session for all people. Keys: Ctrl+L, Shift+Tab, or your own |
 | `/acm-prune` | The model pins what is important, and the old part leaves its context ([more](ext/README.md#acm)) |
+| `/council <goal>` | A council of subagents runs a project ([more](ext/README.md#council)) |
 | `/cc NAME`, `/todo` | Gives a secret to `bash`; hides the step list ([more](ext/README.md)) |
 
 An agent can edit guarded code only after its TLA+ spec passes ([more](tla-gate/README.md)). Other pi actions show "Not in

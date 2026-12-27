@@ -176,6 +176,22 @@ value, `acm` does not start, and the log of the worker has the reason.
 - While another program locks the file, each request of a session without its notes, and each search, can wait some
   seconds.
 
+## `/council`
+
+`/council <goal>` runs a project with subagents: a project manager, workers, a critic and a documenter. First the agent
+shows you a plan, and it waits for your "go". It works on the web page and in the terminal. Make this link on each
+machine where an agent works:
+
+```sh
+mkdir -p ~/.config/pi/prompts && ln -s <path>/roam/ext/prompts/council.md ~/.config/pi/prompts/
+```
+
+- Your message shows the whole text of the council, about 1000 words, not only `/council <goal>` as in pi.
+- Roam joins the lines of a goal into 1 line, and removes quotes around words. If the format is important, put the goal in
+  a file and name the file.
+- The council uses the models of pi. If your model provider in Roam does not offer them, the agent uses its own model.
+- The documenter needs the skills `diagram-design` and `humanizer` ([step 1](#your-pi-packages-and-mcp-servers)).
+
 ## `sec`
 
 Start the terminal with `--extension <path>/roam/ext/terminal/cc.ts`.

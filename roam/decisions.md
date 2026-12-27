@@ -102,6 +102,7 @@ To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam
 | `footer` | It can miss the folder, branch, session name and tok/s. No `@` search of its own |
 | `tmux-attention`, `tla-gate`, `skill-filter` | They work |
 | `adhoc-commands` (`/task-log`, `/handover`) | Absent: they call a model with your key |
+| `adhoc-commands`: `/council` | A prompt file: [link it](ext/README.md#council). Your message shows its whole text |
 | `subagent` | Roam's own subagents. The terminal does not show them |
 | `auto-session-name` | Roam takes the first message as the name. `/name` changes it |
 | `image-resize` | Roam uses the size limit of the model, not your 800 px |
@@ -142,7 +143,7 @@ These are absent. Ask if you want one:
 5. **Your own rules:** Roam does not read `SYSTEM.md` and `APPEND_SYSTEM.md`. Copy the parts that you want into
    `~/.config/pi/AGENTS.md`. Prompt files go to `~/.config/pi/prompts`.
 6. **On each machine where an agent works:** [install `mise` and the 3 language servers](ext/README.md#lsp), and
-   [link `/acm-prune`](ext/README.md#use) for the list on the web page.
+   link [`/acm-prune`](ext/README.md#use) and [`/council`](ext/README.md#council).
 7. **In each repo with a TLA guard:** add [the gate line](tla-gate/README.md#install-and-remove) to its `AGENTS.md`.
 
 ## Runs that need a real model or a real person
