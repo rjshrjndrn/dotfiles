@@ -115,6 +115,13 @@ test("forCopy: the copy gets 5 questions, 2 summaries and their images", () => {
 	assert.deepEqual(forCopy([], copy)[0].model, [user(11, [{ type: "text", text }, image])], "a copy of the copy");
 });
 
+test("forCopy: the text of the old messages has no tag of Roam with the name of the person", () => {
+	const from = (id: number, text: string) => question(id, `<sender kind="person" person="p" name="A"/>\n${text}`);
+	const history = [from(1, "first"), from(2, "what is <sender x/> here"), entry(3, answer(3, "a")), cut(4, 3)];
+	const [kept] = forCopy(history.slice(2), history);
+	assert.deepEqual(kept.model, [user(2, "[user]\nfirst\n\n[user]\nwhat is <sender x/> here")]);
+});
+
 test("forCopy: the texts with ids of the source say it, 1 time", () => {
 	const two = [{ type: "text", text: "id 42 | text" }, { type: "text", text: "second" }];
 	const recalled = entry(2, result(2, "r", two, "acm_recall"));

@@ -92,6 +92,7 @@ key '/fork' Enter; see "6: the list of prompts" "Fork from Message"; sleep 0.5; 
 key Up Up; key Enter # over the prompt of the other branch and the slide note
 see "6: the copy is open" "Forked to new session"; until_ok typed 'the next question'; result $? "6: the prompt is in the editor" 40
 [ -z "$OUT" ] || screen >"$OUT/copy.txt"
+tall; once "6: the copy shows the old question" "KEEP the blue door"; hasnt "<sender"; result $? "6: the copy shows no tag of Roam" 40
 key Enter; see "6: the first answer in the copy" "SEVEN: "; gone "6: the copy is idle" "Working"
 last 'any(contains("KEEP the blue door")) and any(contains("THE NOTE: paint the door")) and any(endswith("the next question"))'; result $? "6: the model has the pin, the note and the question there"
 

@@ -188,6 +188,9 @@ test("acm on the page and on the terminal, at the same time", { timeout: 280_000
 		const copy = await link.fork({ from: link.main(), at: await link.newest() }, roam.model, null);
 		await show((await roam.page(copy.id)).path);
 		await until("the note", async () => (await page()).includes("THE NOTE: paint the door"), 60_000);
+		const rows = await page();
+		assert.ok(rows.includes("KEEP the blue door"), "the question");
+		assert.deepEqual(rows.filter((row) => row.includes("<sender")), []);
 		await fromPage("words in the copy");
 		await until("the answer", async () => (await page()).some((row) => row.startsWith("SEVEN:")), 60_000);
 		for (const text of ["KEEP the blue door", "THE NOTE: paint the door", "words in the copy"]) assert.ok(last().some((one) => one.includes(text)), text);

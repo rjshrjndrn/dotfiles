@@ -23,8 +23,8 @@ export function forCopy(active: readonly Entry[], history: readonly Entry[]): re
 	const lost = view([], state).filter(({ id }) => !active.some((entry) => entry.id === id));
 	const copied = active.filter(({ kind }) => kind !== `${KIND}pin` && kind !== `${KIND}clear`).map(mark);
 	if (lost.length === 0) return copied;
-	// The text of an older copy has its roles already.
-	const texts = lost.map(({ id = 0, message }) => splitOf(message).text.replace(/^\[\w+:\d+ (.*)\]\n/, known.get(id)?.kind === `${KIND}kept` ? "" : "[$1]\n"));
+	// The text of an older copy has its roles already. The tag of Roam with the name of the person is not for a reader.
+	const texts = lost.map(({ id = 0, message }) => splitOf(message).text.replace(/^\[\w+:\d+ (.*)\]\n(?:<sender [^>]*\/>\n?)?/, known.get(id)?.kind === `${KIND}kept` ? "" : "[$1]\n"));
 	const message = byUser(texts.join("\n\n"), lost[lost.length - 1].message.timestamp, lost.flatMap(({ message }) => splitOf(message).images));
 	return [{ kind: `${KIND}kept`, model: [message] }, ...copied];
 }
