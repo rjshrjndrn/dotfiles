@@ -13,11 +13,14 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 /** A session with something to compact. `esc()`: the key; `s.own`: how many times pi got it; `s.cancels`: the task ids of the calls. */
 async function long(t, script, options) {
 	const s = await open(t, script, { compactMs: 20_000, ...options });
-	for (const text of ["a", `long ${"y ".repeat(60000)}`, "b"]) await s.peer.submit(text, "followUp", crypto.randomUUID());
-	const words = JSON.stringify(script[2]);
-	// The long text takes its time on a busy machine. A history has it all, so only after the run.
-	const answered = async () => !s.running() && s.inbox() === 0 && JSON.stringify(await s.peer.history()).includes(words);
-	await until("the answers", answered, 60_000);
+	// 1 at a time: Roam takes 2 messages that wait in 1 run, with 1 answer.
+	for (const [i, text] of ["a", `long ${"y ".repeat(60000)}`, "b"].entries()) {
+		await s.peer.submit(text, "followUp", crypto.randomUUID());
+		const words = JSON.stringify(script[i]);
+		// The long text takes its time on a busy machine. A history has it all, so only after the run.
+		const answered = async () => !s.running() && s.inbox() === 0 && JSON.stringify(await s.peer.history()).includes(words);
+		await until(`answer ${i + 1}`, answered, 60_000);
+	}
 	await until("idle", () => !s.session.isStreaming, 60_000);
 	const branch = s.live.link.branch(s.live.link.main());
 	const { cancelCompaction } = branch;
