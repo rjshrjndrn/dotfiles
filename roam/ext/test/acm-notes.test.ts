@@ -212,6 +212,10 @@ test("acm notes: the garbage never has a note without ttlDays", async (t) => {
 	for (const kept of [/Of the dead session\./, /port 8080/, /port 9090/]) assert.match(note, kept);
 	assert.doesNotMatch(note, /time is over/);
 	assert.deepEqual(await pi(root, (bridge) => bridge.queryByFile("a.c")), []);
+	// The tool of pi itself: acm_collect_garbage of pi/.pi/agent/extensions/acm.ts.
+	await pi(root, (bridge) => bridge.collectGarbage({ dryRun: false }));
+	const briefing = await pi(root, (bridge) => bridge.formatSessionBriefing());
+	for (const kept of [/Of the dead session\./, /port 8080/, /port 9090/]) assert.match(briefing, kept);
 });
 
 test("acm notes: without a git repo or on another machine there are none, with the reason", async (t) => {
