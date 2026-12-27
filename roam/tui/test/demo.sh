@@ -84,7 +84,8 @@ until_ok eval '(. "$CONN"; ls "$DATA_DIR"/../home/.local/share/pi/uploads/*/*-im
 sleep 0.5 # the answer to the upload
 key Enter; see "the next prompt works" "FIVE: an answer after the stop."
 hasnt "Working" || gone "idle again" "Working"
-[ "$(peer users)" = "zero, sent before the terminal|first, typed here|third, from another client|run the slow tool|after the stop @image 1" ]
+users=$(peer users)
+[ "$users" = "zero, sent before the terminal|first, typed here|third, from another client|run the slow tool|after the stop @image 1" ] || { echo "peer users: $users"; false; }
 result $? "Roam has the prompts, without the 2 withdrawn texts"
 key '/quit' Enter; see "quit" "EXIT 0"
 calls=$(screen | grep -o 'local model calls = [0-9]*')
