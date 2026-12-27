@@ -8,8 +8,12 @@ Roam does the work and keeps the sessions. The terminal shows a session on pi's 
 
 ## Install
 
-You need Linux, `git`, `make`, `curl`, `jq`, [mise](https://mise.jdx.dev), and `uv` or `pipx`. Node comes from mise. The
-steps use `~/dotfiles`; it must stay there, because Roam links to it. Do not use a git worktree that you will remove.
+You need Linux, `git`, `make`, `curl`, `jq`, `rg` (ripgrep), [mise](https://mise.jdx.dev), and `uv` or `pipx`. Node comes
+from mise. The steps use `~/dotfiles`; it must stay there, because Roam links to it. Do not use a git worktree that you
+will remove.
+
+`rg` must be in the `PATH` of the shell that runs `pi-roam start` or `pi-roam restart`, because the agent gets that `PATH`.
+Without it, `acm_recall` cannot search your old pi sessions, and its answer says so.
 
 **1. The packages** (about 1.2 GB):
 
@@ -86,6 +90,7 @@ the terminal; a run on Roam goes on.
 | `/tree`, double Esc, `/fork`, `/clone` | Goes to another branch, or copies into a new session ([more](tree/README.md)) |
 | `/new`, `/resume [words]` | Makes a session with this model and folder, or goes to another one |
 | `/model`, `/thinking`, `/name`, `/compact` | Changes the session for all people. Keys: Ctrl+L, Shift+Tab, or your own |
+| `/acm-prune` | The model pins what is important, and the old part leaves its context ([more](ext/README.md#acm)) |
 | `/cc NAME`, `/todo` | Gives a secret to `bash`; hides the step list ([more](ext/README.md)) |
 
 An agent can edit guarded code only after its TLA+ spec passes ([more](tla-gate/README.md)). Other pi actions show "Not in
