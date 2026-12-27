@@ -10,7 +10,7 @@ const input = (id, said) => ({
 const assistant = (content) => ({ role: "assistant", content, stopReason: "stop", timestamp: 6, usage: { totalTokens: 1 } });
 
 test("mirror: a user entry loses the sender block and keeps the words", () => {
-	assert.deepEqual(messagesOf(input(1, "hello")), [{ role: "user", content: [text("hello")], timestamp: 5 }]);
+	assert.deepEqual(messagesOf(input(1, "hello")), [{ role: "user", content: [text("hello")], timestamp: 5, person: true }]);
 });
 test("mirror: typed words that look like a sender block stay", () => {
 	assert.deepEqual(messagesOf(input(1, "<sender me> hi"))[0].content, [text("<sender me> hi")]);

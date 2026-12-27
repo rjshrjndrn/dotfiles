@@ -75,13 +75,15 @@ export function messagesOf(entry) {
 	}
 	if (isCommand(entry)) return [cleanDeep({ role: "bashExecution", ...entry.data, timestamp: entry.data.at, excludeFromContext: !entry.model })];
 	const out = [];
+	const by = entry.data && inputAuthor(entry); // a plugin can write such an entry without data
 	for (const message of entry.model ?? []) {
 		if (!["user", "assistant", "toolResult"].includes(message.role)) continue;
 		let content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content ?? []);
-		if (message.role === "user" && inputAuthor(entry)) content = saidParts(content, entry);
+		if (message.role === "user" && by) content = saidParts(content, entry);
 		const shown = answer(cleanDeep({ ...message, content: content.map(part) })).message;
 		// pi puts such a text in the editor (Up, /fork, /tree), and an agent of another session can write it. It must not be a `!command` there.
 		if (message.role === "user" && shown.content.find((p) => p.text?.trim())?.text.trim().startsWith("!")) shown.content.unshift({ type: "text", text: "message: " });
+		if (by?.kind === "person") shown.person = true; // pi puts each user message in the history of Up, also that of a plugin or an agent
 		out.push(shown);
 	}
 	return out;

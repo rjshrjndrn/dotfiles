@@ -17,6 +17,8 @@ last() { (. "$CONN"; tail -1 "$REQUESTS" | jq -e '[.messages[] | .content | if t
 asked() { (. "$CONN"; jq -se '[.[] | select(.at == "request") | .messages[-1].content | if type == "string" then . else map(.text // "") | join("") end] | (map(select(endswith("'"$END"'"))) | length == '"$1"') and all(endswith("/acm-prune") | not)' "$REQUESTS") >/dev/null; }
 # prompt <text> <answer>: the person sends the text, and the run ends
 prompt() { key "$1" Enter; see "'$1': the run ends with its answer" "$2"; gone "'$1': idle" "Working"; }
+# no_others: 4 presses of Up give no text of acm. The editor has no space before a text, the transcript has one
+no_others() { local r=0 _; for _ in 1 2 3 4; do key Up; sleep 0.5; ! screen | grep -qE '^(Compact this session now|\[acm slide\])' || r=1; done; return $r; }
 kinds() { [ "$(peer kinds acm.)" = "$1" ]; }
 ASK="Compact this session now. Do NOT ask for confirmation." END="6. If you were in the middle of a task, resume it."
 
@@ -47,8 +49,11 @@ for text in "${old[@]}"; do once "2: after a new attach: '$text'" "$text"; done
 until_ok starts 1 '\[acm slide\] The entries before'; result $? "2: after a new attach: the slide note is there 1 time" 40
 [ "$(rows | sed -n '/KEEP the blue door/,/THREE: cleared/p' | grep -v '^Took ')" = "$before" ]; result $? "2: after a new attach: the same rows in the same order"
 
+key Up; until_ok typed "clear it"; result $? "1: after a new attach: Up gives his newest text" 40; key C-c; sleep 0.5
+no_others; result $? "1: after a new attach: Up never gives the ask or the slide note" 60
+typed "KEEP the blue door"; result $? "1: after a new attach: the last text of Up is his first one" 60; key C-c; sleep 0.5
+
 echo "== 4. /acm-prune"
-[ -z "$OUT" ] || { : >"$OUT/up.txt"; for _ in 1 2 3 4; do key Up; sleep 0.5; rows | tail -30 | sed -n '/^──/,/^──/p' >>"$OUT/up.txt"; done; key C-c; sleep 0.5; }
 prompt "/acm-prune" "FOUR: pruned."
 once "4: the command is there as he typed it" "/acm-prune"; times 1 "$ASK"; result $? "4: no second ask on the screen"
 asked 2; result $? "4: the model gets the ask, not the word /acm-prune"
@@ -80,6 +85,7 @@ key '/tree' Enter; until_ok has "Session Tree"; key 'six:'; until_ok has "search
 see "5: the way back" "SIX: after the slide."
 until_ok starts 3 '\[acm slide\] The entries before'; result $? "5: the way back: the 3 slide notes are there" 40
 for text in "${old[@]}"; do once "5: the way back: '$text'" "$text"; done
+no_others; result $? "5: the way back: Up never gives the ask or a slide note" 60; key C-c; sleep 0.5
 
 echo "== 6. /fork"
 key '/fork' Enter; see "6: the list of prompts" "Fork from Message"; sleep 0.5; [ -z "$OUT" ] || screen >"$OUT/fork.txt"

@@ -67,6 +67,7 @@ process.on("exit", () => {
 		console.error(`Roam did not confirm this message. Look in the session before you send it again:\n${clean(text)}`);
 });
 const mode = new InteractiveMode(terminal.runtime);
+mode.addMessageToChat = (message, options) => InteractiveMode.prototype.addMessageToChat.call(mode, message, { ...options, populateHistory: options?.populateHistory && message.person }); // see messagesOf
 for (const [signal, quit] of early) process.off(signal, quit);
 await mode.init();
 /** The program ends by itself. The user did not choose it, so the text in the editor must not go. */

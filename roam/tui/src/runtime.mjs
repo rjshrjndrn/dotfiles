@@ -172,7 +172,7 @@ export async function createTerminal({ link, cwd, agentDir, extensionFactories =
 			// pi itself fills the history of Up only at its start.
 			if (reason === "new")
 				for (const { message } of ctx.sessionManager.buildContextEntries())
-					if (message?.role === "user") editor.addToHistory(textOf(message));
+					if (message?.person) editor.addToHistory(textOf(message));
 			return editor;
 		});
 	};

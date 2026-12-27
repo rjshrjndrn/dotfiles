@@ -69,6 +69,11 @@ test("the queue notice: each text is on 1 line, with 80 characters at most, and 
 	assert.deepEqual(texts, ["two lines", "x".repeat(80), `${family.repeat(79)}…`]);
 	await t.close();
 });
+test("an attach: an entry of a plugin with the kind of Roam's input, but without its data, does not stop the screen", async () => {
+	const t = await openTerminal(fakeLink({ views: { 1: view([user(1), { ...user(2), kind: "pi.harness.input" }]) } }));
+	assert.deepEqual(shown(t), ["u1", "u2"]);
+	await t.close();
+});
 test("an attach to an empty queue gives no notice, and a short session needs no 2nd read", async () => {
 	const link = fakeLink({ views: { 1: view([user(1)]) } });
 	const t = await openTerminal(link);

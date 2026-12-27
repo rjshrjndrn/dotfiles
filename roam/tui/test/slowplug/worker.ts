@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
-import { type Context, contribute, defineFacet, plugin } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type Context, contribute, defineFacet, plugin } from "@earendil-works/pi-roam/v1";
 import { CompactionTask, defineExtension, fauxAssistantMessage, fauxProvider, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
-import { defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
+import { defineTool, HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 
 const wait = (ms: number, context: Context) =>
@@ -22,6 +22,22 @@ const slow = defineTool({
 	execute: async (args: { ms: number }, _api: unknown, context: Context) => {
 		await wait(args.ms, context);
 		return { output: [{ type: "text", text: `waited ${args.ms}` }] };
+	},
+});
+
+// biome-ignore lint/suspicious/noExplicitAny: test code around the harness
+let harness: any;
+/** What a plugin puts in the conversation with its own entries. */
+const submits = defineTool({
+	name: "spike_submit",
+	description: "Submits.",
+	parameters: { type: "object", properties: { list: { type: "array" } }, required: ["list"] },
+	direct: true,
+	// biome-ignore lint/suspicious/noExplicitAny: see above
+	execute: async ({ list }: any, { conversationId }: any) => {
+		const conversation = await harness.value.durable.conversation(conversationId, BACKGROUND_CONTEXT);
+		for (const one of list) await conversation.submit(one, BACKGROUND_CONTEXT);
+		return { output: [{ type: "text", text: "submitted" }] };
 	},
 });
 
@@ -81,6 +97,7 @@ export default defineFacet((host, self) => {
 		const look = () => answerSummaries(code.value?.get("pi.test-model-provider.faux" as never)?.value);
 		object.on(code, look);
 		look();
+		harness = object.registry(SessionHarness);
 	});
-	self.contribute(HarnessPlugins, [defineExtension({ name: plugin("roamtui.slow").id("tools"), tools: [slow], hooks: [requests, compaction] })]);
+	self.contribute(HarnessPlugins, [defineExtension({ name: plugin("roamtui.slow").id("tools"), tools: [slow, submits], hooks: [requests, compaction] })]);
 });
