@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1536" width="900" height="1536" role="img" aria-labelledby="t d" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1632" width="900" height="1632" role="img" aria-labelledby="t d" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
 <title id="t">acm_recall with a query: 4 sources</title>
 <desc id="d">The search of acm_recall in 4 sources, its limits, and what the answer says when a source is not readable.</desc>
 <defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#4f5d75"/></marker><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#bf4520"/></marker><marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#2e5aa8"/></marker></defs>
-<rect x=".5" y=".5" width="899" height="1535" rx="8" fill="#f5f5f5" stroke="#c9cedb"/>
+<rect x=".5" y=".5" width="899" height="1631" rx="8" fill="#f5f5f5" stroke="#c9cedb"/>
 <text x="28" y="40" font-size="20" font-weight="700" fill="#2d3142">acm_recall with a query: 4 sources</text>
 <text x="28" y="70" font-size="12" font-weight="700" fill="#bf4520">PROBLEM</text>
 <text x="120" y="70" font-size="12.5" fill="#2d3142" xml:space="preserve">The model does not see old text: a slide, a stub or another session has it.</text>
 <text x="28" y="94" font-size="12" font-weight="700" fill="#bf4520">GOAL</text>
-<text x="120" y="94" font-size="12.5" fill="#2d3142" xml:space="preserve">A few key words find it. The answer tells if a source was not readable.</text>
+<text x="120" y="94" font-size="12.5" fill="#2d3142" xml:space="preserve">A few key words find it. The answer tells if a source was not readable, or not read to its end.</text>
 <text x="28" y="118" font-size="12" font-weight="700" fill="#bf4520">PARTS</text>
 <text x="120" y="118" font-size="12.5" fill="#2d3142" xml:space="preserve">This session, the other Roam sessions, the old pi sessions, the project notes.</text>
 <text x="28" y="142" font-size="12" font-weight="700" fill="#bf4520">STEPS</text>
@@ -16,68 +16,70 @@
 <text x="120" y="176" font-size="12.5" fill="#2d3142" xml:space="preserve">6. The answer has the call that reads each kind of hit whole (next picture).</text>
 <path d="M182,270 L182,314" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
 <path d="M182,370 L182,410" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M182,654 L182,694" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M182,930 L182,970" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M182,750 L182,790" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M182,1026 L182,1066" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
 <path d="M336,342 L724,342" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
 <path d="M336,432 L724,432" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M336,714 L724,714" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M336,998 L724,998" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M336,810 L724,810" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M336,1094 L724,1094" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
 <path d="M336,492 L408,492" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
 <path d="M652,492 L724,492" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
 <path d="M530,526 L530,578" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
 <path d="M336,612 L408,612" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
 <path d="M652,612 L724,612" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M336,768 L408,768" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M652,768 L724,768" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M336,884 L408,884" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M652,884 L724,884" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M336,1072 L408,1072" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M652,1072 L724,1072" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M798,1118 L798,1166" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M612,1190 L512,1190" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M742,1214 L742,1270" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M270,1226 L270,1290" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
-<path d="M872,1314 L879,1314 Q886,1314 886,1307 L886,249 Q886,242 879,242 L872,242" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M336,708 L408,708" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M652,708 L724,708" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M336,864 L408,864" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M652,864 L724,864" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M336,980 L408,980" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M652,980 L724,980" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M336,1168 L408,1168" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M652,1168 L724,1168" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M798,1214 L798,1262" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M612,1286 L512,1286" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M742,1310 L742,1366" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M270,1322 L270,1386" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M872,1410 L879,1410 Q886,1410 886,1403 L886,249 Q886,242 879,242 L872,242" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
 <text x="190" y="394.5" font-size="12" fill="#5a6580">then</text>
-<text x="190" y="678.5" font-size="12" fill="#5a6580">then</text>
-<text x="190" y="954.5" font-size="12" fill="#5a6580">then</text>
+<text x="190" y="774.5" font-size="12" fill="#5a6580">then</text>
+<text x="190" y="1050.5" font-size="12" fill="#5a6580">then</text>
 <text x="515.36" y="332" font-size="12" fill="#5a6580">hits</text>
 <text x="515.36" y="422" font-size="12" fill="#5a6580">hits</text>
-<text x="515.36" y="704" font-size="12" fill="#5a6580">hits</text>
-<text x="515.36" y="988" font-size="12" fill="#5a6580">hits</text>
+<text x="515.36" y="800" font-size="12" fill="#5a6580">hits</text>
+<text x="515.36" y="1084" font-size="12" fill="#5a6580">hits</text>
 <text x="346.38" y="482" font-size="12" fill="#5a6580">changed</text>
 <text x="673.36" y="482" font-size="12" fill="#5a6580">hits</text>
 <text x="538" y="556.5" font-size="12" fill="#5a6580">error</text>
 <text x="353.7" y="602" font-size="12" fill="#5a6580">error</text>
-<text x="346.38" y="758" font-size="12" fill="#5a6580">3 s end</text>
-<text x="353.7" y="874" font-size="12" fill="#5a6580">error</text>
-<text x="353.7" y="1062" font-size="12" fill="#5a6580">error</text>
-<text x="551.02" y="1180" font-size="12" fill="#5a6580">yes</text>
-<text x="750" y="1246.5" font-size="12" fill="#5a6580">no</text>
+<text x="357.36" y="698" font-size="12" fill="#5a6580">more</text>
+<text x="346.38" y="854" font-size="12" fill="#5a6580">3 s end</text>
+<text x="353.7" y="970" font-size="12" fill="#5a6580">error</text>
+<text x="353.7" y="1158" font-size="12" fill="#5a6580">error</text>
+<text x="551.02" y="1276" font-size="12" fill="#5a6580">yes</text>
+<text x="750" y="1342.5" font-size="12" fill="#5a6580">no</text>
 <rect x="28" y="214" width="844" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
 <text x="40" y="237.5" font-size="13.5" font-weight="700" fill="#2d3142">acm_recall({"query": "retry limit"})</text>
 <text x="40" y="254.5" font-size="12.5" fill="#2d3142">1000 characters at most. Key words, not a sentence.</text>
 <rect x="28" y="314" width="308" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
 <text x="40" y="337.5" font-size="13.5" font-weight="700" fill="#2d3142">1 This branch</text>
 <text x="40" y="354.5" font-size="12.5" fill="#2d3142">Each entry, also before a cut</text>
-<rect x="28" y="410" width="308" height="244" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-<text x="40" y="502" font-size="13.5" font-weight="700" fill="#2d3142">2 Roam sessions on this machine</text>
-<text x="40" y="519" font-size="12.5" fill="#2d3142">This session first (its other</text>
-<text x="40" y="536" font-size="12.5" fill="#2d3142">branches and subagents), then the</text>
-<text x="40" y="553" font-size="12.5" fill="#2d3142">newest 50 others. The answer does not</text>
-<text x="40" y="570" font-size="12.5" fill="#2d3142">name the older ones.</text>
-<rect x="28" y="694" width="308" height="236" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-<text x="40" y="782" font-size="13.5" font-weight="700" fill="#2d3142">3 Old pi sessions</text>
-<text x="40" y="799" font-size="12.5" fill="#2d3142">Each file of this folder, the newest</text>
-<text x="40" y="816" font-size="12.5" fill="#2d3142">first. Nothing is said if the folder</text>
-<text x="40" y="833" font-size="12.5" fill="#2d3142">is on another machine, or has no pi</text>
-<text x="40" y="850" font-size="12.5" fill="#2d3142">files.</text>
-<rect x="28" y="970" width="308" height="148" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-<text x="40" y="1014" font-size="13.5" font-weight="700" fill="#2d3142">4 Project notes</text>
-<text x="40" y="1031" font-size="12.5" fill="#2d3142">All notes, also expired ones. Nothing</text>
-<text x="40" y="1048" font-size="12.5" fill="#2d3142">is said if there are none here:</text>
-<text x="40" y="1065" font-size="12.5" fill="#2d3142">another machine, or no git</text>
-<text x="40" y="1082" font-size="12.5" fill="#2d3142">repository.</text>
+<rect x="28" y="410" width="308" height="340" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="558.5" font-size="13.5" font-weight="700" fill="#2d3142">2 Roam sessions on this machine</text>
+<text x="40" y="575.5" font-size="12.5" fill="#2d3142">This session first (its other</text>
+<text x="40" y="592.5" font-size="12.5" fill="#2d3142">branches and subagents), then the</text>
+<text x="40" y="609.5" font-size="12.5" fill="#2d3142">newest 50 others.</text>
+<rect x="28" y="790" width="308" height="236" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="878" font-size="13.5" font-weight="700" fill="#2d3142">3 Old pi sessions</text>
+<text x="40" y="895" font-size="12.5" fill="#2d3142">Each file of this folder, the newest</text>
+<text x="40" y="912" font-size="12.5" fill="#2d3142">first. Nothing is said if the folder</text>
+<text x="40" y="929" font-size="12.5" fill="#2d3142">is on another machine, or has no pi</text>
+<text x="40" y="946" font-size="12.5" fill="#2d3142">files.</text>
+<rect x="28" y="1066" width="308" height="148" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="1110" font-size="13.5" font-weight="700" fill="#2d3142">4 Project notes</text>
+<text x="40" y="1127" font-size="12.5" fill="#2d3142">All notes, also expired ones. Nothing</text>
+<text x="40" y="1144" font-size="12.5" fill="#2d3142">is said if there are none here:</text>
+<text x="40" y="1161" font-size="12.5" fill="#2d3142">another machine, or no git</text>
+<text x="40" y="1178" font-size="12.5" fill="#2d3142">repository.</text>
 <rect x="408" y="458" width="244" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
 <text x="420" y="479" font-size="13.5" font-weight="700" fill="#2d3142">acm reads it 1 more time</text>
 <text x="420" y="496" font-size="12.5" fill="#2d3142">A closed session opened</text>
@@ -86,57 +88,62 @@
 <text x="420" y="599" font-size="13.5" font-weight="700" fill="#2d3142">The answer says</text>
 <text x="420" y="616" font-size="12.5" fill="#2d3142">"Older sessions: not</text>
 <text x="420" y="633" font-size="12.5" fill="#2d3142">readable (…)"</text>
-<rect x="408" y="734" width="244" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-<text x="420" y="755" font-size="13.5" font-weight="700" fill="#2d3142">The answer says</text>
-<text x="420" y="772" font-size="12.5" fill="#2d3142">"stopped after 3 s, at least</text>
-<text x="420" y="789" font-size="12.5" fill="#2d3142">the newest 4 of 9 read"</text>
-<rect x="408" y="850" width="244" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-<text x="420" y="871" font-size="13.5" font-weight="700" fill="#2d3142">The answer says</text>
-<text x="420" y="888" font-size="12.5" fill="#2d3142">"Old pi files: not readable</text>
-<text x="420" y="905" font-size="12.5" fill="#2d3142">(…)", also without rg</text>
-<rect x="408" y="1038" width="244" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-<text x="420" y="1059" font-size="13.5" font-weight="700" fill="#2d3142">The answer says</text>
-<text x="420" y="1076" font-size="12.5" fill="#2d3142">"Project notes: not readable</text>
-<text x="420" y="1093" font-size="12.5" fill="#2d3142">(…)"</text>
-<rect x="724" y="314" width="148" height="804" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-<text x="736" y="626" font-size="13.5" font-weight="700" fill="#2d3142">5 acm takes the</text>
-<text x="736" y="644" font-size="13.5" font-weight="700" fill="#2d3142">best</text>
-<text x="736" y="661" font-size="12.5" fill="#2d3142">5 messages at</text>
-<text x="736" y="678" font-size="12.5" fill="#2d3142">most, 3 places</text>
-<text x="736" y="695" font-size="12.5" fill="#2d3142">in each. 3 notes</text>
-<text x="736" y="712" font-size="12.5" fill="#2d3142">at most. sec</text>
-<text x="736" y="729" font-size="12.5" fill="#2d3142">hides values</text>
-<text x="736" y="746" font-size="12.5" fill="#2d3142">before each cut.</text>
-<text x="736" y="763" font-size="12.5" fill="#2d3142">8900 characters</text>
-<text x="736" y="780" font-size="12.5" fill="#2d3142">at most. Each</text>
-<text x="736" y="797" font-size="12.5" fill="#2d3142">line about a</text>
-<text x="736" y="814" font-size="12.5" fill="#2d3142">fault stays.</text>
-<rect x="612" y="1166" width="260" height="48" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
-<text x="852" y="1187" font-size="14" font-weight="700" fill="#bf4520">?</text>
-<text x="624" y="1194" font-size="13.5" font-weight="700" fill="#2d3142">Does a message match?</text>
-<rect x="28" y="1158" width="484" height="68" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
-<text x="40" y="1179" font-size="13.5" font-weight="700" fill="#2d3142">6 The hits</text>
-<text x="40" y="1196" font-size="12.5" fill="#2d3142">Session, number, age and the text around the words. The last</text>
-<text x="40" y="1213" font-size="12.5" fill="#2d3142">line has the calls: "Read: acm_recall(…)".</text>
-<rect x="612" y="1270" width="260" height="88" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
-<text x="624" y="1292.5" font-size="13.5" font-weight="700" fill="#2d3142">No hit</text>
-<text x="624" y="1309.5" font-size="12.5" fill="#2d3142">"No match … Try other words."</text>
-<text x="624" y="1326.5" font-size="12.5" fill="#2d3142">Notes that match are still</text>
-<text x="624" y="1343.5" font-size="12.5" fill="#2d3142">there.</text>
-<rect x="28" y="1290" width="484" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-<text x="40" y="1313.5" font-size="13.5" font-weight="700" fill="#2d3142">The model reads 1 hit</text>
-<text x="40" y="1330.5" font-size="12.5" fill="#2d3142">See the next picture.</text>
-<line x1="28" y1="1380" x2="872" y2="1380" stroke="#4f5d75" stroke-opacity=".35"/>
-<text x="28" y="1402" font-size="12" font-weight="700" fill="#bf4520">GLOSSARY</text>
-<text x="28" y="1424" font-size="12.5" font-weight="700" fill="#2d3142">hit</text>
-<text x="93.75" y="1424" font-size="12.5" fill="#2d3142">A message or a note with 1 of the words or more.</text>
-<text x="28" y="1444" font-size="12.5" font-weight="700" fill="#2d3142">rg</text>
-<text x="93.75" y="1444" font-size="12.5" fill="#2d3142">ripgrep, a search program. The worker must find it in its PATH.</text>
-<text x="28" y="1464" font-size="12.5" font-weight="700" fill="#2d3142">branch</text>
-<text x="93.75" y="1464" font-size="12.5" fill="#2d3142">A session has more than 1 after /tree. acm_recall marks hits of the other ones.</text>
-<text x="28" y="1484" font-size="12.5" font-weight="700" fill="#2d3142">sec</text>
-<text x="93.75" y="1484" font-size="12.5" fill="#2d3142">The part that hides your secrets: [sec:NAME]. It knows only the values that this session has now.</text>
-<rect x="28" y="1501" width="22" height="14" rx="3" fill="#ffffff" stroke="#2d3142"/><text x="58" y="1512" font-size="12" fill="#5a6580">a step</text>
-<rect x="129" y="1501" width="22" height="14" rx="3" fill="#e9ecf2" stroke="#4f5d75"/><text x="159" y="1512" font-size="12" fill="#5a6580">a question</text>
-<rect x="260" y="1501" width="22" height="14" rx="3" fill="#fbeee9" stroke="#bf4520"/><text x="290" y="1512" font-size="12" fill="#5a6580">a result</text>
+<rect x="408" y="674" width="244" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="420" y="695" font-size="13.5" font-weight="700" fill="#2d3142">The answer says</text>
+<text x="420" y="712" font-size="12.5" fill="#2d3142">"Older sessions: the newest</text>
+<text x="420" y="729" font-size="12.5" fill="#2d3142">50 of 80 searched."</text>
+<rect x="408" y="830" width="244" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="420" y="851" font-size="13.5" font-weight="700" fill="#2d3142">The answer says</text>
+<text x="420" y="868" font-size="12.5" fill="#2d3142">"stopped after 3 s, at least</text>
+<text x="420" y="885" font-size="12.5" fill="#2d3142">the newest 4 of 9 read"</text>
+<rect x="408" y="946" width="244" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="420" y="967" font-size="13.5" font-weight="700" fill="#2d3142">The answer says</text>
+<text x="420" y="984" font-size="12.5" fill="#2d3142">"Old pi files: not readable</text>
+<text x="420" y="1001" font-size="12.5" fill="#2d3142">(…)", also without rg</text>
+<rect x="408" y="1134" width="244" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="420" y="1155" font-size="13.5" font-weight="700" fill="#2d3142">The answer says</text>
+<text x="420" y="1172" font-size="12.5" fill="#2d3142">"Project notes: not readable</text>
+<text x="420" y="1189" font-size="12.5" fill="#2d3142">(…)"</text>
+<rect x="724" y="314" width="148" height="900" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="736" y="665.5" font-size="13.5" font-weight="700" fill="#2d3142">5 acm takes the</text>
+<text x="736" y="683.5" font-size="13.5" font-weight="700" fill="#2d3142">best</text>
+<text x="736" y="700.5" font-size="12.5" fill="#2d3142">5 messages at</text>
+<text x="736" y="717.5" font-size="12.5" fill="#2d3142">most, 3 places</text>
+<text x="736" y="734.5" font-size="12.5" fill="#2d3142">in each. 3 notes</text>
+<text x="736" y="751.5" font-size="12.5" fill="#2d3142">at most. sec</text>
+<text x="736" y="768.5" font-size="12.5" fill="#2d3142">hides values</text>
+<text x="736" y="785.5" font-size="12.5" fill="#2d3142">before each cut.</text>
+<text x="736" y="802.5" font-size="12.5" fill="#2d3142">8900 characters</text>
+<text x="736" y="819.5" font-size="12.5" fill="#2d3142">at most. The</text>
+<text x="736" y="836.5" font-size="12.5" fill="#2d3142">lines of "The</text>
+<text x="736" y="853.5" font-size="12.5" fill="#2d3142">answer says"</text>
+<text x="736" y="870.5" font-size="12.5" fill="#2d3142">stay.</text>
+<rect x="612" y="1262" width="260" height="48" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="852" y="1283" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="624" y="1290" font-size="13.5" font-weight="700" fill="#2d3142">Does a message match?</text>
+<rect x="28" y="1254" width="484" height="68" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="40" y="1275" font-size="13.5" font-weight="700" fill="#2d3142">6 The hits</text>
+<text x="40" y="1292" font-size="12.5" fill="#2d3142">Session, number, age and the text around the words. The last</text>
+<text x="40" y="1309" font-size="12.5" fill="#2d3142">line has the calls: "Read: acm_recall(…)".</text>
+<rect x="612" y="1366" width="260" height="88" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="624" y="1388.5" font-size="13.5" font-weight="700" fill="#2d3142">No hit</text>
+<text x="624" y="1405.5" font-size="12.5" fill="#2d3142">"No match … Try other words."</text>
+<text x="624" y="1422.5" font-size="12.5" fill="#2d3142">Notes that match are still</text>
+<text x="624" y="1439.5" font-size="12.5" fill="#2d3142">there.</text>
+<rect x="28" y="1386" width="484" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="1409.5" font-size="13.5" font-weight="700" fill="#2d3142">The model reads 1 hit</text>
+<text x="40" y="1426.5" font-size="12.5" fill="#2d3142">See the next picture.</text>
+<line x1="28" y1="1476" x2="872" y2="1476" stroke="#4f5d75" stroke-opacity=".35"/>
+<text x="28" y="1498" font-size="12" font-weight="700" fill="#bf4520">GLOSSARY</text>
+<text x="28" y="1520" font-size="12.5" font-weight="700" fill="#2d3142">hit</text>
+<text x="93.75" y="1520" font-size="12.5" fill="#2d3142">A message or a note with 1 of the words or more.</text>
+<text x="28" y="1540" font-size="12.5" font-weight="700" fill="#2d3142">rg</text>
+<text x="93.75" y="1540" font-size="12.5" fill="#2d3142">ripgrep, a search program. The worker must find it in its PATH.</text>
+<text x="28" y="1560" font-size="12.5" font-weight="700" fill="#2d3142">branch</text>
+<text x="93.75" y="1560" font-size="12.5" fill="#2d3142">A session has more than 1 after /tree. acm_recall marks hits of the other ones.</text>
+<text x="28" y="1580" font-size="12.5" font-weight="700" fill="#2d3142">sec</text>
+<text x="93.75" y="1580" font-size="12.5" fill="#2d3142">The part that hides your secrets: [sec:NAME]. It knows only the values that this session has now.</text>
+<rect x="28" y="1597" width="22" height="14" rx="3" fill="#ffffff" stroke="#2d3142"/><text x="58" y="1608" font-size="12" fill="#5a6580">a step</text>
+<rect x="129" y="1597" width="22" height="14" rx="3" fill="#e9ecf2" stroke="#4f5d75"/><text x="159" y="1608" font-size="12" fill="#5a6580">a question</text>
+<rect x="260" y="1597" width="22" height="14" rx="3" fill="#fbeee9" stroke="#bf4520"/><text x="290" y="1608" font-size="12" fill="#5a6580">a result</text>
 </svg>
