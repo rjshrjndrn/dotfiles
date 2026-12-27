@@ -1,7 +1,7 @@
 // The trigger of acm: when it asks the model to prune, and what must come before the slide. ../model/Acm.tla has the rules.
 import { type Entry, isAsk, KIND, type State } from "./acm-view.ts";
 
-/** What an ask is for: the newest question, or a newer slide that helped. Nothing below the limit, or if the ask is there. */
+/** What an ask is for: the newest question, or a newer cut that helped, of acm or of Roam. Nothing below the limit, or if the ask is there. */
 export function askKey({ ask, latest, slides }: State, tokens: number, window: number | undefined, percent: number) {
 	const limit = ((window ?? 0) * percent) / 100;
 	if (limit === 0 || tokens < limit) return undefined;

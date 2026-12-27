@@ -32,6 +32,7 @@ const ask = (id: number): Entry => ({ id, kind: "roamtui.ext.acm.ask", data: { k
 const next = (id: number): Entry => ({ id, kind: "pi.user", model: [said("user", id, ASK)] });
 const slide = (id: number, head: number): Entry => ({ id, kind: "roamtui.ext.acm.slide", head, data: { call: `s${id}` }, model: [said("user", id, "[acm slide]")] });
 const compaction = (id: number, head: number): Entry => ({ id, kind: "pi.compaction", head, model: [said("user", id, "SUMMARY")] });
+const handoff = (id: number): Entry => ({ id, kind: "pi.reset", head: id, model: [said("user", id, "HANDOFF")] });
 const pin = (id: number, data: object = { add: [{ id: 1, at: 1 }] }): Entry => ({ id, kind: "roamtui.ext.acm.pin", data });
 
 /** Each entry that asks for a prune. */
@@ -92,7 +93,16 @@ const ROWS: Row[] = [
 	{ name: "the second slide, by hand, did not help", history: [...asked, slide(5, 4), answer(6, 100), slide(7, 6), answer(8)], key: 5 },
 	{ name: "2 slides before 1 answer", history: [...asked, slide(5, 2), slide(6, 4), answer(7, 100)], key: 6 },
 	{ name: "a slide that helped before the question", history: [...asked, slide(5, 4), answer(6, 100), question(7), answer(8)], key: 7 },
-	{ name: "a compaction of Roam is no slide", history: [...asked, compaction(5, 4), answer(6, 100)] },
+
+	{ name: "a compaction that helped", history: [...asked, compaction(5, 4), answer(6, 399)], key: 5 },
+	{ name: "a compaction that helped, and its ask", history: [...asked, compaction(5, 4), answer(6, 100), ask(7), answer(8)] },
+	{ name: "a compaction with a first answer at the limit", history: [...asked, compaction(5, 4), answer(6, 400)] },
+	{ name: "a compaction before an ask that waited", history: [...start, compaction(3, 2), ask(4), answer(5, 100)] },
+	{ name: "a compaction without an ask before it", history: [...start, compaction(3, 2), answer(4, 100)], key: 3 },
+	{ name: "a compaction that did not help, after one that helped", history: [...asked, compaction(5, 4), answer(6, 100), compaction(7, 6), answer(8)], key: 5 },
+	{ name: "a slide and a compaction before 1 answer", history: [...asked, slide(5, 2), compaction(6, 4), answer(7, 100)], key: 6 },
+	{ name: "a handoff that helped", history: [...asked, handoff(5), answer(6, 100)], key: 5 },
+	{ name: "a reset without a message", history: [...asked, { id: 5, kind: "pi.reset", head: 5 }, answer(6, 100)], key: 5 },
 ];
 
 for (const { name, history, usage = 500, percent = 40, key } of ROWS)
@@ -102,6 +112,29 @@ for (const { name, history, usage = 500, percent = 40, key } of ROWS)
 		assert.equal(askKey(state, usage, WINDOW, percent), key);
 		assert.deepEqual(state, before, "it writes nothing into the state");
 	});
+
+test("askKey: a run of 1 question with 5 compactions: 1 ask for the question and 1 after each, only if it helped", () => {
+	/** The entries that got an ask, if the model ignores each one. `first`: the tokens of the first answer after a compaction. */
+	const asksOf = (first: number) => {
+		const history = [question(1)];
+		const keys: number[] = [];
+		const add = (make: (id: number) => Entry) => history.push(make(history.length + 1));
+		for (let round = 0; round < 6; round++) {
+			if (round > 0) add((id) => compaction(id, id - 1));
+			for (const tokens of [round > 0 ? first : 100, 450, 600, 800]) {
+				const key = askKey(fold(history), tokens, WINDOW, 40);
+				add((id) => answer(id, tokens));
+				if (key) keys.push(key);
+				if (key) add(ask);
+			}
+		}
+		return { keys, cuts: history.filter(({ kind }) => kind === "pi.compaction").map(({ id }) => id) };
+	};
+	const { keys, cuts } = asksOf(100);
+	assert.equal(cuts.length, 5);
+	assert.deepEqual(keys, [1, ...cuts]);
+	assert.deepEqual(asksOf(400).keys, [1], "the context stays above the limit");
+});
 
 test("askKey: 1 state for each limit, thus the state has no limit", () => {
 	const state = fold([...asked, slide(5, 4), answer(6, 200)]);

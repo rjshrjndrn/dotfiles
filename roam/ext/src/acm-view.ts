@@ -14,7 +14,7 @@ type FromUser = Entry & { readonly model: readonly [Message, ...Message[]] };
  * `last`: the newest entry that is in the state. `ids`: the entries of each message key, the oldest first. `slide`: the first entry after the cut.
  * `cut`: the newest one. `landed`: the calls of `acm_slide` with an entry. `latest`: the newest questions. `asked`: those that the newest cut carries.
  * `summary`: the newest cut, if Roam made it. `summaries`: the newest that a slide replaced. `questions`: the ids of all.
- * `ask`: the newest one. `slides`: those after the newest question, with the tokens of the first answer after each.
+ * `ask`: the newest one. `slides`: the cuts after the newest question, also those of Roam, with the tokens of the first answer after each.
  * `clears`: what `acm_clear` took. `clearBefore`: of the newest slide, where its old results end.
  */
 export type State = {
@@ -112,6 +112,7 @@ export function fold(history: readonly Entry[], state: State = { last: 0, ids: n
 			for (const slide of state.slides) slide.first ??= message.usage?.totalTokens;
 		if (head === undefined) continue;
 		state.cut = id;
+		state.slides.push({ id });
 		state.asked = carriedOf(state.latest);
 		const own = kind === `${KIND}slide`;
 		if (own) {
@@ -119,7 +120,6 @@ export function fold(history: readonly Entry[], state: State = { last: 0, ids: n
 			state.slide = head;
 			state.clearBefore = clearBefore;
 			state.landed.add(call);
-			state.slides.push({ id });
 			if (state.summary) state.summaries = [...state.summaries, state.summary].slice(-SUMMARIES);
 		}
 		state.summary = !own && isFromUser(entry) ? entry : undefined;

@@ -45,7 +45,8 @@
 (*                is in each request 1 time.                               *)
 (*  TrueReport  - no request shows a false text about a slide.             *)
 (*  OnePrune    - 1 ask at most for each `key`.                            *)
-(*  AskBound    - asks of 1 question <= 1 + its slides that helped.        *)
+(*  AskBound    - asks of 1 question <= 1 + its cuts that helped, of acm   *)
+(*                or of Roam.                                              *)
 (*  Lands       - a requested slide lands, or a request tells the model,   *)
 (*                or the result left the context.                          *)
 (*  Asks        - above the limit, each new `key` gets its ask. A stopped  *)
@@ -62,7 +63,9 @@
 (*  Answer  "real"      [D] an answer that Stop or an error cut is none    *)
 (*          "any"       [B] it counts, with its usage of 0                 *)
 (*  Block   FALSE       [D]   TRUE [B] beforeCompact declines              *)
-(*  Key     "good"      [D] only a slide that helped hides the question    *)
+(*  Key     "cut"       [D] each cut that helped hides the question        *)
+(*          "good"      [F] only a slide that helped: no ask after Roam's  *)
+(*                      compaction                                         *)
 (*          "largest"   [F] a newer slide always hides it                  *)
 (*          "each"      [B] the same, without the test of its first answer *)
 (*  Drop    "now"       [D] each request has the dropped text              *)
@@ -126,9 +129,9 @@ Later(h) == IF Marker(h) = 0 THEN Cuts(h) ELSE {c \in Rest(h) : h[c].k \in Input
 \* Without a message that needs an answer, Roam starts no run.
 Due(h) == IF Rest(h) = {} THEN TRUE ELSE h[Max(Rest(h))].k # "answer"
 
-\* The next answer. Of the older ones, only the usage of the first after a slide is needed: fewer states.
+\* The next answer. Of the older ones, only the usage of the first after a cut is needed: fewer states.
 Answered(h, e) ==
-  LET first(i) == \E s \in Of(h, {"slide"}) : s < i /\ \A x \in Of(h, {"answer"}) : ~(s < x /\ x < i /\ h[x].c = 0)
+  LET first(i) == \E s \in Of(h, Heads) : s < i /\ \A x \in Of(h, {"answer"}) : ~(s < x /\ x < i /\ h[x].c = 0)
   IN Append([i \in DOMAIN h |-> IF h[i].k = "answer" /\ ~first(i) THEN [h[i] EXCEPT !.m = ""] ELSE h[i]], e)
 
 \* ---- acm: the view ----
@@ -157,10 +160,10 @@ True(h, r) == CASE Text(h, r) \in {"requested", "slid"} -> Entry(h, h[r].c)
 
 \* ---- acm: the trigger and the gate ----
 Answers(h, how) == {i \in Of(h, {"answer"}) : how = "any" \/ h[i].c = 0}
-\* In the hook, the answer is not in the history. It is above the limit there, so it helps no slide.
+\* In the hook, the answer is not in the history. It is above the limit there, so it helps no cut.
 Helped(h, s, how) == LET after == {i \in Answers(h, how) : i > s} IN after # {} /\ h[Min(after)].m = "low"
 KeyOf(h, rule, how) ==
-  LET s == Newest({i \in Of(h, {"slide"}) : rule # "good" \/ Helped(h, i, how)})
+  LET s == Newest({i \in Of(h, IF rule = "cut" THEN Heads ELSE {"slide"}) : rule \notin {"cut", "good"} \/ Helped(h, i, how)})
       key == IF s > Question(h) THEN s ELSE Question(h)
   IN IF rule = "largest" /\ key = s /\ ~Helped(h, s, how) THEN 0 ELSE key
 Open(h, key) == key # 0 /\ \A i \in Of(h, {"ask", "typed"}) : i < key
@@ -215,7 +218,7 @@ define
   Scope(q) == {i \in DOMAIN hist : i > q /\ \A x \in Of(hist, {"human"}) : ~(q < x /\ x <= i)}
   Count(q) == Cardinality(Scope(q) \cap Of(hist, {"ask"}))
   AskBound == Sent => \A q \in Of(hist, {"human"}) :
-                Count(q) <= 1 + Cardinality({i \in Scope(q) \cap Of(hist, {"slide"}) : Helped(hist, i, "real")})
+                Count(q) <= 1 + Cardinality({i \in Scope(q) \cap Of(hist, Heads) : Helped(hist, i, "real")})
 
   \* A slide without an entry, and no request before an answer said so.
   Pending == \E r \in Rest(hist) :
@@ -223,7 +226,7 @@ define
                /\ \A i \in Answers(hist, "real") : i > r => Text(SubSeq(hist, 1, i - 1), r) # "dropped"
   Lands == Pending ~> (~Pending \/ (at = "idle" /\ quiet))
   \* The last answer was above the limit, and the key that is right for it has no ask.
-  Owed == LET k == KeyOf(hist, "good", "real")
+  Owed == LET k == KeyOf(hist, "cut", "real")
               a == Newest(Answers(hist, "real"))
           IN a > k /\ hist[a].m \in Above /\ Open(hist, k)
   Asks == Owed ~> (~Owed \/ (at = "idle" /\ quiet))
@@ -235,6 +238,7 @@ define
   NoSlide == Of(hist, {"slide"}) = {}
   NoDrop == Sent => Requested = {}
   OneAsk == Sent => \A q \in Of(hist, {"human"}) : Count(q) <= 1
+  NoCompKey == Sent => \A i \in Of(hist, {"ask"}) : hist[hist[i].n].k # "comp"
 end define;
 
 \* `h` ends with what lands before the queue. `after` = the continuation, which lands after it.
@@ -398,7 +402,7 @@ X: while TRUE do
    end while;
 end process;
 end algorithm *)
-\* BEGIN TRANSLATION (chksum(pcal) = "e3fa34ed" /\ chksum(tla) = "b733c0b8")
+\* BEGIN TRANSLATION (chksum(pcal) = "a188070" /\ chksum(tla) = "43ff774f")
 VARIABLES hist, inbox, reqs, asked, at, got, usage, key, calls, j, cut, auto, 
           stop, quiet, rounds, pins, full, users, stops, crashes, errs, moves, 
           comps
@@ -427,7 +431,7 @@ OnePrune == Sent => \A a, b \in Of(hist, {"ask"}) : a # b => hist[a].n # hist[b]
 Scope(q) == {i \in DOMAIN hist : i > q /\ \A x \in Of(hist, {"human"}) : ~(q < x /\ x <= i)}
 Count(q) == Cardinality(Scope(q) \cap Of(hist, {"ask"}))
 AskBound == Sent => \A q \in Of(hist, {"human"}) :
-              Count(q) <= 1 + Cardinality({i \in Scope(q) \cap Of(hist, {"slide"}) : Helped(hist, i, "real")})
+              Count(q) <= 1 + Cardinality({i \in Scope(q) \cap Of(hist, Heads) : Helped(hist, i, "real")})
 
 
 Pending == \E r \in Rest(hist) :
@@ -435,7 +439,7 @@ Pending == \E r \in Rest(hist) :
              /\ \A i \in Answers(hist, "real") : i > r => Text(SubSeq(hist, 1, i - 1), r) # "dropped"
 Lands == Pending ~> (~Pending \/ (at = "idle" /\ quiet))
 
-Owed == LET k == KeyOf(hist, "good", "real")
+Owed == LET k == KeyOf(hist, "cut", "real")
             a == Newest(Answers(hist, "real"))
         IN a > k /\ hist[a].m \in Above /\ Open(hist, k)
 Asks == Owed ~> (~Owed \/ (at = "idle" /\ quiet))
@@ -447,6 +451,7 @@ Requested == {r \in Of(hist, {"result"}) : hist[r].m = "requested" /\ ~Entry(his
 NoSlide == Of(hist, {"slide"}) = {}
 NoDrop == Sent => Requested = {}
 OneAsk == Sent => \A q \in Of(hist, {"human"}) : Count(q) <= 1
+NoCompKey == Sent => \A i \in Of(hist, {"ask"}) : hist[hist[i].n].k # "comp"
 
 
 vars == << hist, inbox, reqs, asked, at, got, usage, key, calls, j, cut, auto, 

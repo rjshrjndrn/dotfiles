@@ -242,6 +242,24 @@ test("an ignored ask: Roam's compaction lands, and the pin stays", async (t) => 
 	});
 });
 
+test("an ignored ask, Roam's compaction, then the limit again: 1 second ask", async (t) => {
+	const round = callsAnswer(Array(4).fill(bash("seq 1 2000")));
+	const x = await start(t, [...Array(8).fill(round), "the end"], [], 1.5);
+	await on(x, async () => {
+		await x.say("THE QUESTION");
+		const [question] = await kinds(x, "pi.harness.input");
+		const [compaction, ...more] = await kinds(x, "pi.compaction");
+		assert.equal(more.length, 0);
+		const answers = (await x.history()).filter(({ id, kind }) => id > compaction.id && kind === "pi.assistant").map(({ model }) => model[0].usage.totalTokens);
+		assert.ok(answers[0] < 0.4 * 128_000 && answers.length > 2, answers.join());
+		const asked = await asks(x);
+		assert.deepEqual(asked.map(({ data }) => data), [{ key: question.id }, { key: compaction.id }]);
+		assert.ok(asked[0].id < compaction.id);
+		assert.equal(await lastText(x), "the end");
+		whole(x);
+	});
+});
+
 test("a prune in a run of 20 minutes: the number of the hint makes the slide land, without a new map or pin", async (t) => {
 	const x = await start(t, ["one", LARGE, callAnswer("steps_clock", { minutes: 20 }), MAP, PIN, callAnswer("acm_slide", {}), callAnswer("acm_slide", { keepMinutes: 10 }), work, "the end"]);
 	await on(x, async () => {
