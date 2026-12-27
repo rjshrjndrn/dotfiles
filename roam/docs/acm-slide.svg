@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1563" width="900" height="1563" role="img" aria-labelledby="t d" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+<title id="t">The prune: map, pin, slide</title>
+<desc id="d">The 3 calls of a prune, a refused slide, a slide without effect, a Stop, and a slide that does not land.</desc>
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#4f5d75"/></marker><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#bf4520"/></marker><marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 Z" fill="#2e5aa8"/></marker></defs>
+<rect x=".5" y=".5" width="899" height="1562" rx="8" fill="#f5f5f5" stroke="#c9cedb"/>
+<text x="28" y="40" font-size="20" font-weight="700" fill="#2d3142">The prune: map, pin, slide</text>
+<text x="28" y="70" font-size="12" font-weight="700" fill="#bf4520">PROBLEM</text>
+<text x="120" y="70" font-size="12.5" fill="#2d3142" xml:space="preserve">The model must not lose a decision or a result that it needs for the task.</text>
+<text x="28" y="94" font-size="12" font-weight="700" fill="#bf4520">GOAL</text>
+<text x="120" y="94" font-size="12.5" fill="#2d3142" xml:space="preserve">The old part leaves the context. The pins and your newest questions stay.</text>
+<text x="28" y="118" font-size="12" font-weight="700" fill="#bf4520">PARTS</text>
+<text x="120" y="118" font-size="12.5" fill="#2d3142" xml:space="preserve">The model, 3 tools of acm, Roam (it puts the slide into the session).</text>
+<text x="28" y="142" font-size="12" font-weight="700" fill="#bf4520">STEPS</text>
+<text x="120" y="142" font-size="12.5" fill="#2d3142" xml:space="preserve">1. The model reads the list of messages.</text>
+<text x="120" y="159" font-size="12.5" fill="#2d3142" xml:space="preserve">2. It unpins what is old, and pins what is important.</text>
+<text x="120" y="176" font-size="12.5" fill="#2d3142" xml:space="preserve">3. It calls acm_slide. After an ask, 1 and 2 must come first.</text>
+<text x="120" y="193" font-size="12.5" fill="#2d3142" xml:space="preserve">4. acm finds the cut: 30 minutes and 10 questions stay.</text>
+<text x="120" y="210" font-size="12.5" fill="#2d3142" xml:space="preserve">5. Roam puts the slide into the session after the round.</text>
+<text x="120" y="227" font-size="12.5" fill="#2d3142" xml:space="preserve">6. The run goes on.</text>
+<path d="M450,305 L450,349" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M260,389 L324,389" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M450,417 L450,469" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M450,537 L450,597" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M108,545 L108,609 Q108,617 116,617 L324,617" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M576,639 L644,639" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M704,593 L704,511 Q704,503 696,503 L576,503" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M814,593 L814,391 Q814,383 806,383 L576,383" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M450,681 L450,749" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M324,783 L260,783" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M168,741 L168,667 Q168,659 176,659 L324,659" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M28,795 L20,795 Q12,795 12,803 L12,1329 Q12,1337 20,1337 L28,1337" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M450,817 L450,897" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M576,933 L644,933" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M450,969 L450,1029" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M758,969 L758,1051 Q758,1059 750,1059 L576,1059" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M324,1059 L260,1059" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M450,1089 L450,1149" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M144,1097 L144,1309" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<path d="M450,1269 L450,1309" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#m)"/>
+<text x="595.88" y="629" font-size="12" fill="#5a6580">no</text>
+<text x="600.84" y="559.7" font-size="12" fill="#5a6580">acm_pin first</text>
+<text x="647.42" y="373" font-size="12" fill="#5a6580">acm_map first</text>
+<text x="458" y="719.5" font-size="12" fill="#5a6580">yes</text>
+<text x="284.68" y="773" font-size="12" fill="#5a6580">no</text>
+<text x="197.94" y="678" font-size="12" fill="#5a6580">again, with</text>
+<text x="197.94" y="693" font-size="12" fill="#5a6580">that number</text>
+<text x="458" y="861.5" font-size="12" fill="#5a6580">yes</text>
+<text x="458" y="1003.5" font-size="12" fill="#5a6580">end of the round</text>
+<text x="613.88" y="1078" font-size="12" fill="#5a6580">your next message</text>
+<text x="281.02" y="1049" font-size="12" fill="#5a6580">yes</text>
+<text x="458" y="1123.5" font-size="12" fill="#5a6580">no</text>
+<rect x="324" y="265" width="252" height="40" rx="6" fill="#eaf0fa" stroke="#2e5aa8" stroke-width="1.2"/>
+<text x="336" y="289" font-size="13.5" font-weight="700" fill="#2d3142">The ask, or /acm-prune</text>
+<rect x="28" y="345" width="232" height="88" rx="6" fill="#eaf0fa" stroke="#2e5aa8" stroke-width="1.2"/>
+<text x="40" y="367.5" font-size="13.5" font-weight="700" fill="#2d3142">Your message after an ask</text>
+<text x="40" y="384.5" font-size="12.5" fill="#2d3142">Above 40 %, a second ask</text>
+<text x="40" y="401.5" font-size="12.5" fill="#2d3142">comes, and 1 and 2 start</text>
+<text x="40" y="418.5" font-size="12.5" fill="#2d3142">again.</text>
+<rect x="324" y="349" width="252" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="336" y="370" font-size="13.5" font-weight="700" fill="#2d3142">1 acm_map</text>
+<text x="336" y="387" font-size="12.5" fill="#2d3142">1 row for each message, with</text>
+<text x="336" y="404" font-size="12.5" fill="#2d3142">its number</text>
+<rect x="28" y="477" width="232" height="68" rx="6" fill="#eaf0fa" stroke="#2e5aa8" stroke-width="1.2"/>
+<text x="40" y="498" font-size="13.5" font-weight="700" fill="#2d3142">No ask is open</text>
+<text x="40" y="515" font-size="12.5" fill="#2d3142">The model can slide at any</text>
+<text x="40" y="532" font-size="12.5" fill="#2d3142">time.</text>
+<rect x="324" y="469" width="252" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="336" y="490" font-size="13.5" font-weight="700" fill="#2d3142">2 acm_pin</text>
+<text x="336" y="507" font-size="12.5" fill="#2d3142">Unpin old ones, pin important</text>
+<text x="336" y="524" font-size="12.5" fill="#2d3142">ones</text>
+<rect x="324" y="597" width="252" height="84" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="556" y="618" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="336" y="634" font-size="13.5" font-weight="700" fill="#2d3142">3 acm_slide: are 1 and 2</text>
+<text x="336" y="652" font-size="13.5" font-weight="700" fill="#2d3142">done, or is no ask open?</text>
+<rect x="644" y="593" width="228" height="112" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="656" y="619" font-size="13.5" font-weight="700" fill="#2d3142">Refused</text>
+<text x="656" y="636" font-size="12.5" fill="#2d3142">"[acm] Slide refused. Call</text>
+<text x="656" y="653" font-size="12.5" fill="#2d3142">acm_map first." Or:</text>
+<text x="656" y="670" font-size="12.5" fill="#2d3142">acm_pin. An error or an</text>
+<text x="656" y="687" font-size="12.5" fill="#2d3142">unpin does not count.</text>
+<rect x="324" y="749" width="252" height="68" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="556" y="770" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="336" y="778" font-size="13.5" font-weight="700" fill="#2d3142">4 Does something leave</text>
+<text x="336" y="796" font-size="13.5" font-weight="700" fill="#2d3142">with these numbers?</text>
+<rect x="28" y="741" width="232" height="108" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="40" y="765" font-size="13.5" font-weight="700" fill="#2d3142">Nothing leaves</text>
+<text x="40" y="782" font-size="12.5" fill="#2d3142">"Nothing to slide with</text>
+<text x="40" y="799" font-size="12.5" fill="#2d3142">these numbers." If a</text>
+<text x="40" y="816" font-size="12.5" fill="#2d3142">smaller keepMinutes helps,</text>
+<text x="40" y="833" font-size="12.5" fill="#2d3142">the result names it.</text>
+<rect x="324" y="897" width="252" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="336" y="919.5" font-size="13.5" font-weight="700" fill="#2d3142">5 The slide waits for the</text>
+<text x="336" y="937.5" font-size="13.5" font-weight="700" fill="#2d3142">end of the round</text>
+<text x="336" y="954.5" font-size="12.5" fill="#2d3142">"[acm] Slide requested"</text>
+<rect x="644" y="873" width="228" height="96" rx="6" fill="#eaf0fa" stroke="#2e5aa8" stroke-width="1.2"/>
+<text x="656" y="899.5" font-size="13.5" font-weight="700" fill="#2d3142">You press Stop</text>
+<text x="656" y="916.5" font-size="12.5" fill="#2d3142">The slide stays and waits.</text>
+<text x="656" y="933.5" font-size="12.5" fill="#2d3142">Until your next message,</text>
+<text x="656" y="950.5" font-size="12.5" fill="#2d3142">/tree refuses.</text>
+<rect x="324" y="1029" width="252" height="60" rx="6" fill="#e9ecf2" stroke="#4f5d75" stroke-width="1.2"/>
+<text x="556" y="1050" font-size="14" font-weight="700" fill="#bf4520">?</text>
+<text x="336" y="1054" font-size="13.5" font-weight="700" fill="#2d3142">Did a newer cut come</text>
+<text x="336" y="1072" font-size="13.5" font-weight="700" fill="#2d3142">first?</text>
+<rect x="28" y="1021" width="232" height="76" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="40" y="1046" font-size="13.5" font-weight="700" fill="#2d3142">Roam drops it</text>
+<text x="40" y="1063" font-size="12.5" fill="#2d3142">The next request says:</text>
+<text x="40" y="1080" font-size="12.5" fill="#2d3142">"This slide did not land".</text>
+<rect x="324" y="1149" width="252" height="120" rx="6" fill="#fbeee9" stroke="#bf4520" stroke-width="1.2"/>
+<text x="336" y="1170.5" font-size="13.5" font-weight="700" fill="#2d3142">The slide is in the session</text>
+<text x="336" y="1187.5" font-size="12.5" fill="#2d3142">These stay: the rounds after</text>
+<text x="336" y="1204.5" font-size="12.5" fill="#2d3142">the cut, the pins, the</text>
+<text x="336" y="1221.5" font-size="12.5" fill="#2d3142">carried questions and a list</text>
+<text x="336" y="1238.5" font-size="12.5" fill="#2d3142">of what left. Old results</text>
+<text x="336" y="1255.5" font-size="12.5" fill="#2d3142">that stay can become stubs.</text>
+<rect x="28" y="1309" width="844" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+<text x="40" y="1332.5" font-size="13.5" font-weight="700" fill="#2d3142">6 The run goes on</text>
+<text x="40" y="1349.5" font-size="12.5" fill="#2d3142">It reports in 1 to 3 lines and goes back to its task. The next answer: previous picture, 1.</text>
+<line x1="28" y1="1387" x2="872" y2="1387" stroke="#4f5d75" stroke-opacity=".35"/>
+<text x="28" y="1409" font-size="12" font-weight="700" fill="#bf4520">GLOSSARY</text>
+<text x="28" y="1431" font-size="12.5" font-weight="700" fill="#2d3142">cut</text>
+<text x="124.25" y="1431" font-size="12.5" fill="#2d3142">The place where the context starts after the slide. It is always the start of a round.</text>
+<text x="28" y="1451" font-size="12.5" font-weight="700" fill="#2d3142">30 and 10</text>
+<text x="124.25" y="1451" font-size="12.5" fill="#2d3142">keepMinutes and keepMessages of acm_slide. A round stays only if it is in both windows.</text>
+<text x="28" y="1471" font-size="12.5" font-weight="700" fill="#2d3142">round</text>
+<text x="124.25" y="1471" font-size="12.5" fill="#2d3142">1 answer of the model, with the calls in it and their results.</text>
+<text x="28" y="1491" font-size="12.5" font-weight="700" fill="#2d3142">carried</text>
+<text x="124.25" y="1491" font-size="12.5" fill="#2d3142">Your newest questions before the cut: 5 at most, 8000 characters together, the newest one always.</text>
+<text x="28" y="1511" font-size="12.5" font-weight="700" fill="#2d3142">compaction</text>
+<text x="124.25" y="1511" font-size="12.5" fill="#2d3142">Roam's own summary of the session. It makes a cut too.</text>
+<rect x="28" y="1528" width="22" height="14" rx="3" fill="#ffffff" stroke="#2d3142"/><text x="58" y="1539" font-size="12" fill="#5a6580">a step</text>
+<rect x="129" y="1528" width="22" height="14" rx="3" fill="#e9ecf2" stroke="#4f5d75"/><text x="159" y="1539" font-size="12" fill="#5a6580">a question</text>
+<rect x="260" y="1528" width="22" height="14" rx="3" fill="#eaf0fa" stroke="#2e5aa8"/><text x="290" y="1539" font-size="12" fill="#5a6580">an event from outside</text>
+<rect x="471" y="1528" width="22" height="14" rx="3" fill="#fbeee9" stroke="#bf4520"/><text x="501" y="1539" font-size="12" fill="#5a6580">a result</text>
+</svg>
