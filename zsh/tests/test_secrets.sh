@@ -8,9 +8,9 @@ GOPASS_BIN="$(mise which gopass 2>/dev/null || command -v gopass)"
 T="$(mktemp -d /tmp/secrets-test.XXXXXX)"
 export HOME="$T" GOPASS_HOMEDIR="$T" XDG_RUNTIME_DIR="$T/run" GOPASS_NO_NOTIFY=true GOPASS_AGE_PASSWORD=1234
 export PATH="$T/bin:$(dirname "$GOPASS_BIN"):$PATH"
-unset EXA_API_KEY CONTEXT7_API_KEY APCA_API_KEY_ID APCA_API_SECRET_KEY OPENCODE_API_KEY MISE_GITHUB_TOKEN
+unset EXA_API_KEY CONTEXT7_API_KEY APCA_API_KEY_ID APCA_API_SECRET_KEY OPENCODE_API_KEY MISE_GITHUB_TOKEN CLOCKIFY_API_KEY
 trap 'rm -rf "$T"' EXIT
-SECRETS='^(EXA_API_KEY|CONTEXT7_API_KEY|APCA_API_KEY_ID|APCA_API_SECRET_KEY|OPENCODE_API_KEY|MISE_GITHUB_TOKEN)='
+SECRETS='^(EXA_API_KEY|CONTEXT7_API_KEY|APCA_API_KEY_ID|APCA_API_SECRET_KEY|OPENCODE_API_KEY|MISE_GITHUB_TOKEN|CLOCKIFY_API_KEY)='
 fails=0
 check() { [ "$2" = "$3" ] || { echo "FAIL: $1: want [$2] got [$3]"; fails=$((fails + 1)); }; }
 
@@ -21,7 +21,7 @@ gopass age identities keygen </dev/null >/dev/null 2>&1
 gopass --yes init --crypto age --path "$T/store" \
 	"$(gopass age identities </dev/null 2>/dev/null | grep -o 'age1[a-z0-9]*' | head -1)" </dev/null >/dev/null 2>&1
 printf 'export %s\n' EXA_API_KEY='"exa 1"' CONTEXT7_API_KEY=c7 APCA_API_KEY_ID=ap1 APCA_API_SECRET_KEY=ap2 \
-	OPENCODE_API_KEY=oc MISE_GITHUB_TOKEN=gh | gopass insert -m files/shell.sh >/dev/null 2>&1
+	OPENCODE_API_KEY=oc MISE_GITHUB_TOKEN=gh CLOCKIFY_API_KEY=ck | gopass insert -m files/shell.sh >/dev/null 2>&1
 
 # each stub writes its arguments, its stdin and the secrets it got
 for c in pi opencode claude mise; do
@@ -45,12 +45,12 @@ out() { cat "$T/out" 2>/dev/null | xargs; }
 run "env > $T/out"
 check "a new shell has no secrets" 0 "$(grep -cE "$SECRETS" "$T/out")"
 run "pi -r 'a b'; echo \$? > $T/rc"
-check "pi gets its secrets and arguments" "pi -r a b APCA_API_KEY_ID=ap1 APCA_API_SECRET_KEY=ap2 EXA_API_KEY=exa 1" "$(out)"
+check "pi gets its secrets and arguments" "pi -r a b APCA_API_KEY_ID=ap1 APCA_API_SECRET_KEY=ap2 CLOCKIFY_API_KEY=ck EXA_API_KEY=exa 1" "$(out)"
 check "exit code comes back" 7 "$(cat "$T/rc")"
 run "pi; env > $T/out"
-check "nothing stays in the shell after pi" 0 "$(grep -cE '^(EXA|APCA)_' "$T/out")"
+check "nothing stays in the shell after pi" 0 "$(grep -cE '^(EXA|APCA|CLOCKIFY)_' "$T/out")"
 run "echo piped | pi -p"
-check "piped input goes to the tool" "pi -p piped APCA_API_KEY_ID=ap1 APCA_API_SECRET_KEY=ap2 EXA_API_KEY=exa 1" "$(out)"
+check "piped input goes to the tool" "pi -p piped APCA_API_KEY_ID=ap1 APCA_API_SECRET_KEY=ap2 CLOCKIFY_API_KEY=ck EXA_API_KEY=exa 1" "$(out)"
 run "opencode"
 check "opencode gets its secrets" "opencode CONTEXT7_API_KEY=c7 EXA_API_KEY=exa 1 OPENCODE_API_KEY=oc" "$(out)"
 run "claude"
@@ -82,7 +82,7 @@ run "HOME=$T/empty GOPASS_HOMEDIR=$T/empty XDG_RUNTIME_DIR=$T/empty/run mise ins
 check "no store yet: mise install runs without a token" "mise install" "$(out)"
 run "path=($T/bin /usr/bin /bin); mise install"
 check "no gopass yet: mise install runs without a token" "mise install" "$(out)"
-check "the entry is unchanged" 6 "$(gopass cat files/shell.sh </dev/null 2>/dev/null | grep -c '^export ')"
+check "the entry is unchanged" 7 "$(gopass cat files/shell.sh </dev/null 2>/dev/null | grep -c '^export ')"
 
 [ "$fails" -eq 0 ] && echo "secrets: all tests passed"
 exit "$fails"
