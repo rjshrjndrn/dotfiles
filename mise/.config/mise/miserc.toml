@@ -1,0 +1,2 @@
+# Load config.<os>.toml, such as config.macos.toml.
+auto_env = true

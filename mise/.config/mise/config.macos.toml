@@ -1,0 +1,51 @@
+# Dotfiles on macOS: `mise dot apply`. Linux still uses Stow.
+[settings]
+dotfiles.root = "~/dotfiles"
+dotfiles.relative_symlinks = true
+
+[bootstrap]
+dotfile_groups = ["git", "karabinar", "kitty", "lazygit", "mise", "omp", "pi", "starship", "tmux", "wezterm", "yolobox", "zsh"]
+
+# mise does not read .stow-local-ignore and has no ignore list of its own.
+# An `entries` line links a whole directory: new files there land in this repo.
+
+[dotfile_groups.git]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]
+
+[dotfile_groups.karabinar]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]
+
+[dotfile_groups.kitty]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]
+
+[dotfile_groups.lazygit]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]
+entries = { "~/.config/lazygit" = { mode = "symlink" } }
+
+[dotfile_groups.mise]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]
+entries = { "~/.config/mise" = { mode = "symlink" } }
+
+[dotfile_groups.omp]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests", "*.lock"]
+
+[dotfile_groups.pi]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]
+entries = { "~/.pi/agent/adhoc-commands-lib" = { mode = "symlink" } }
+
+[dotfile_groups.starship]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]
+
+[dotfile_groups.tmux]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests", "/model"]
+
+[dotfile_groups.wezterm]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]
+entries = { "~/.config/wezterm" = { mode = "symlink" } }
+
+[dotfile_groups.yolobox]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]
+entries = { "~/.config/yolobox" = { mode = "symlink" } }
+
+[dotfile_groups.zsh]
+exclude = [".stow-local-ignore", ".gitignore", ".DS_Store", "*~", "node_modules", "/README*", "/LICENSE*", "/AGENTS*", "/tests"]

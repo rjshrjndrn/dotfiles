@@ -20,3 +20,12 @@ ref: https://github.com/getnf/getnf
 # If there is no such directory, tree, stow will not create it, unless you use --no-folding
 
 stow flatpak -t ~/ --no-folding
+
+## To link the home packages on macOS
+
+mise links them (`mise/.config/mise/config.macos.toml`). Linux uses Stow.
+
+mise dot status
+mise dot apply
+
+To go back to Stow, delete `config.macos.toml` and `~/.local/state/mise/dotfiles`.

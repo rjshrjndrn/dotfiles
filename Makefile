@@ -117,3 +117,6 @@ kk-test: ## Run kk kubeconfig loader and Tab tests (temp HOME, real gopass store
 
 kitty-test: ## Run kitty kitten tests (uses kitty's bundled python)
 	@for t in kitty/tests/test_*.py; do kitty +launch $$t || exit 1; done
+
+dotfiles-test: ## Check that `mise dot apply` links the home packages (macOS, temp HOME)
+	@zsh/tests/test_dotfiles.sh
