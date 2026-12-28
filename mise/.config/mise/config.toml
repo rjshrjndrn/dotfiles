@@ -47,6 +47,9 @@ github_attestations = false
 
 [settings.upgrade]
 
+[settings.self_update]
+auto = true
+
 [tools]
 ###############
 # Mise (meta)
