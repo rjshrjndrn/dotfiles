@@ -611,13 +611,31 @@ alias gscan='ggshield secret scan --all-secrets path --recursive .'
 
 alias or-unset-aws='unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN'
 
+# or-aws: MFA login. The long-term key and the OTP are in gopass, the session goes to default-tmp
 function or-aws() {
-  otp=$(gopass otp -o work/ora)
-  # or-key: the long-term key in gopass. The session goes to default-tmp
-  AWS_CLI_PROFILE_TMP=default-tmp mfa "$otp" or-key
-  echo "unsetting current session"
-  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
-  export AWS_PROFILE=default-tmp
+  local key arn otp out p=default-tmp region=eu-west-1
+  local -a session
+  key=$(gopass show -o aws/keys/or) || return 1
+  out=$(
+    unset AWS_PROFILE AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
+    export AWS_REGION=$region
+    export AWS_ACCESS_KEY_ID=$(jq -r .AccessKeyId <<<"$key")
+    export AWS_SECRET_ACCESS_KEY=$(jq -r .SecretAccessKey <<<"$key")
+    arn=$(aws sts get-caller-identity --query Arn --output text) || exit 1
+    otp=$(gopass otp -o work/ora) || exit 1
+    # the MFA device has the name of the user
+    aws sts get-session-token --duration-seconds 129600 \
+      --serial-number "${arn%%:user/*}:mfa/${arn##*/}" --token-code "$otp" \
+      --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text
+  ) || return 1
+  session=(${=out})
+  unset AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
+  aws configure set region $region --profile $p &&
+    aws configure set aws_access_key_id "$session[1]" --profile $p &&
+    aws configure set aws_secret_access_key "$session[2]" --profile $p &&
+    aws configure set aws_session_token "$session[3]" --profile $p || return 1
+  export AWS_PROFILE=$p
+  echo "AWS session is ready for 36 hours in profile $p"
 }
 
 function or-manual() {

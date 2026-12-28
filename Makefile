@@ -89,6 +89,9 @@ git-ssh-gopass-test: ## Run git-ssh-gopass tests (temp HOME, real gopass store u
 secrets-test: ## Run tests for secrets in pi, opencode, claude, mise (temp HOME)
 	@zsh/tests/test_secrets.sh
 
+or-aws-test: ## Run or-aws MFA login tests (temp HOME, no network, real gopass store untouched)
+	@zsh/tests/test_or_aws.sh
+
 kk-test: ## Run kk kubeconfig loader and Tab tests (temp HOME, real gopass store untouched)
 	@zsh/tests/test_kk.sh
 
