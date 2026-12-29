@@ -33,6 +33,14 @@ group = "root"
 mode = "0644"
 notify = ["falco"]
 
+[bootstrap.files."/etc/falco/local_rules.yaml"]
+os = "linux"
+source = "local_rules.yaml"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["falco"]
+
 [bootstrap.files."/etc/systemd/system/falco.service"]
 os = "linux"
 source = "falco.service"

@@ -37,7 +37,16 @@ secrets-dispatcher-test: ## Check secrets-dispatcher runs mise latest/ and gates
 falco-install: ## Install Falco and its dashboard, 127.0.0.1:2802, from mise (Linux, asks for sudo)
 	@stow mise -t ~/ \
 		&& mise install --system http:falco github:falcosecurity/falcosidekick \
+		&& $(MAKE) --no-print-directory falco-check \
 		&& mise bootstrap --only files,services
+
+FALCO := /usr/local/share/mise/installs/http-falco/latest
+FALCO_CONF := mise/.config/mise/conf.d/falco
+
+falco-check: ## Check that your own Falco rules are valid. A bad rule can stop Falco (no sudo)
+	@$(FALCO)/usr/bin/falco -c $(FALCO_CONF)/falco.yaml \
+		-V $(FALCO)/etc/falco/falco_rules.yaml -V $(FALCO_CONF)/local_rules.yaml >/dev/null \
+		&& echo "Falco rules are valid"
 
 falco-restart-test: ## Check that Falco restarts after an upgrade, with a fake Falco (no sudo, about 1 min)
 	@mise/.config/mise/conf.d/falco/test_restart.sh

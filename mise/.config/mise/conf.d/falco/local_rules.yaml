@@ -1,0 +1,14 @@
+# Your own Falco rules. They load after the default rules.
+# Edit them in ~/dotfiles, then run "make falco-install".
+# Only the first rule that matches an event gives an alert, so a rule here
+# stays silent for an event that a default rule already matches.
+
+- rule: Read SSH private key
+  desc: A program other than the SSH tools reads a private key in ~/.ssh
+  condition: >
+    open_read and fd.name glob "/home/*/.ssh/id_*"
+    and not fd.name endswith ".pub"
+    and not proc.name in (ssh, ssh-add, ssh-agent, ssh-keygen)
+  output: SSH private key read | file=%fd.name process=%proc.name parent=%proc.pname command=%proc.cmdline user=%user.name
+  priority: WARNING
+  tags: [local, ssh]

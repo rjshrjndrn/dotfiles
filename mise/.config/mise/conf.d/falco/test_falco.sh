@@ -20,6 +20,22 @@ check() { # check <description> <command...>
 	fi
 }
 
+# It uses a temporary fake key, so no program opens a real one.
+ssh_key_alert() {
+	local dir since rc=1
+	since=$(date '+%Y-%m-%d %H:%M:%S')
+	dir=$(mktemp -d "$HOME/.cache/falco-test.XXXXXX") || return 1
+	mkdir "$dir/.ssh"
+	echo fake >"$dir/.ssh/id_test"
+	for _ in $(seq 20); do
+		cat "$dir/.ssh/id_test" >/dev/null
+		sudo journalctl -t falco --since "$since" --no-pager | grep -q "SSH private key read.*$dir/.ssh/id_test" && rc=0 && break
+		sleep 1
+	done
+	rm -rf "$dir"
+	return $rc
+}
+
 # Each path from / to the binary must belong to root, with no write access
 # for other users. If not, a user process can replace a root service.
 root_only_path() {
@@ -100,6 +116,7 @@ check "rules path is writable only by root" root_only_path "$LATEST/etc/falco/fa
 check "plugin path is writable only by root" root_only_path "$LATEST/usr/share/falco/plugins/libcontainer.so"
 check "no installed file belongs to a user" no_user_files
 check "config is writable only by root" root_only_path /etc/falco/falco.yaml
+check "own rules are writable only by root" root_only_path /etc/falco/local_rules.yaml
 check "unit is writable only by root" root_only_path /etc/systemd/system/falco.service
 check "service starts at boot" systemctl is-enabled falco
 check "service is active (eBPF probe loaded)" systemctl is-active falco
@@ -108,6 +125,7 @@ check "restart watcher starts at boot" systemctl is-enabled falco-restart.path
 check "restart watcher is active" systemctl is-active falco-restart.path
 check "web server answers only on 127.0.0.1" local_webserver
 check "a read of /etc/shadow causes an alert" shadow_alert
+check "a read of an SSH private key causes an alert" ssh_key_alert
 check "dashboard binary is writable only by root" dashboard_binary_is_root_only
 check "dashboard starts at boot" systemctl is-enabled falcosidekick
 check "dashboard does not run as root" dashboard_not_root

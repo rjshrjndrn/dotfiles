@@ -5,6 +5,7 @@ engine:
 
 rules_files:
   - /usr/local/share/mise/installs/http-falco/latest/etc/falco/falco_rules.yaml
+  - /etc/falco/local_rules.yaml
 
 load_plugins: [container]
 plugins:
