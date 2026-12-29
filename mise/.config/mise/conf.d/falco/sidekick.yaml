@@ -1,0 +1,10 @@
+# Managed by mise: edit it in ~/dotfiles, then run "make falco-install".
+# The API and the UI have no login, so both ports stay on this machine.
+listen_address: 127.0.0.1
+listen_port: 2801
+management:
+  listen_address: 127.0.0.1
+  listen_port: 2802
+ui:
+  enabled: true
+  event_source: inmemory

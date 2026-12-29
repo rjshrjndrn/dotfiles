@@ -15,6 +15,13 @@ plugins:
 syslog_output:
   enabled: true
 
+# Alerts also go to the dashboard (Falcosidekick), which needs JSON.
+json_output: true
+json_include_output_property: true
+http_output:
+  enabled: true
+  url: http://127.0.0.1:2801/
+
 webserver:
   enabled: true
   listen_address: 127.0.0.1

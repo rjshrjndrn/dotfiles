@@ -5,6 +5,8 @@ set -u
 
 ROOT=/usr/local/share/mise/installs/http-falco
 LATEST=$ROOT/latest
+SIDEKICK=/usr/local/share/mise/installs/github-falcosecurity-falcosidekick
+UI=http://127.0.0.1:2802
 fails=0
 
 check() { # check <description> <command...>
@@ -49,12 +51,45 @@ local_webserver() {
 	! ss -ltnH 'sport = :8765' | awk '{print $4}' | grep -qv '^127\.0\.0\.1:'
 }
 
+# Repeat the read: Falco misses events for a short time after a restart.
 shadow_alert() {
 	local since
 	since=$(date '+%Y-%m-%d %H:%M:%S')
-	sudo cat /etc/shadow >/dev/null || return 1
-	for _ in $(seq 10); do
+	for _ in $(seq 20); do
+		sudo cat /etc/shadow >/dev/null || return 1
 		sudo journalctl -t falco --since "$since" --no-pager | grep -q '/etc/shadow' && return 0
+		sleep 1
+	done
+	return 1
+}
+
+# The dashboard has no login, so no other machine may reach its two ports.
+dashboard_is_local() {
+	curl -fsS -m 5 "$UI/" | grep -qi '<title>falcosidekick' || return 1
+	curl -fsS -m 5 http://127.0.0.1:2801/readyz || return 1
+	! ss -ltnH '( sport = :2801 or sport = :2802 )' | awk '{print $4}' | grep -qv '^127\.0\.0\.1:'
+}
+
+# The unit names a version, so it must be the version that mise installed.
+dashboard_binary_is_root_only() {
+	local bin
+	bin=$(systemctl show -p ExecStart --value falcosidekick | grep -o "$SIDEKICK/[^ ;]*/falcosidekick" | head -1)
+	[ -n "$bin" ] && root_only_path "$bin"
+}
+
+dashboard_not_root() {
+	local pid
+	pid=$(systemctl show -p MainPID --value falcosidekick)
+	[ "$pid" -gt 0 ] && [ "$(stat -c %u "/proc/$pid")" != 0 ]
+}
+
+shadow_alert_in_dashboard() {
+	local since
+	since=$(date -u +%Y-%m-%dT%H:%M:%S)
+	for _ in $(seq 20); do
+		sudo cat /etc/shadow >/dev/null || return 1
+		curl -fsS -m 5 "$UI/api/v1/events/search" | jq -e --arg since "$since" \
+			'any(.events[]; .time >= $since and (.output | contains("/etc/shadow")))' && return 0
 		sleep 1
 	done
 	return 1
@@ -71,6 +106,11 @@ check "service is active (eBPF probe loaded)" systemctl is-active falco
 check "service runs the latest installed version" runs_latest
 check "web server answers only on 127.0.0.1" local_webserver
 check "a read of /etc/shadow causes an alert" shadow_alert
+check "dashboard binary is writable only by root" dashboard_binary_is_root_only
+check "dashboard starts at boot" systemctl is-enabled falcosidekick
+check "dashboard does not run as root" dashboard_not_root
+check "dashboard answers only on 127.0.0.1" dashboard_is_local
+check "a read of /etc/shadow shows in the dashboard" shadow_alert_in_dashboard
 
 if [ "$fails" -gt 0 ]; then
 	echo "$fails check(s) failed"

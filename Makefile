@@ -34,9 +34,9 @@ secrets-dispatcher-test-disabled: ## Check stock gnome-keyring serves secrets an
 secrets-dispatcher-test: ## Check secrets-dispatcher runs mise latest/ and gates keyring access (live)
 	@secrets-dispatcher/tests/test_latest.sh
 
-falco-install: ## Install Falco from mise as a root service (Linux, asks for sudo)
+falco-install: ## Install Falco and its dashboard, 127.0.0.1:2802, from mise (Linux, asks for sudo)
 	@stow mise -t ~/ \
-		&& mise install --system http:falco \
+		&& mise install --system http:falco github:falcosecurity/falcosidekick \
 		&& mise bootstrap --only files,services
 
 falco-test: ## Check the live Falco service: root-owned, active, sends alerts (asks for sudo)

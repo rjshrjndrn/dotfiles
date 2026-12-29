@@ -1,0 +1,5 @@
+# Managed by mise: edit it in ~/dotfiles, then run "make falco-install".
+# A restart clears these alerts. The journal keeps the full record.
+outputs:
+  inmemory:
+    capacity: 10000

@@ -1,0 +1,26 @@
+# This path has the version from mise.toml. Change both together.
+[Unit]
+Description=Falcosidekick dashboard for Falco alerts
+Documentation=https://github.com/falcosecurity/falcosidekick
+Before=falco.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/share/mise/installs/github-falcosecurity-falcosidekick/3.0.0-beta.1/falcosidekick -c /etc/falcosidekick/sidekick.yaml -o /etc/falcosidekick/outputs.yaml
+DynamicUser=yes
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

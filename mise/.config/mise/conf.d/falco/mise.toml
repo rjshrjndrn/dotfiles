@@ -46,6 +46,49 @@ state = "running"
 enabled = true
 on_change = "restart"
 
+# Dashboard: http://127.0.0.1:2802
+# Pinned, because v3 is a beta and only v3 has the built-in UI.
+# falcosidekick.service also names this version. Change both together.
+[tools."github:falcosecurity/falcosidekick"]
+version = "3.0.0-beta.1"
+os = ["linux"]
+asset_pattern = 'falcosidekick_{{ version }}_linux_{{ arch(x64="amd64", arm64="arm64") }}.tar.gz'
+
+[bootstrap.directories."/etc/falcosidekick"]
+os = "linux"
+owner = "root"
+group = "root"
+mode = "0755"
+
+[bootstrap.files."/etc/falcosidekick/sidekick.yaml"]
+os = "linux"
+source = "sidekick.yaml"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["falcosidekick"]
+
+[bootstrap.files."/etc/falcosidekick/outputs.yaml"]
+os = "linux"
+source = "outputs.yaml"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["falcosidekick"]
+
+[bootstrap.files."/etc/systemd/system/falcosidekick.service"]
+os = "linux"
+source = "falcosidekick.service"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["falcosidekick"]
+
+[bootstrap.services.falcosidekick]
+state = "running"
+enabled = true
+on_change = "restart"
+
 [tasks."falco:update"]
 description = "Upgrade Falco and restart its service"
 run = ["mise upgrade http:falco", "sudo systemctl restart falco"]
