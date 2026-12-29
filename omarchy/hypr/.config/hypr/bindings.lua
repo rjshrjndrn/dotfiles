@@ -48,10 +48,10 @@ hl.config({
 rebind("ALT + TAB", "Toggle recent workspace", hl.dsp.focus({ workspace = "previous" }))
 
 -- Focus windows with vim keys.
-rebind("SUPER + H", "Focus prev", hl.dsp.window.cycle_next({ next = false }))
+rebind("SUPER + H", "Focus left", hl.dsp.focus({ direction = "l" }))
 rebind("SUPER + J", "Focus down", hl.dsp.focus({ direction = "d" }))
 rebind("SUPER + K", "Focus up", hl.dsp.focus({ direction = "u" }))
-rebind("SUPER + L", "Focus next", hl.dsp.window.cycle_next())
+rebind("SUPER + L", "Focus right", hl.dsp.focus({ direction = "r" }))
 
 -- Move/stack windows in scrolling layout (h/l = columns, j/k = stack vertically).
 rebind("SUPER + SHIFT + H", "Move window left", hl.dsp.window.swap({ direction = "l" }))
