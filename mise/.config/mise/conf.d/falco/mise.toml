@@ -1,0 +1,51 @@
+# Falco runtime security, Linux only: it needs an eBPF probe in the kernel.
+# Install:  make falco-install      (in ~/dotfiles)
+# Upgrade:  mise run falco:update
+# Test:     make falco-test
+#
+# Install it only with --system. A root service must not run a binary that
+# a normal user can replace.
+
+[tools."http:falco"]
+version = "latest"
+os = ["linux"]
+url = 'https://download.falco.org/packages/bin/{{ arch(x64="x86_64", arm64="aarch64") }}/falco-{{ version }}-{{ arch(x64="x86_64", arm64="aarch64") }}.tar.gz'
+version_list_url = "https://api.github.com/repos/falcosecurity/falco/releases?per_page=30"
+# GitHub lists the newest first, but mise uses the last item as "latest".
+version_expr = 'reverse(map(filter(fromJSON(body), { !#.prerelease }), { #.tag_name }))'
+# Release dates let the 24h minimum_release_age apply.
+version_date_expr = 'map(fromJSON(body), { [#.tag_name, #.published_at] })'
+strip_components = 1
+bin_path = "usr/bin"
+
+# mise does not create the parent folder of a managed file.
+[bootstrap.directories."/etc/falco"]
+os = "linux"
+owner = "root"
+group = "root"
+mode = "0755"
+
+[bootstrap.files."/etc/falco/falco.yaml"]
+os = "linux"
+source = "falco.yaml"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["falco"]
+
+[bootstrap.files."/etc/systemd/system/falco.service"]
+os = "linux"
+source = "falco.service"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["falco"]
+
+[bootstrap.services.falco]
+state = "running"
+enabled = true
+on_change = "restart"
+
+[tasks."falco:update"]
+description = "Upgrade Falco and restart its service"
+run = ["mise upgrade http:falco", "sudo systemctl restart falco"]

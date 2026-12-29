@@ -1,0 +1,21 @@
+# Managed by mise: edit it in ~/dotfiles, then run "make falco-install".
+# Rules and plugin come from the installed version, so they upgrade together.
+engine:
+  kind: modern_ebpf
+
+rules_files:
+  - /usr/local/share/mise/installs/http-falco/latest/etc/falco/falco_rules.yaml
+
+load_plugins: [container]
+plugins:
+  - name: container
+    library_path: /usr/local/share/mise/installs/http-falco/latest/usr/share/falco/plugins/libcontainer.so
+
+# Alerts go to the journal: journalctl -t falco
+syslog_output:
+  enabled: true
+
+webserver:
+  enabled: true
+  listen_address: 127.0.0.1
+  listen_port: 8765
