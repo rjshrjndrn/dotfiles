@@ -21,15 +21,15 @@ check() { # check <description> <command...>
 }
 
 # It uses a temporary fake key, so no program opens a real one.
-ssh_key_alert() {
+ssh_key_alert() { # ssh_key_alert <key file name>
 	local dir since rc=1
 	since=$(date '+%Y-%m-%d %H:%M:%S')
 	dir=$(mktemp -d "$HOME/.cache/falco-test.XXXXXX") || return 1
 	mkdir "$dir/.ssh"
-	echo fake >"$dir/.ssh/id_test"
+	echo fake >"$dir/.ssh/$1"
 	for _ in $(seq 20); do
-		cat "$dir/.ssh/id_test" >/dev/null
-		sudo journalctl -t falco --since "$since" --no-pager | grep -q "SSH private key read.*$dir/.ssh/id_test" && rc=0 && break
+		cat "$dir/.ssh/$1" >/dev/null
+		sudo journalctl -t falco --since "$since" --no-pager | grep -q "SSH private key read.*$dir/.ssh/$1" && rc=0 && break
 		sleep 1
 	done
 	rm -rf "$dir"
@@ -125,7 +125,9 @@ check "restart watcher starts at boot" systemctl is-enabled falco-restart.path
 check "restart watcher is active" systemctl is-active falco-restart.path
 check "web server answers only on 127.0.0.1" local_webserver
 check "a read of /etc/shadow causes an alert" shadow_alert
-check "a read of an SSH private key causes an alert" ssh_key_alert
+for key in id_test tablet_ed25519 google_compute_engine; do
+	check "a read of the SSH key $key causes an alert" ssh_key_alert "$key"
+done
 check "dashboard binary is writable only by root" dashboard_binary_is_root_only
 check "dashboard starts at boot" systemctl is-enabled falcosidekick
 check "dashboard does not run as root" dashboard_not_root

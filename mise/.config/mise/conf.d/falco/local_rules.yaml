@@ -3,10 +3,15 @@
 # Only the first rule that matches an event gives an alert, so a rule here
 # stays silent for an event that a default rule already matches.
 
+# Names of private keys that do not start with "id_".
+- list: other_ssh_private_keys
+  items: [tablet_ed25519, google_compute_engine]
+
 - rule: Read SSH private key
   desc: A program other than the SSH tools reads a private key in ~/.ssh
   condition: >
-    open_read and fd.name glob "/home/*/.ssh/id_*"
+    open_read and fd.name glob "/home/*/.ssh/*"
+    and (fd.filename startswith id_ or fd.filename in (other_ssh_private_keys))
     and not fd.name endswith ".pub"
     and not proc.name in (ssh, ssh-add, ssh-agent, ssh-keygen)
   output: SSH private key read | file=%fd.name process=%proc.name parent=%proc.pname command=%proc.cmdline user=%user.name
