@@ -1,6 +1,6 @@
 # Falco runtime security, Linux only: it needs an eBPF probe in the kernel.
 # Install:  make falco-install      (in ~/dotfiles)
-# Upgrade:  mise run falco:update
+# Upgrade:  mise up                 (falco-restart.path then restarts Falco)
 # Test:     make falco-test
 #
 # Install it only with --system. A root service must not run a binary that
@@ -42,6 +42,27 @@ mode = "0644"
 notify = ["falco"]
 
 [bootstrap.services.falco]
+state = "running"
+enabled = true
+on_change = "restart"
+
+# "mise up" does not restart a service, so systemd watches the install folder.
+[bootstrap.files."/etc/systemd/system/falco-restart.path"]
+os = "linux"
+source = "falco-restart.path"
+owner = "root"
+group = "root"
+mode = "0644"
+notify = ["falco-restart.path"]
+
+[bootstrap.files."/etc/systemd/system/falco-restart.service"]
+os = "linux"
+source = "falco-restart.service"
+owner = "root"
+group = "root"
+mode = "0644"
+
+[bootstrap.services."falco-restart.path"]
 state = "running"
 enabled = true
 on_change = "restart"

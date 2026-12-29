@@ -39,6 +39,9 @@ falco-install: ## Install Falco and its dashboard, 127.0.0.1:2802, from mise (Li
 		&& mise install --system http:falco github:falcosecurity/falcosidekick \
 		&& mise bootstrap --only files,services
 
+falco-restart-test: ## Check that Falco restarts after an upgrade, with a fake Falco (no sudo, about 1 min)
+	@mise/.config/mise/conf.d/falco/test_restart.sh
+
 falco-test: ## Check the live Falco service: root-owned, active, sends alerts (asks for sudo)
 	@mise/.config/mise/conf.d/falco/test_falco.sh
 

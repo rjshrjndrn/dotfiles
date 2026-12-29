@@ -1,0 +1,14 @@
+[Unit]
+Description=Restart Falco if it runs an old version
+# One upgrade changes the folder many times, so do not limit the starts.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# Let the upgrade finish first. Then restart only if the binary is different.
+ExecStartPre=sleep 5
+ExecStart=/bin/sh -c '\
+  new=$$(readlink -e /usr/local/share/mise/installs/http-falco/latest/usr/bin/falco) || exit 0; \
+  pid=$$(systemctl show -p MainPID --value falco.service); \
+  [ "$$pid" -gt 0 ] || exit 0; \
+  [ "$$(readlink /proc/$$pid/exe)" = "$$new" ] || systemctl try-restart falco.service'

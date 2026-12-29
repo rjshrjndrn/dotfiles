@@ -104,6 +104,8 @@ check "unit is writable only by root" root_only_path /etc/systemd/system/falco.s
 check "service starts at boot" systemctl is-enabled falco
 check "service is active (eBPF probe loaded)" systemctl is-active falco
 check "service runs the latest installed version" runs_latest
+check "restart watcher starts at boot" systemctl is-enabled falco-restart.path
+check "restart watcher is active" systemctl is-active falco-restart.path
 check "web server answers only on 127.0.0.1" local_webserver
 check "a read of /etc/shadow causes an alert" shadow_alert
 check "dashboard binary is writable only by root" dashboard_binary_is_root_only

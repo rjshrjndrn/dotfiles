@@ -1,0 +1,10 @@
+# mise changes this folder when "mise up" installs another Falco version.
+[Unit]
+Description=Watch for a new Falco version
+
+[Path]
+PathChanged=/usr/local/share/mise/installs/http-falco
+Unit=falco-restart.service
+
+[Install]
+WantedBy=multi-user.target
