@@ -13,17 +13,19 @@ export interface PromptCommand {
   prompt: string | ((text: string) => string);
   /** The command needs text. The value is its name in the usage line, for example "<goal>". */
   needsText?: string;
-  /** Show only "/name text" on screen. The model and the session file have the full message. The prompt must be a function that ends with the text. */
+  /** Show only "/name text" on screen. The model and the session file have the full message. A prompt function must end with the text. */
   hide?: boolean;
 }
 
 export function registerPrompts(pi: ExtensionAPI, prompts: Record<string, PromptCommand>) {
+  const hidden: ((text: string) => string | undefined)[] = [];
+
   for (const [name, { description, prompt, needsText, hide }] of Object.entries(prompts)) {
     const build = typeof prompt === "function" ? prompt : (text: string) => (text.trim() ? `${prompt}: ${text.trim()}` : prompt);
 
     if (hide) {
-      const head = build("");
-      pi.registerMarkdownTransformer((text) => (text.startsWith(head) ? `/${name} ${text.slice(head.length)}` : text), { messageTypes: ["user"] });
+      const head = typeof prompt === "function" ? build("") : `${prompt}: `;
+      hidden.push((text) => (text === prompt ? `/${name}` : text.startsWith(head) ? `/${name} ${text.slice(head.length)}` : undefined));
     }
 
     pi.registerCommand(name, {
@@ -39,5 +41,19 @@ export function registerPrompts(pi: ExtensionAPI, prompts: Record<string, Prompt
         pi.sendUserMessage(build(args), { deliverAs: "followUp" });
       },
     });
+  }
+
+  // 1 transformer for all: pi keeps only the last one that an extension registers.
+  if (hidden.length) {
+    pi.registerMarkdownTransformer(
+      (text) => {
+        for (const show of hidden) {
+          const short = show(text);
+          if (short !== undefined) return short;
+        }
+        return text;
+      },
+      { messageTypes: ["user"] },
+    );
   }
 }

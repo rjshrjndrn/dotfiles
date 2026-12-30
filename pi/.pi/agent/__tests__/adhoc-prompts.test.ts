@@ -31,6 +31,36 @@ describe("registerPrompts", () => {
   });
 });
 
+describe("hide with a text prompt", () => {
+  const t = load({ hello: { description: "Say hello", prompt: "say hello", hide: true } });
+  const show = (text: string) => t.registerMarkdownTransformer.mock.calls[0][0](text);
+
+  it.each([
+    ["", "/hello"],
+    ["to Bob", "/hello to Bob"],
+    ["to Bob: now", "/hello to Bob: now"],
+  ])("/hello %j shows %j", async (args, screen) => {
+    t.sendUserMessage.mockClear();
+    await t.run("hello", args);
+    expect(show(t.sendUserMessage.mock.calls[0][0])).toBe(screen);
+  });
+
+  it("registers 1 transformer for all hidden commands: pi keeps only the last one of an extension", () => {
+    const two = load({
+      hello: { description: "Say hello", prompt: "say hello", hide: true },
+      bye: { description: "Say bye", prompt: (text) => `say bye\n${text}`, hide: true },
+    });
+    expect(two.registerMarkdownTransformer).toHaveBeenCalledTimes(1);
+    const draw = two.registerMarkdownTransformer.mock.calls[0][0];
+    expect(draw("say hello: to Bob")).toBe("/hello to Bob");
+    expect(draw("say bye\nto Bob")).toBe("/bye to Bob");
+  });
+
+  it.each(["say hello to Bob", "say hellos", "please say hello"])("does not change the typed message %j", (text) => {
+    expect(show(text)).toBe(text);
+  });
+});
+
 describe("PROMPTS", () => {
   it.each([
     ["", "clock time in clockify"],
@@ -40,5 +70,9 @@ describe("PROMPTS", () => {
     const t = load(PROMPTS);
     await t.run("clockify", args);
     expect(t.sendUserMessage.mock.calls).toEqual([[message, { deliverAs: "followUp" }]]);
+  });
+
+  it("/clockify hides its prompt", () => {
+    expect(PROMPTS.clockify.hide).toBe(true);
   });
 });
