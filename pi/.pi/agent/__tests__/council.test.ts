@@ -4,14 +4,15 @@
  * model and starts no agent.
  */
 import { describe, expect, it, vi } from "vitest";
-import { registerCouncil } from "../adhoc-commands-lib/council/command.ts";
 import { buildCouncilMessage, COUNCIL } from "../adhoc-commands-lib/council/prompt.ts";
+import { PROMPTS } from "../adhoc-commands-lib/prompts.ts";
+import { registerPrompts } from "../adhoc-commands-lib/register-prompts.ts";
 
 function load(idle = true) {
   const commands: Record<string, any> = {};
   const sendUserMessage = vi.fn();
   const registerMarkdownTransformer = vi.fn();
-  registerCouncil({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer } as any);
+  registerPrompts({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer } as any, PROMPTS);
   const ui = { notify: vi.fn(), setEditorText: vi.fn() };
   const run = (args: string) => commands.council.handler(args, { isIdle: () => idle, ui });
   return { run, sendUserMessage, registerMarkdownTransformer, ...ui };

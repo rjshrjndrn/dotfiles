@@ -1,0 +1,43 @@
+/**
+ * Makes 1 command from each entry of a prompt list. The command sends 1 user message to the main agent.
+ *
+ *   /name text ──▶ idle? ──yes──▶ prompt + text ──▶ main agent
+ *                    └────no────▶ command back in the editor + notice, nothing sent
+ */
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+export interface PromptCommand {
+  description: string;
+  /** A string gets ": text" at the end. A function gets the text word for word. */
+  prompt: string | ((text: string) => string);
+  /** The command needs text. The value is its name in the usage line, for example "<goal>". */
+  needsText?: string;
+  /** Show only "/name text" on screen. The model and the session file have the full message. The prompt must be a function that ends with the text. */
+  hide?: boolean;
+}
+
+export function registerPrompts(pi: ExtensionAPI, prompts: Record<string, PromptCommand>) {
+  for (const [name, { description, prompt, needsText, hide }] of Object.entries(prompts)) {
+    const build = typeof prompt === "function" ? prompt : (text: string) => (text.trim() ? `${prompt}: ${text.trim()}` : prompt);
+
+    if (hide) {
+      const head = build("");
+      pi.registerMarkdownTransformer((text) => (text.startsWith(head) ? `/${name} ${text.slice(head.length)}` : text), { messageTypes: ["user"] });
+    }
+
+    pi.registerCommand(name, {
+      description,
+      handler: async (args, ctx) => {
+        if (needsText && !args.trim()) return ctx.ui.notify(`Usage: /${name} ${needsText}`, "warning");
+        // No queue: pi drops a message that comes during /compact, and isIdle() is false there too.
+        if (!ctx.isIdle()) {
+          ctx.ui.setEditorText(`/${name} ${args}`);
+          return ctx.ui.notify("The agent is busy. Nothing was sent. The command is back in the editor: press Enter when the agent is done.", "warning");
+        }
+        // followUp: if a run starts at the same moment, pi queues the message. Without it, pi drops the message.
+        pi.sendUserMessage(build(args), { deliverAs: "followUp" });
+      },
+    });
+  }
+}
