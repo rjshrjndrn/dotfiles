@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "roamtui.machines",
+	"version": "0.1.0",
+	"title": "Codespace stop",
+	"description": "Stops the user's GitHub Codespace when no agent works there, because it uses a monthly quota."
+}

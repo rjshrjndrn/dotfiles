@@ -48,6 +48,8 @@ To turn a port of `ext` off, delete its line in `ext/worker.ts` and run `pi-roam
 | caveman and ponytail are 1 fixed text, level `full` | Roam runs no code of a pi package | Edit `~/.config/pi/AGENTS.md` |
 | `tla-gate` is a link to this repo | A copy gets old, and you do not see it | [The policy](tla-gate/README.md#second-way-roam-does-not-work-without-the-gate) |
 | `tla-gate` blocks edits on another machine | It cannot read the config there | Remove the plugin |
+| Roam stops the GitHub Codespace 10 minutes after its last agent ends | It has a monthly quota, and Roam's connection keeps it on | [machines](machines/README.md) |
+| An agent starts the Codespace with `roam-codespace up`; Roam does not | The first command fails while the machine starts | Ask |
 
 ### Choices for `acm`
 

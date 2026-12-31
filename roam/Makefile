@@ -15,7 +15,7 @@ install: ## Install the exact packages, and the language servers for the tests
 	mise install node@24 npm:typescript@7.0.2 pipx:basedpyright@1.40.2 aqua:astral-sh/ruff@0.17.7
 
 test: ## Run all tests (test server and faux model, no network)
-	@$(CLEAN) $(TEST) "ext/test/*.test.ts" "tree/test/*.test.ts" "tla-gate/test/*.test.ts" "tui/test/*.test.mjs"
+	@$(CLEAN) $(TEST) "ext/test/*.test.ts" "tree/test/*.test.ts" "tla-gate/test/*.test.ts" "machines/test/*.test.*" "tui/test/*.test.mjs"
 
 demo: ## Run the terminal in a private tmux and check the screen, also that of acm
 	@$(CLEAN) bash -c "bash tui/test/demo.sh && bash tui/test/acm.sh"
@@ -27,4 +27,4 @@ install-check: ## Install the 3 plugins with the real pi-roam in a new home, wit
 	@$(CLEAN) bash tui/test/install.sh
 
 model: ## Check the models (model/check.sh all: also the large ones)
-	@tla-gate/model/check.sh && ext/model/check.sh && tree/model/check.sh && model/check.sh
+	@tla-gate/model/check.sh && ext/model/check.sh && tree/model/check.sh && machines/model/check.sh && model/check.sh

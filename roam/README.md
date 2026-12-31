@@ -94,6 +94,8 @@ the terminal; a run on Roam goes on.
 | `/council <goal>` | A council of subagents runs a project ([more](ext/README.md#council)) |
 | `/cc NAME`, `/todo` | Gives a secret to `bash`; hides the step list ([more](ext/README.md)) |
 
+Agents can work on [remote machines](machines/README.md). The GitHub Codespace runs only while an agent uses it.
+
 An agent can edit guarded code only after its TLA+ spec passes ([more](tla-gate/README.md)). Other pi actions show "Not in
 pi-roam yet". Chat messages show here, but you send them on the web page.
 
