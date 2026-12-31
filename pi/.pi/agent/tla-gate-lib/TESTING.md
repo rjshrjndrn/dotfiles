@@ -39,6 +39,10 @@ The rules come from the model `model/TlaGate.tla`.
   nested config, except to its own file.
 - `tlc_check` runs everystate on half the cores, at nice 10.
   `TLA_GATE_WORKERS=<n>` sets another number of workers.
+- `tlc_check` runs everystate in a systemd user scope with `MemoryMax=8G`
+  and no swap. At the cap the kernel stops it, and the check fails with
+  "memory cap". `TLA_GATE_MEMORY_MAX=<size>` sets another cap. Without a
+  systemd user session there is no cap.
 
 ## Model
 

@@ -1,7 +1,7 @@
 // Runs everystate (native binary, -json) on a snapshot of the spec files.
 // The check runs in a temp folder that holds only the snapshot, so a pass is
 // always for the files that were read (the `seen` variable of the model).
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
@@ -79,6 +79,26 @@ export function workerCount(env: Record<string, string | undefined> = process.en
 
 const NICE = 10; // a check runs at a lower priority, so the desktop stays quick
 
+/** Memory cap for one check: TLA_GATE_MEMORY_MAX if it is a size like 512M or 4G, else 8G. */
+export function memoryMax(env: Record<string, string | undefined> = process.env): string {
+	const m = env.TLA_GATE_MEMORY_MAX;
+	return m && /^[1-9][0-9]*[KMGT]?$/.test(m) ? m : "8G";
+}
+
+let capOk: boolean | undefined;
+/** systemd-run can make a user scope here (Linux with a user session). Asked one time. */
+export function canCapMemory(): boolean {
+	if (capOk === undefined) {
+		try {
+			execFileSync("systemd-run", ["--user", "--scope", "-q", "true"], { stdio: "ignore", timeout: 10_000 });
+			capOk = true;
+		} catch {
+			capOk = false;
+		}
+	}
+	return capOk;
+}
+
 export async function runCheck(
 	snap: Snapshot,
 	opts: { bin?: string; timeoutMs?: number; signal?: AbortSignal } = {},
@@ -90,11 +110,16 @@ export async function runCheck(
 		return await new Promise<CheckOutcome>((done) => {
 			const bin = opts.bin ?? DEFAULT_BIN;
 			const args = ["-json", "-workers", String(workerCount()), "-config", snap.config, snap.root];
-			// nice execs the binary, so the child PID stays the same and kill still stops it.
+			const cap = process.platform !== "win32" && canCapMemory() ? memoryMax() : undefined;
+			const nice = ["-n", String(NICE), bin, ...args];
+			// systemd-run --scope and nice exec the binary, so the child PID stays the same and kill still stops it.
+			// No systemd user session (macOS, a container): nice only, no memory cap.
 			const child =
 				process.platform === "win32"
 					? spawn(bin, args, { cwd: dir })
-					: spawn("nice", ["-n", String(NICE), bin, ...args], { cwd: dir });
+					: cap
+						? spawn("systemd-run", ["--user", "--scope", "-q", "--expand-environment=no", "-p", `MemoryMax=${cap}`, "-p", "MemorySwapMax=0", "nice", ...nice], { cwd: dir })
+						: spawn("nice", nice, { cwd: dir });
 			let out = "";
 			let err = "";
 			let stopped: CheckOutcome | undefined;
@@ -110,10 +135,14 @@ export async function runCheck(
 			child.on("error", (e) => {
 				stopped ??= { status: "error", message: `cannot run ${opts.bin ?? DEFAULT_BIN}: ${e.message}` };
 			});
-			child.on("close", (code) => {
+			child.on("close", (code, signal) => {
 				clearTimeout(timer);
 				opts.signal?.removeEventListener("abort", onAbort);
 				if (stopped) return done(stopped);
+				// Not our kill (that sets stopped): the kernel stopped it at the cap.
+				if (cap && signal === "SIGKILL") {
+					return done({ status: "error", message: `everystate was stopped at the memory cap of ${cap}. Make the model constants smaller, or run it on a remote machine. TLA_GATE_MEMORY_MAX sets another cap.` });
+				}
 				try {
 					const r = JSON.parse(out) as CheckOutcome & { status: string };
 					if (r.status === "setup-error") return done({ status: "error", message: r.message });

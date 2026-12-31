@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Guard } from "../tla-gate-lib/config.ts";
-import { runCheck, snapshot, workerCount } from "../tla-gate-lib/check.ts";
+import { canCapMemory, memoryMax, runCheck, snapshot, workerCount } from "../tla-gate-lib/check.ts";
 
 const model = join(dirname(fileURLToPath(import.meta.url)), "../tla-gate-lib/model/TlaGate.tla");
 
@@ -124,5 +124,45 @@ describe("CPU limit", () => {
 		vi.stubEnv("TLA_GATE_WORKERS", "3");
 		const r = await runCheck(snapshot(guard(cfg(1, 1, true))), { bin: fakeBin() });
 		expect(r.message).toContain("-workers 3 ");
+	});
+});
+
+// A large model must not fill the host RAM: a kernel OOM kill there once stopped the
+// whole pi session. The check runs in a systemd scope with MemoryMax and no swap.
+describe("memory limit", () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it("caps at 8G, or at TLA_GATE_MEMORY_MAX when it is a valid size", () => {
+		expect(memoryMax({})).toBe("8G");
+		expect(memoryMax({ TLA_GATE_MEMORY_MAX: "4G" })).toBe("4G");
+		expect(memoryMax({ TLA_GATE_MEMORY_MAX: "512M" })).toBe("512M");
+		for (const bad of ["0", "abc", "-1G", "4 G", "4G; rm", ""]) expect(memoryMax({ TLA_GATE_MEMORY_MAX: bad })).toBe("8G");
+	});
+
+	const bin = (body: string) => {
+		const p = join(mkdtempSync(join(tmpdir(), "tla-gate-bin-")), "everystate");
+		writeFileSync(p, `#!/bin/sh\n${body}\n`);
+		chmodSync(p, 0o755);
+		return p;
+	};
+	// The fake binary prints the memory.max of its own cgroup.
+	const cgroupMax = () => bin(`printf '{"status":"ok","message":"%s"}' "$(cat /sys/fs/cgroup$(cut -d: -f3 /proc/$$/cgroup)/memory.max)"`);
+
+	it.skipIf(!canCapMemory())("runs everystate in a scope with the default cap", async () => {
+		const r = await runCheck(snapshot(guard(cfg(1, 1, true))), { bin: cgroupMax() });
+		expect(r.message).toBe(String(8 * 2 ** 30));
+	});
+
+	it.skipIf(!canCapMemory())("passes TLA_GATE_MEMORY_MAX to the scope", async () => {
+		vi.stubEnv("TLA_GATE_MEMORY_MAX", "1G");
+		const r = await runCheck(snapshot(guard(cfg(1, 1, true))), { bin: cgroupMax() });
+		expect(r.message).toBe(String(2 ** 30));
+	});
+
+	it.skipIf(!canCapMemory())("says the model is too large when the cap kills it", async () => {
+		vi.stubEnv("TLA_GATE_MEMORY_MAX", "50M");
+		const r = await runCheck(snapshot(guard(cfg(1, 1, true))), { bin: bin(`exec python3 -c 'a = bytearray(300 << 20)'`) });
+		expect(r.status).toBe("error");
+		expect(r.message).toMatch(/memory cap of 50M/);
 	});
 });
