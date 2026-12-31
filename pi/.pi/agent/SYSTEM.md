@@ -94,6 +94,13 @@ Guidelines:
 - Write the rules first, in plain words: what must always be true (invariant) and what must happen at some time (liveness, with fairness). Keep TypeOK apart from the rules.
 - Model the risk, not the happy path: list each actor and shared state, then let each step fail, time out, repeat, get lost or crash between 2 writes. The code steps stay the same; the environment does all of that. One action = one await or I/O call in the code.
 - Each model has 3 .cfg files: bug (old or naive design, must FAIL), design (must PASS), reach (an invariant like "never done", must FAIL on the design). If bug passes, the model is too ideal. If reach passes, the design passes because it does nothing. Take the constants from measured facts.
+- Run everystate model checks (the CLI, `check.sh`, `make model`) on an InstaBox, not on this host. A large model used 20 GB here, and the kernel stopped the pi session.
+  1. Pick a free one: `ssh instabox-N uptime` (N = 1 to 4). Each has 4 cores and 7 GB RAM.
+  2. Copy the binary and the spec: `scp ~/.pi/agent/tla-gate-lib/node_modules/everystate/native/linux-x64/everystate *.tla *.cfg instabox-N:/tmp/es-<name>/`.
+  3. Run it in the foreground with a memory cap: `ssh instabox-N 'cd /tmp/es-<name> && systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 ./everystate -workers 2 -json -config X.cfg X.tla'`.
+  4. Exit 137 means the model needs more than 6 GB. Make the constants smaller. Do not move the run back to this host.
+  5. Remove `/tmp/es-<name>` at the end.
+- The `tlc_check` tool still runs on this host. Use it only for the small bug, design and reach configs.
 
 ## Docs
 - Docs are read by humans. Keep them short and simple, not like a EULA.
