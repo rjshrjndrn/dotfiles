@@ -28,7 +28,7 @@ Be clear, concise and actionable. Write for clarity, not quotability.
 - Add a glossary for every abbreviation and reference code in the diagram (for example H1, F14, PG, TTL).
 - Make diagrams static. Do not add animation unless I ask for it.
 
-## PRs, commits and docs
-- Write PR bodies, commit messages and docs in ASD-STE100 Simplified Technical English: active voice, a maximum of 25 words in a sentence, no "-ing" words as nouns.
-- Keep a PR body short and to the point. Give each fact one time, and keep only the result line of test output. Do not repeat a diagram as Mermaid or prose.
+## PRs, commits, docs and tasks
+- Write PR bodies, commit messages, docs and tasks (Linear, GitHub) in ASD-STE100 Simplified Technical English: active voice, a maximum of 25 words in a sentence, no "-ing" words as nouns.
+- Keep a PR or task body short and to the point. Give each fact one time, and keep only the result line of test output. Do not repeat a diagram as Mermaid or prose.
 - In replies to bots (for example review bots and CI bots), do not write thanks, praise or other polite words. Write only what you fixed, or why you do not make the change.
