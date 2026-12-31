@@ -106,6 +106,9 @@ sk-test: ## Run sk SSH key loader tests (temp HOME, real gopass store untouched)
 git-ssh-gopass-test: ## Run git-ssh-gopass tests (temp HOME, real gopass store untouched)
 	@zsh/tests/test_git_ssh_gopass.sh
 
+runtime-dir-test: ## Check that logins without XDG_RUNTIME_DIR get it (Linux; no change on macOS)
+	@zsh/tests/test_runtime_dir.sh
+
 secrets-test: ## Run tests for secrets in pi, opencode, claude, mise (temp HOME)
 	@zsh/tests/test_secrets.sh
 

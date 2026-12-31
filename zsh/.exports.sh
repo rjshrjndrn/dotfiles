@@ -35,5 +35,10 @@ fi
 
 export OPENCODE_EXPERIMENTAL_LSP_TOOL=true
 
+# Tailscale SSH does not set this. Without it, each login gets its own gopass agent.
+if [[ -z "$XDG_RUNTIME_DIR" && -O "/run/user/$UID" ]]; then
+    export XDG_RUNTIME_DIR="/run/user/$UID"
+fi
+
 # for macos config path
 export XDG_CONFIG_HOME="$HOME/.config"
