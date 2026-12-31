@@ -31,6 +31,11 @@ run() {
 	python3 -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
 		zsh -f -c "source $T/sk.zsh; $1; ssh-agent -k >/dev/null" </dev/null >/dev/null 2>&1
 }
+# notty <zsh code>: the same, with no terminal, as in a command that pi runs
+notty() {
+	python3 -c 'import subprocess,sys; subprocess.run(sys.argv[1:], start_new_session=True)' \
+		zsh -f -c "source $T/sk.zsh; $1; ssh-agent -k >/dev/null" </dev/null >/dev/null 2>&1
+}
 loaded() {
 	rm -f "$T/out"
 	run "$1; ssh-add -l > $T/out"
@@ -40,6 +45,9 @@ loaded() {
 check "folder loads all its keys" "asayer/ec2 asayer/efs" "$(loaded 'sk asayer')"
 check "one key" "asayer/efs" "$(loaded 'sk asayer/efs')"
 check "default falls back to ~/.cred/curr" "curr/git" "$(loaded 'sk')"
+
+notty "sk asayer/efs; ssh-add -l > $T/out"
+check "no terminal: the key loads" "asayer/efs" "$(awk '{print $3}' "$T/out")"
 
 before="$(gopass cat ssh/asayer/efs </dev/null 2>/dev/null | shasum)"
 run 'echo junk | sk asayer/efs'

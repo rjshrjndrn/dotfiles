@@ -13,8 +13,9 @@ function sk() {
     return
   fi
   for s in ${(f)keys}; do
-    # /dev/tty: gopass asks for the PIN there, and piped input would overwrite the key
-    gopass cat "$s" </dev/tty | ssh-add -q - || return 1
+    # never the stdin of sk: piped input would overwrite the key. /dev/tty: gopass asks for the PIN there;
+    # a command that pi runs has no terminal, and gets a tmux popup in the first try
+    { gopass cat "$s" </dev/null 2>/dev/null || gopass cat "$s" </dev/tty; } | ssh-add -q - || return 1
   done
 }
 
@@ -362,8 +363,8 @@ function kk() {
   for old in $tmp/kk.(|new.)<->(N); do # left by a shell that was killed
     kill -0 ${old:e} 2>/dev/null || rm -f $old
   done
-  # /dev/tty: gopass asks for the PIN there, and piped input would overwrite the entry
-  if ! (umask 077; gopass cat "kube/$name" </dev/tty >|$tmp/kk.new.$$); then
+  # /dev/null, then /dev/tty: see sk
+  if ! (umask 077; { gopass cat "kube/$name" </dev/null 2>/dev/null || gopass cat "kube/$name" </dev/tty; } >|$tmp/kk.new.$$); then
     rm -f $tmp/kk.new.$$
     return 1
   fi
@@ -740,8 +741,8 @@ function _with_secrets() {
     command $tool "$@"
     return
   fi
-  # /dev/tty: gopass asks for the PIN there, and piped input would overwrite the entry
-  s=$(gopass cat files/shell.sh </dev/tty) || return 1
+  # /dev/null, then /dev/tty: see sk
+  s=$(gopass cat files/shell.sh </dev/null 2>/dev/null || gopass cat files/shell.sh </dev/tty) || return 1
   (
     eval "$(print -r -- $s | grep -E "^export (${names// /|})=")"
     command $tool "$@"

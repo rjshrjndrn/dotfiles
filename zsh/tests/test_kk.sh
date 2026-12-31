@@ -40,12 +40,20 @@ run() {
 	rm -f "$T/out"
 	{ echo "source $T/cmd.zsh; exit"; sleep 3; } | shell
 }
+# notty <zsh code>: the same, with no terminal, as in a command that pi runs
+notty() {
+	python3 -c 'import subprocess,sys; subprocess.run(sys.argv[1:], start_new_session=True)' \
+		zsh -f -c "source $T/kk.zsh; $1" </dev/null >/dev/null 2>&1
+}
 out() { cat "$T/out" 2>/dev/null | xargs; }
 left() { find "$T/tmp" -name 'kk.*' | wc -l | tr -d ' '; }
 
 run "kk org/dev; { kubectl config current-context; kubectl config current-context; stat -c %a \$KUBECONFIG 2>/dev/null || stat -f %Lp \$KUBECONFIG; } > $T/out"
 check "loads the config, many reads, private file" "org/dev org/dev 600" "$(out)"
 check "file is gone after the shell closes" "0" "$(left)"
+
+notty "kk org/dev; kubectl config current-context > $T/out"
+check "no terminal: the config loads" "org/dev" "$(out)"
 
 run "kk org/dev; kk org/stage; { kubectl config current-context; ls \$TMPDIR | grep -c '^kk'; } > $T/out"
 check "second kk replaces the first" "org/stage 1" "$(out)"

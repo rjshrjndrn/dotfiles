@@ -40,6 +40,11 @@ run() {
 	python3 -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
 		zsh -f -c "mise() { command mise \"\$@\" }; source $T/secrets.zsh; $1" </dev/null >/dev/null 2>&1
 }
+# notty <zsh code>: the same, with no terminal, as in a command that pi runs
+notty() {
+	python3 -c 'import subprocess,sys; subprocess.run(sys.argv[1:], start_new_session=True)' \
+		zsh -f -c "source $T/secrets.zsh; $1" </dev/null >/dev/null 2>&1
+}
 out() { cat "$T/out" 2>/dev/null | xargs; }
 
 run "env > $T/out"
@@ -55,6 +60,8 @@ run "opencode"
 check "opencode gets its secrets" "opencode CONTEXT7_API_KEY=c7 EXA_API_KEY=exa 1 OPENCODE_API_KEY=oc" "$(out)"
 run "claude"
 check "claude gets its secrets" "claude CONTEXT7_API_KEY=c7 EXA_API_KEY=exa 1" "$(out)"
+rm -f "$T/out"; notty "claude"
+check "no terminal: the tool gets its secrets" "claude CONTEXT7_API_KEY=c7 EXA_API_KEY=exa 1" "$(out)"
 for c in install upgrade up use; do
 	run "mise $c x"
 	check "mise $c gets only the GitHub token" "mise $c x MISE_GITHUB_TOKEN=gh" "$(out)"
