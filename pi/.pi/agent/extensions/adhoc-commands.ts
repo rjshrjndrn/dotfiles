@@ -1,7 +1,7 @@
 /**
  * Small user commands with no LLM tool.
  *
- * Only a prompt: add an entry to ../adhoc-commands-lib/prompts.ts (/clockify, /council).
+ * Only a prompt: add an entry to ../adhoc-commands-lib/prompts.ts (/clockify, /council, /gh-project).
  * Own code: ../adhoc-commands-lib/<name>/
  *   /task-log [OR-id] [note]  log the current task in today's vimwiki diary
  *   /handover [focus]         write a session summary to /tmp for a new session
