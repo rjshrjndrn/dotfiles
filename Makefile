@@ -103,6 +103,9 @@ pi-lsp-gen: ## Write lsp.servers in pi settings.json from omp-lib/lsp-servers.to
 sk-test: ## Run sk SSH key loader tests (temp HOME, real gopass store untouched)
 	@zsh/tests/test_sk.sh
 
+pi-pinentry-test: ## Run tests for the gopass PIN popup of pi (temp HOME and tmux, real gopass store untouched)
+	@zsh/tests/test_pi_pinentry.sh
+
 git-ssh-gopass-test: ## Run git-ssh-gopass tests (temp HOME, real gopass store untouched)
 	@zsh/tests/test_git_ssh_gopass.sh
 

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# gopass runs this when it needs the PIN. Only pi has this folder first in PATH; its commands have no terminal.
+#
+#   gopass ──GETPIN──▶ this script ──▶ tmux popup ──PIN──▶ private pipe ──▶ this script ──▶ gopass
+#
+# The PIN is never an argument, a file or output of a command.
+# shortcut: tmux shows 1 popup at a time, so a second request at the same moment fails. Run the command again.
+
+ask() {
+	local dir
+	pin=
+	[ -n "${TMUX:-}" ] || return 1 # tmux would use its default server: a popup in a session without pi
+	dir=$(mktemp -d "${TMPDIR:-/tmp}/pin.XXXXXX") && mkfifo -m 600 "$dir/p" || return 1
+	exec 3<>"$dir/p"
+	# <> in the popup: it does not wait if this script was killed
+	tmux display-popup -E -w 50 -h 5 bash -c \
+		'printf "gopass PIN: "; IFS= read -rs -t 120 pin && printf "%s\n" "$pin" 1<>"$1"' pin "$dir/p" 2>/dev/null
+	IFS= read -r -t 1 pin <&3
+	exec 3>&-
+	rm -rf "$dir"
+	[ -n "$pin" ]
+}
+
+echo "OK ready"
+while read -r line; do
+	case $line in
+	GETPIN*) if ask; then printf 'D %s\nOK\n' "${pin//%/%25}"; else echo "ERR 83886179 cancelled"; fi ;;
+	BYE*) echo OK; exit ;;
+	*) echo OK ;;
+	esac
+done
