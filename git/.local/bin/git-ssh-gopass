@@ -8,10 +8,11 @@
 # gopass has no store on this machine yet: use the keys of the machine
 gopass ls </dev/null >/dev/null 2>&1 || { shift; exec ssh "$@"; }
 
-# gopass never gets the stdin of git: `gopass cat` writes piped data into the entry
+# $0 is gopass-cat, which is next to this script. $1 is the entry
 exec ssh-agent sh -c '
-	{ gopass cat "$0" </dev/null 2>/dev/null || gopass cat "$0" </dev/tty 2>/dev/tty; } | ssh-add -q - 2>/dev/null || {
-		echo "git-ssh-gopass: no key from gopass. If it is locked, run: gopass cat $0 >/dev/null" >&2
+	"$0" "$1" | ssh-add -q - 2>/dev/null || {
+		echo "git-ssh-gopass: no key from gopass. If it is locked, run: gopass cat $1 >/dev/null" >&2
 		exit 1
 	}
-	exec ssh "$@"' "$@"
+	shift
+	exec ssh "$@"' "$(dirname "$0")/gopass-cat" "$@"

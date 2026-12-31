@@ -16,6 +16,7 @@ fails=0
 check() { [ "$2" = "$3" ] || { echo "FAIL: $1: want [$2] got [$3]"; fails=$((fails + 1)); }; }
 
 mkdir -p "$T/run" "$T/tmp"
+mkdir -p "$HOME/.local/bin" && ln -s "$(cd "$(dirname "$0")/../.." && pwd)/git/.local/bin/gopass-cat" "$HOME/.local/bin/"
 git config --global user.name t && git config --global user.email t@t
 gopass config age.agent-enabled false >/dev/null
 gopass age identities keygen </dev/null >/dev/null 2>&1

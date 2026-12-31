@@ -107,7 +107,7 @@ mkdir "$T/new"
 eval "$(HOME="$T/new" bash -c "sed -n '/^mkdir -p .*local/p' '$ROOT/install.sh'" | sed "s|~|$T/new|g")"
 stow -d "$ROOT" -t "$T/new" git
 check "~/.local/bin is a real folder" "real" "$([ -L "$T/new/.local" ] || [ -L "$T/new/.local/bin" ] && echo link || echo real)"
-check "command is linked and runs" "yes" "$([ -x "$T/new/.local/bin/git-ssh-gopass" ] && echo yes || echo no)"
+check "commands are linked and run" "yes" "$([ -x "$T/new/.local/bin/git-ssh-gopass" ] && [ -x "$T/new/.local/bin/gopass-cat" ] && echo yes || echo no)"
 
 [ "$fails" -eq 0 ] && echo "git-ssh-gopass: all tests passed"
 exit "$fails"

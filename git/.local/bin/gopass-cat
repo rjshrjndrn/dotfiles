@@ -1,0 +1,40 @@
+#!/usr/bin/env perl
+# gopass-cat <entry>: print 1 gopass entry. Used by sk, kk, the shell secrets and git-ssh-gopass.
+#
+#   wait for the lock ──▶ gopass cat, no terminal ──fails──▶ gopass cat on /dev/tty, which can ask for the PIN
+#
+# The lock: gopass accepts only its newest unlock request. Without it, 2 commands at the same time
+# need 2 PINs and 1 of them fails. With it, the second command finds gopass unlocked.
+# The caller's stdin never goes to gopass: `gopass cat` writes piped data into the entry.
+use strict;
+use warnings;
+use Fcntl ':flock';
+
+my $entry = shift // die "usage: gopass-cat <entry>\n";
+
+# With no lock file, read without the lock. perl closes the lock in the gopass process.
+mkdir "$ENV{HOME}/.local";
+mkdir "$ENV{HOME}/.local/state";
+my $lock;
+if (open $lock, '>>', "$ENV{HOME}/.local/state/gopass-cat.lock") {
+	# 130 s: the PIN popup closes after 120 s. A PIN prompt in a forgotten terminal must not stop all others.
+	eval {
+		local $SIG{ALRM} = sub { die };
+		alarm 130;
+		flock $lock, LOCK_EX;
+		alarm 0;
+	};
+}
+exit(cat('/dev/null', '/dev/null') || cat('/dev/tty', '/dev/tty') ? 0 : 1);
+
+sub cat {
+	my ($in, $err) = @_;
+	my $pid = fork // die "gopass-cat: fork: $!\n";
+	if (!$pid) {
+		open STDIN, '<', $in or die "gopass-cat: cannot read $entry, and there is no terminal for the PIN\n";
+		open STDERR, '>', $err;
+		exec 'gopass', 'cat', $entry or exit 127;
+	}
+	waitpid $pid, 0;
+	return $? == 0;
+}

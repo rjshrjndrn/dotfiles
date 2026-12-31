@@ -2,8 +2,10 @@
 # Spec: when gopass needs the PIN and has no terminal (a command that pi runs), it opens a tmux popup.
 # The popup shows the gopass call, the command that pi ran and the folder, but no PIN. Each request gets 1 log line.
 # 3 wrong PINs, Ctrl-C or no tmux: the command fails, and nothing waits.
+# 2 commands that need the PIN at the same time: 1 popup, and both get their keys.
 # Uses real gopass and tmux in a temp HOME; the real store and the real tmux server are not touched.
 set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PINENTRY_DIR="$(cd "$(dirname "$0")/../../pi/.pi/agent/bin" 2>/dev/null && pwd)"
 GOPASS_BIN="$(mise which gopass 2>/dev/null || command -v gopass)"
 T="$(mktemp -d /tmp/pin-test.XXXXXX)"
@@ -15,7 +17,7 @@ LOG="$T/.local/state/pi/gopass-pin.log"
 export TMUX_TMPDIR="$T" # with no TMUX, tmux uses the default server: here a second one, never the real one
 in_tmux() { tmux -S "$T/in" -f /dev/null "$@"; }   # the tmux that pi runs in
 screen() { tmux -S "$T/out" -f /dev/null "$@"; }   # a terminal that shows it
-trap 'screen kill-server; tmux kill-server; in_tmux kill-server; rm -rf "$T"' EXIT 2>/dev/null
+trap 'gopass age agent stop </dev/null >/dev/null 2>&1; screen kill-server; tmux kill-server; in_tmux kill-server; rm -rf "$T"' EXIT 2>/dev/null
 fails=0
 check() { [ "$2" = "$3" ] || { echo "FAIL: $1: want [$2] got [$3]"; fails=$((fails + 1)); }; }
 
@@ -90,6 +92,49 @@ check "the log has no PIN and no full command" 0 "$(grep -cF -e "$PIN" -e nope -
 chmod 400 "$LOG"
 check "a log that cannot be written does not stop the PIN" "secret-ok 0 1" "$(ask "$INSIDE" "$PIN" Enter)"
 check "no PIN pipe stays on disk" 0 "$(find "$T/tmp" -name 'pin.*' | wc -l | tr -d ' ')"
+
+# From here with the gopass agent, as on a real machine. A second unlock makes the first one void,
+# so without a lock 2 parallel sk commands need 2 PINs and 1 of them fails.
+gopass config age.agent-enabled true >/dev/null
+mkdir -p "$T/.local/bin"
+ln -s "$ROOT/git/.local/bin/gopass-cat" "$T/.local/bin/gopass-cat"
+sed -n '/^function sk() {/,/^}/p' "$ROOT/zsh/.aliases" >"$T/sk.zsh"
+for k in k1 k2; do
+	ssh-keygen -q -t ed25519 -N '' -C "$k" -f "$T/key"
+	GOPASS_AGE_PASSWORD="$PIN" gopass cat "ssh/org/$k" <"$T/key" >/dev/null 2>&1
+	rm "$T/key" "$T/key.pub"
+done
+
+# parallel: 2 sk commands at the same time, right PIN in each popup. Result: "<popups>, <keys of 1>, <keys of 2>"
+parallel() {
+	local n i pids=
+	gopass age agent lock </dev/null >/dev/null 2>&1
+	: >"$T/calls"
+	for n in 1 2; do
+		TMUX=$INSIDE TMUX_PANE=$PANE python3 -c 'import os,sys; os.setsid() if os.getpid() != os.getpgrp() else 0; os.execvp(sys.argv[1], sys.argv[1:])' \
+			zsh -f -c "source $T/sk.zsh; sk org; ssh-add -l >$T/keys$n; ssh-agent -k" </dev/null >/dev/null 2>&1 &
+		pids="$pids $!"
+	done
+	for i in $(seq 40); do
+		sleep 1
+		# shellcheck disable=SC2086
+		kill -0 $pids 2>/dev/null || break
+		screen capture-pane -p -t o | grep -q 'gopass PIN:' || continue
+		sleep 3 # the second command must come while the popup is open
+		screen send-keys -t o -l "$PIN"
+		screen send-keys -t o Enter
+	done
+	echo "$(wc -l <"$T/calls" | tr -d ' '), $(awk '/SHA256/ {print $3}' "$T/keys1" | sort | xargs), $(awk '/SHA256/ {print $3}' "$T/keys2" | sort | xargs)"
+}
+check "2 parallel sk: 1 PIN, both get their keys" "1, k1 k2, k1 k2" "$(parallel)"
+
+# a gopass that waits for a PIN in a forgotten terminal must not stop all others: here 2 s, not 130 s
+sed 's/alarm 130/alarm 2/' "$ROOT/git/.local/bin/gopass-cat" >"$T/bin/cat2" && chmod +x "$T/bin/cat2"
+perl -MFcntl=:flock -e 'open my $l, ">>", "$ENV{HOME}/.local/state/gopass-cat.lock"; flock $l, LOCK_EX; sleep 30' &
+holder=$!
+sleep 1
+check "a lock that stays: waits, then reads" "secret-ok" "$(perl -e 'alarm 10; exec @ARGV' cat2 t/one 2>/dev/null)"
+kill $holder
 
 [ "$fails" -eq 0 ] && echo "pi pinentry: all tests passed"
 exit "$fails"
