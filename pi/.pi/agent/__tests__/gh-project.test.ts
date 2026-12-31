@@ -15,7 +15,7 @@ function load({ global = ME, repo = "", logins = "work\nme\n", pick = "me", idle
     stderr: "",
     code: 0,
   }));
-  registerPrompts({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer, exec } as any, PROMPTS);
+  registerPrompts({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer, exec, on: vi.fn() } as any, PROMPTS);
   const ui = { notify: vi.fn(), setEditorText: vi.fn(), select: vi.fn(async (_title: string, _options: string[]): Promise<string | undefined> => pick) };
   const run = (args: string) => commands["gh-project"].handler(args, { isIdle: () => idle, ui, cwd: "/repo" });
   const sent = () => sendUserMessage.mock.calls[0][0] as string;
@@ -100,7 +100,7 @@ describe("/gh-project prompt", () => {
     expect(t.exec).not.toHaveBeenCalled();
   });
 
-  it("does nothing when the agent is busy", async () => {
+  it("does nothing during /compact: not idle, no active run", async () => {
     const t = load({ idle: false });
     await t.run("add fix login");
     expect(t.exec).not.toHaveBeenCalled();

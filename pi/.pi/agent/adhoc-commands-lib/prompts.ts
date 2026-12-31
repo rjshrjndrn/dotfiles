@@ -9,6 +9,7 @@ export const PROMPTS: Record<string, PromptCommand> = {
     description: "Clock time in Clockify: /clockify [text], for example /clockify 5h in ops",
     prompt: "clock time in clockify",
     hide: true,
+    async: true,
   },
   council: {
     description: "Reach a goal with a council of subagents (PM, workers, critic, documenter): /council <goal>",
@@ -29,5 +30,6 @@ export const PROMPTS: Record<string, PromptCommand> = {
     needsText: "<task>",
     suffix: ghAccount,
     hide: true,
+    async: true,
   },
 };

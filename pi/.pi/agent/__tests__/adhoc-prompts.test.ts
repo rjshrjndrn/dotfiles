@@ -1,16 +1,19 @@
 /** Prompt commands: 1 entry in the PROMPTS list is 1 command. No own file, no own code. */
 import { describe, expect, it, vi } from "vitest";
-import { type PromptCommand, registerPrompts } from "../adhoc-commands-lib/register-prompts.ts";
+import { BACKGROUND, type PromptCommand, registerPrompts } from "../adhoc-commands-lib/register-prompts.ts";
 import { PROMPTS } from "../adhoc-commands-lib/prompts.ts";
 
 function load(list: Record<string, PromptCommand>, idle = true) {
   const commands: Record<string, any> = {};
   const sendUserMessage = vi.fn();
   const registerMarkdownTransformer = vi.fn();
-  registerPrompts({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer } as any, list);
+  const events: Record<string, () => void> = {};
+  const on = (event: string, handler: () => void) => { events[event] = handler; };
+  registerPrompts({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer, on } as any, list);
   const ui = { notify: vi.fn(), setEditorText: vi.fn() };
-  const run = (name: string, args: string) => commands[name].handler(args, { isIdle: () => idle, ui });
-  return { commands, run, sendUserMessage, registerMarkdownTransformer, ...ui };
+  const state = { idle };
+  const run = (name: string, args: string) => commands[name].handler(args, { isIdle: () => state.idle, ui });
+  return { commands, run, events, state, sendUserMessage, registerMarkdownTransformer, ...ui };
 }
 
 describe("registerPrompts", () => {
@@ -28,6 +31,54 @@ describe("registerPrompts", () => {
     expect(t.sendUserMessage).not.toHaveBeenCalled();
     expect(t.setEditorText).toHaveBeenCalledWith("/hello to Bob");
     expect(t.notify).toHaveBeenCalledWith(expect.stringContaining("busy"), "warning");
+  });
+});
+
+/** async: the main agent gives the task to a background subagent and continues its own task. */
+describe("async", () => {
+  const list = { hello: { description: "Say hello", prompt: "say hello", hide: true, async: true } };
+
+  it("sends the command into an active run, after the current tool calls", async () => {
+    const t = load(list, false);
+    t.events.agent_start();
+    await t.run("hello", "to Bob");
+    expect(t.sendUserMessage.mock.calls).toEqual([[`${BACKGROUND}\nsay hello: to Bob`, { deliverAs: "steer" }]]);
+    expect(t.setEditorText).not.toHaveBeenCalled();
+  });
+
+  it("sends the same message when the agent is idle", async () => {
+    const t = load(list);
+    await t.run("hello", "to Bob");
+    expect(t.sendUserMessage.mock.calls).toEqual([[`${BACKGROUND}\nsay hello: to Bob`, { deliverAs: "steer" }]]);
+  });
+
+  it("puts the command back in the editor during /compact: not idle, no active run", async () => {
+    const t = load(list, false);
+    t.events.agent_start();
+    t.events.agent_settled();
+    await t.run("hello", "to Bob");
+    expect(t.sendUserMessage).not.toHaveBeenCalled();
+    expect(t.setEditorText).toHaveBeenCalledWith("/hello to Bob");
+  });
+
+  it("puts the command back when /compact starts while the suffix asks the user", async () => {
+    const suffix = async () => { t.state.idle = false; return "[x]"; };
+    const t = load({ hello: { ...list.hello, suffix } });
+    await t.run("hello", "to Bob");
+    expect(t.sendUserMessage).not.toHaveBeenCalled();
+    expect(t.setEditorText).toHaveBeenCalledWith("/hello to Bob");
+  });
+
+  it.each([["", "/hello"], ["to Bob", "/hello to Bob"]])("/hello %j shows %j on screen", async (args, screen) => {
+    const t = load(list);
+    await t.run("hello", args);
+    expect(t.registerMarkdownTransformer.mock.calls[0][0](t.sendUserMessage.mock.calls[0][0])).toBe(screen);
+  });
+
+  it("tells the main agent to start a background subagent and not to wait", () => {
+    expect(BACKGROUND).toContain("subagent tool");
+    expect(BACKGROUND).toContain("wait: false");
+    expect(BACKGROUND).toContain("continue your current task");
   });
 });
 
@@ -69,10 +120,14 @@ describe("PROMPTS", () => {
   ])("/clockify %j sends %j", async (args, message) => {
     const t = load(PROMPTS);
     await t.run("clockify", args);
-    expect(t.sendUserMessage.mock.calls).toEqual([[message, { deliverAs: "followUp" }]]);
+    expect(t.sendUserMessage.mock.calls).toEqual([[`${BACKGROUND}\n${message}`, { deliverAs: "steer" }]]);
   });
 
   it("/clockify hides its prompt", () => {
     expect(PROMPTS.clockify.hide).toBe(true);
+  });
+
+  it("only /clockify and /gh-project run in the background", () => {
+    expect(Object.keys(PROMPTS).filter((name) => PROMPTS[name].async)).toEqual(["clockify", "gh-project"]);
   });
 });

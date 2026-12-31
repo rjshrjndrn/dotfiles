@@ -12,7 +12,7 @@ function load(idle = true) {
   const commands: Record<string, any> = {};
   const sendUserMessage = vi.fn();
   const registerMarkdownTransformer = vi.fn();
-  registerPrompts({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer } as any, PROMPTS);
+  registerPrompts({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer, on: vi.fn() } as any, PROMPTS);
   const ui = { notify: vi.fn(), setEditorText: vi.fn() };
   const run = (args: string) => commands.council.handler(args, { isIdle: () => idle, ui });
   return { run, sendUserMessage, registerMarkdownTransformer, ...ui };
