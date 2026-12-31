@@ -9,6 +9,9 @@ GOPASS_BIN="$(mise which gopass 2>/dev/null || command -v gopass)"
 T="$(mktemp -d /tmp/gsg-test.XXXXXX)"
 unset GIT_SSH_COMMAND GIT_SSH SSH_AUTH_SOCK
 export HOME="$T" GOPASS_HOMEDIR="$T" XDG_RUNTIME_DIR="$T/run" GOPASS_NO_NOTIFY=true GOPASS_AGE_PASSWORD=1234
+# this test is a terminal, not pi: without the pinentry of pi, which opens a popup in the real tmux
+unset TMUX TMUX_PANE
+PATH="$(echo "$PATH" | tr ':' '\n' | grep -v '/\.pi/agent/bin$' | paste -sd: -)"
 export PATH="$T/bin:$(dirname "$GOPASS_BIN"):$PATH"
 trap 'rm -rf "$T"' EXIT
 fails=0
