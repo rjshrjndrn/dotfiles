@@ -1,13 +1,20 @@
-/** /gh-project <task>: the user picks the gh account before anything goes to the agent. The code asks, not the model. */
+/** /gh-project <task>: the global git user is the gh account. The code asks only when the repo has a different git user. */
 import { describe, expect, it, vi } from "vitest";
 import { PROMPTS } from "../adhoc-commands-lib/prompts.ts";
 import { registerPrompts } from "../adhoc-commands-lib/register-prompts.ts";
 
-function load({ gitUser = "me", logins = "work\nme\n", pick = "me", idle = true } = {}) {
+const ME = "user.name me\nuser.email me@x.io\n";
+
+/** `repo` is what the repo adds to the global git config. */
+function load({ global = ME, repo = "", logins = "work\nme\n", pick = "me", idle = true } = {}) {
   const commands: Record<string, any> = {};
   const sendUserMessage = vi.fn();
   const registerMarkdownTransformer = vi.fn();
-  const exec = vi.fn(async (cmd: string) => ({ stdout: cmd === "git" ? `${gitUser}\n` : logins, stderr: "", code: 0 }));
+  const exec = vi.fn(async (cmd: string, args: string[]) => ({
+    stdout: cmd !== "git" ? logins : args.includes("--global") ? global : global + repo,
+    stderr: "",
+    code: 0,
+  }));
   registerPrompts({ registerCommand: (n: string, c: any) => { commands[n] = c; }, sendUserMessage, registerMarkdownTransformer, exec } as any, PROMPTS);
   const ui = { notify: vi.fn(), setEditorText: vi.fn(), select: vi.fn(async (_title: string, _options: string[]): Promise<string | undefined> => pick) };
   const run = (args: string) => commands["gh-project"].handler(args, { isIdle: () => idle, ui, cwd: "/repo" });
@@ -16,34 +23,47 @@ function load({ gitUser = "me", logins = "work\nme\n", pick = "me", idle = true 
 }
 
 describe("/gh-project account", () => {
-  it("asks each time, with the git user of the current folder first", async () => {
-    const t = load();
+  it.each([
+    ["the repo sets no user", ""],
+    ["the repo repeats the global user", ME],
+  ])("uses the global git user and does not ask when %s", async (_name, repo) => {
+    const t = load({ repo, pick: "work" });
     await t.run("add fix login");
-    expect(t.exec).toHaveBeenCalledWith("git", ["config", "user.name"], { cwd: "/repo" });
-    expect(t.select).toHaveBeenCalledWith("Which gh account? (git user: me)", ["me", "work"]);
+    expect(t.select).not.toHaveBeenCalled();
+    expect(t.sent()).toMatch(/: add fix login \[gh account: me\]$/);
+    for (const [, , options] of t.exec.mock.calls as any[]) expect(options).toEqual({ cwd: "/repo" });
   });
 
-  it("sends the picked account, not the git user", async () => {
-    const t = load({ pick: "work" });
+  it("asks when the repo has a different user, with the repo user first", async () => {
+    const t = load({ repo: "user.name work\nuser.email work@x.io\n", logins: "me\nwork\n", pick: "work" });
     await t.run("add fix login");
+    expect(t.select).toHaveBeenCalledWith("Which gh account? (git user: work, global: me)", ["work", "me"]);
     expect(t.sent()).toMatch(/: add fix login \[gh account: work\]$/);
-    expect(t.sent()).not.toContain("[gh account: me]");
   });
 
-  it.each([["stranger", "stranger"], ["", "not set"]])("git user %j has no gh account: asks with all accounts", async (gitUser, shown) => {
-    const t = load({ gitUser });
+  it("asks when the repo changes only the email", async () => {
+    const t = load({ repo: "user.email work@x.io\n" });
     await t.run("add fix login");
-    expect(t.select).toHaveBeenCalledWith(`Which gh account? (git user: ${shown})`, ["work", "me"]);
+    expect(t.select).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["user.name stranger\n", "stranger"],
+    ["", "not set"],
+  ])("asks when the global user %j has no gh account", async (global, shown) => {
+    const t = load({ global });
+    await t.run("add fix login");
+    expect(t.select).toHaveBeenCalledWith(`Which gh account? (git user: ${shown}, global: ${shown})`, ["work", "me"]);
   });
 
   it("shows an account 1 time when GH_TOKEN repeats it", async () => {
-    const t = load({ logins: "work\nme\nwork\n" });
+    const t = load({ repo: "user.name work\n", logins: "work\nme\nwork\n" });
     await t.run("add fix login");
-    expect(t.select.mock.calls[0][1]).toEqual(["me", "work"]);
+    expect(t.select.mock.calls[0][1]).toEqual(["work", "me"]);
   });
 
   it("sends nothing when the user cancels, and keeps the typed text", async () => {
-    const t = load();
+    const t = load({ repo: "user.name work\n" });
     t.select.mockResolvedValueOnce(undefined);
     await t.run("add fix login");
     expect(t.sendUserMessage).not.toHaveBeenCalled();
@@ -77,13 +97,13 @@ describe("/gh-project prompt", () => {
     const t = load();
     await t.run(" ");
     expect(t.notify).toHaveBeenCalledWith("Usage: /gh-project <task>", "warning");
-    expect(t.select).not.toHaveBeenCalled();
+    expect(t.exec).not.toHaveBeenCalled();
   });
 
-  it("does not ask when the agent is busy", async () => {
+  it("does nothing when the agent is busy", async () => {
     const t = load({ idle: false });
     await t.run("add fix login");
-    expect(t.select).not.toHaveBeenCalled();
+    expect(t.exec).not.toHaveBeenCalled();
     expect(t.sendUserMessage).not.toHaveBeenCalled();
   });
 });

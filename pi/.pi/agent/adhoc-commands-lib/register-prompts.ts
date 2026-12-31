@@ -1,8 +1,8 @@
 /**
  * Makes 1 command from each entry of a prompt list. The command sends 1 user message to the main agent.
  *
- *   /name text ──▶ idle? ──yes──▶ ask? (optional) ──answer──▶ prompt + text + answer ──▶ main agent
- *                    │                    └────no answer────▶ command back in the editor, nothing sent
+ *   /name text ──▶ idle? ──yes──▶ suffix (optional) ──▶ prompt + text + suffix ──▶ main agent
+ *                    │                    └────undefined────▶ command back in the editor, nothing sent
  *                    └────no────▶ command back in the editor + notice, nothing sent
  */
 
@@ -16,14 +16,14 @@ export interface PromptCommand {
   needsText?: string;
   /** Show only "/name text" on screen. The model and the session file have the full message. A prompt function must end with the text. */
   hide?: boolean;
-  /** Ask the user something first. The answer goes after the text. Undefined sends nothing. */
-  ask?: (pi: ExtensionAPI, ctx: ExtensionCommandContext) => Promise<string | undefined>;
+  /** Text to add after the user text. It can ask the user. Undefined sends nothing. */
+  suffix?: (pi: ExtensionAPI, ctx: ExtensionCommandContext) => Promise<string | undefined>;
 }
 
 export function registerPrompts(pi: ExtensionAPI, prompts: Record<string, PromptCommand>) {
   const hidden: ((text: string) => string | undefined)[] = [];
 
-  for (const [name, { description, prompt, needsText, hide, ask }] of Object.entries(prompts)) {
+  for (const [name, { description, prompt, needsText, hide, suffix }] of Object.entries(prompts)) {
     const build = typeof prompt === "function" ? prompt : (text: string) => (text.trim() ? `${prompt}: ${text.trim()}` : prompt);
 
     if (hide) {
@@ -41,10 +41,10 @@ export function registerPrompts(pi: ExtensionAPI, prompts: Record<string, Prompt
           return ctx.ui.notify("The agent is busy. Nothing was sent. The command is back in the editor: press Enter when the agent is done.", "warning");
         }
         let text = args;
-        if (ask) {
-          const answer = await ask(pi, ctx);
-          if (!answer) return ctx.ui.setEditorText(`/${name} ${args}`);
-          text = `${args.trim()} ${answer}`;
+        if (suffix) {
+          const end = await suffix(pi, ctx);
+          if (!end) return ctx.ui.setEditorText(`/${name} ${args}`);
+          text = `${args.trim()} ${end}`;
         }
         // followUp: if a run starts at the same moment, pi queues the message. Without it, pi drops the message.
         pi.sendUserMessage(build(text), { deliverAs: "followUp" });

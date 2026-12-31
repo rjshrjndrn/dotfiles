@@ -1,7 +1,7 @@
 /** Prompt commands. To add one, add an entry here: the key is the command name. Then run /reload. */
 
 import { buildCouncilMessage } from "./council/prompt.ts";
-import { askAccount } from "./gh-project/account.ts";
+import { ghAccount } from "./gh-project/account.ts";
 import type { PromptCommand } from "./register-prompts.ts";
 
 export const PROMPTS: Record<string, PromptCommand> = {
@@ -27,7 +27,7 @@ export const PROMPTS: Record<string, PromptCommand> = {
       "Task",
     ].join("\n"),
     needsText: "<task>",
-    ask: askAccount,
+    suffix: ghAccount,
     hide: true,
   },
 };
