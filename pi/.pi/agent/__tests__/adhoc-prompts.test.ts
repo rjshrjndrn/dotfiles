@@ -114,9 +114,9 @@ describe("hide with a text prompt", () => {
 
 describe("PROMPTS", () => {
   it.each([
-    ["", "clock time in clockify"],
-    ["  ", "clock time in clockify"],
-    ["5h in ops", "clock time in clockify: 5h in ops"],
+    ["", "clock time in clockify, include proper tag as well"],
+    ["  ", "clock time in clockify, include proper tag as well"],
+    ["5h in ops", "clock time in clockify, include proper tag as well: 5h in ops"],
   ])("/clockify %j sends %j", async (args, message) => {
     const t = load(PROMPTS);
     await t.run("clockify", args);

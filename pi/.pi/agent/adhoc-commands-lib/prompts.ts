@@ -7,7 +7,7 @@ import type { PromptCommand } from "./register-prompts.ts";
 export const PROMPTS: Record<string, PromptCommand> = {
   clockify: {
     description: "Clock time in Clockify: /clockify [text], for example /clockify 5h in ops",
-    prompt: "clock time in clockify",
+    prompt: "clock time in clockify, include proper tag as well",
     hide: true,
     async: true,
   },
