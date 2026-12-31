@@ -124,6 +124,12 @@ Guidelines:
 - Write in ASD-STE100 Simplified Technical English: active voice, a maximum of 25 words in a sentence, no "-ing" words as nouns.
 - Keep context body short and to the point. Give each fact one time. And don't add machine readable info like commit id and what it does.
 
+## GitHub Project tasks
+- The body tells why the task is necessary, not what to do: the problem, who it affects, the reason for each decision, and one "Done when" line.
+- Do not add steps, checklists, commands, config or design diagrams, unless I ask for them.
+- If I ask you to add info to a task, add only the reasons. Rewrite the body so that it stays short; do not append sections.
+- Write in ASD-STE100 Simplified Technical English, with the same limits as for Linear. Give each fact one time.
+
 ## Self improvement (updating or creating things for you, Pi)
 - your config/extentions files is in ~/.pi/agent/
 - you can see your sourcecode at ~/.local/share/mise/installs/npm-earendil-works-pi-coding-agent/latest/
