@@ -2,29 +2,73 @@
 # gopass runs this when it needs the PIN. Only pi has this folder first in PATH; its commands have no terminal.
 #
 #   gopass ──GETPIN──▶ this script ──▶ tmux popup ──PIN──▶ private pipe ──▶ this script ──▶ gopass
+#                           └──▶ 1 line in ~/.local/state/pi/gopass-pin.log
 #
 # The PIN is never an argument, a file or output of a command.
+# The log has no full command, which can contain a secret: find it in the pi session file with the session ID.
 # shortcut: tmux shows 1 popup at a time, so a second request at the same moment fails. Run the command again.
+
+# args_of <pid> <max length>: its command line on 1 line, with no terminal codes (macOS ps writes a line break as \012)
+args_of() {
+	local args
+	args=$(ps -ww -o args= -p "$1" | LC_ALL=C tr -s '[:cntrl:]' ' ')
+	args=${args//\\012/ }
+	args=${args% }
+	[ ${#args} -gt "$2" ] && args="${args:0:$2}..."
+	printf %s "$args"
+}
+
+# The command that pi ran: the highest parent with no terminal, below pi
+pi_command() {
+	local pid=$PPID parent args
+	while parent=$(ps -o ppid= -p "$pid" | tr -d ' ') && [ "${parent:-1}" -gt 1 ]; do
+		[[ $(ps -o tty= -p "$parent") == *\?* ]] || break
+		case $(args_of "$parent" 9) in pi | pi\ *) break ;; esac
+		pid=$parent
+	done
+	args=$(args_of "$pid" 200)
+	printf %s "${args#*bash -c }"
+}
 
 ask() {
 	local dir
-	pin=
+	pin='' result=no-tmux
 	[ -n "${TMUX:-}" ] || return 1 # tmux would use its default server: a popup in a session without pi
+	result=cancelled
 	dir=$(mktemp -d "${TMPDIR:-/tmp}/pin.XXXXXX") && mkfifo -m 600 "$dir/p" || return 1
 	exec 3<>"$dir/p"
 	# <> in the popup: it does not wait if this script was killed
-	tmux display-popup -E -w 50 -h 5 bash -c \
-		'printf "gopass PIN: "; IFS= read -rs -t 120 pin && printf "%s\n" "$pin" 1<>"$1"' pin "$dir/p" 2>/dev/null
+	tmux display-popup -E -w 76 -h 11 bash -c \
+		'printf "%s\n\ngopass PIN: " "$2"; IFS= read -rs -t 120 pin && printf "%s\n" "$pin" 1<>"$1"' pin "$dir/p" \
+		"Entry:   $entry"$'\n'"Command: $(pi_command)"$'\n'"Folder:  $folder" 2>/dev/null
 	IFS= read -r -t 1 pin <&3
 	exec 3>&-
 	rm -rf "$dir"
-	[ -n "$pin" ]
+	[ -n "$pin" ] && result=ok
 }
+
+# A log that cannot be written must not stop the PIN
+log() {
+	local file=${XDG_STATE_HOME:-$HOME/.local/state}/pi/gopass-pin.log
+	(
+		umask 077
+		mkdir -p "${file%/*}"
+		echo "$(date '+%Y-%m-%d %H:%M:%S')  $result  $entry  $folder  ${PI_SESSION_ID:-no-session}" >>"$file"
+	) 2>/dev/null
+}
+
+entry=$(args_of "$PPID" 120)
+folder=$PWD
+[[ $folder == "$HOME"* ]] && folder="~${folder#"$HOME"}"
 
 echo "OK ready"
 while read -r line; do
 	case $line in
-	GETPIN*) if ask; then printf 'D %s\nOK\n' "${pin//%/%25}"; else echo "ERR 83886179 cancelled"; fi ;;
+	GETPIN*)
+		if ask; then reply="D ${pin//%/%25}"$'\n'OK; else reply="ERR 83886179 cancelled"; fi
+		log
+		printf '%s\n' "$reply"
+		;;
 	BYE*) echo OK; exit ;;
 	*) echo OK ;;
 	esac
